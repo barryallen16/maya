@@ -43,10 +43,18 @@ class MainActivity : Activity() {
     private var userToggledSetup = false
 
     private val easeOut = PathInterpolator(0.23f, 1f, 0.32f, 1f)
+    private lateinit var fontDisplay: Typeface
+    private lateinit var fontLabel: Typeface
+    private lateinit var fontBody: Typeface
+    private lateinit var fontBodyMedium: Typeface
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        fontDisplay = resources.getFont(R.font.comico_regular)
+        fontLabel = resources.getFont(R.font.space_grotesk_medium)
+        fontBody = resources.getFont(R.font.dm_sans_regular)
+        fontBodyMedium = resources.getFont(R.font.dm_sans_medium)
 
         val bg = getColor(R.color.maya_bg)
         val surface = getColor(R.color.maya_surface)
@@ -54,6 +62,7 @@ class MainActivity : Activity() {
         val surfaceHi = getColor(R.color.maya_surface_hi)
         val cream = getColor(R.color.maya_cream)
         val creamBtn = getColor(R.color.maya_cream_btn)
+        val pink = getColor(R.color.maya_pink)
         val muted = getColor(R.color.maya_muted)
         val ink = getColor(R.color.maya_ink)
 
@@ -88,14 +97,16 @@ class MainActivity : Activity() {
         }
         val title = TextView(this).apply {
             text = "Maya"
-            textSize = 30f
-            letterSpacing = -0.02f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            textSize = 36f
+            letterSpacing = 0.01f
+            typeface = fontDisplay
             setTextColor(cream)
         }
         val tagline = TextView(this).apply {
             text = "Voice agent for everyday phone tasks."
             textSize = 14f
+            typeface = fontBody
+            setLineSpacing(dp(2).toFloat(), 1f)
             setTextColor(muted)
         }
         titleCol.addView(title)
@@ -106,19 +117,20 @@ class MainActivity : Activity() {
         val languages = TextView(this).apply {
             text = "English, Telugu, Hindi, Tamil, and mixed speech."
             textSize = 13f
+            typeface = fontBody
             setTextColor(muted)
             setPadding(0, dp(12), 0, dp(10))
         }
 
         readinessText = TextView(this).apply {
             textSize = 13f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+            typeface = fontBodyMedium
             setTextColor(cream)
             setPadding(dp(12), dp(8), dp(12), dp(8))
             background = GradientDrawable().apply {
                 setColor(surface)
                 cornerRadius = dp(8).toFloat()
-                setStroke(dp(1), divider)
+                setStroke(dp(1), pink)
             }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -143,8 +155,8 @@ class MainActivity : Activity() {
         setupToggleText = TextView(this).apply {
             text = if (isReadyNow) "Edit" else "Hide"
             textSize = 13f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            setTextColor(cream)
+            typeface = fontLabel
+            setTextColor(pink)
             setPadding(dp(12), dp(8), dp(4), dp(8))
             setOnClickListener {
                 userToggledSetup = true
@@ -155,8 +167,9 @@ class MainActivity : Activity() {
         }
         setupTitleText = TextView(this@MainActivity).apply {
             text = if (isReadyNow) "Setup (3/3 ready)" else "Setup (3 steps)"
-            textSize = 16f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            textSize = 20f
+            letterSpacing = 0.01f
+            typeface = fontDisplay
             setTextColor(cream)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -213,7 +226,8 @@ class MainActivity : Activity() {
         statusText = TextView(this).apply {
             text = "Tap the floating mascot to speak, or type below."
             textSize = 13f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+            typeface = fontBodyMedium
+            setLineSpacing(dp(2).toFloat(), 1f)
             setTextColor(muted)
             setPadding(0, 0, 0, dp(10))
         }
@@ -274,6 +288,8 @@ class MainActivity : Activity() {
         val trustedHelp = TextView(this).apply {
             text = "Exact saved chat names skip Allow on send. Payments and deletes always ask."
             textSize = 13f
+            typeface = fontBody
+            setLineSpacing(dp(2).toFloat(), 1f)
             setTextColor(muted)
             setPadding(0, 0, 0, dp(10))
         }
@@ -303,6 +319,7 @@ class MainActivity : Activity() {
         val mascotLabel = TextView(this).apply {
             text = "Mascot white border"
             textSize = 14f
+            typeface = fontBodyMedium
             setTextColor(cream)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -348,6 +365,7 @@ class MainActivity : Activity() {
         val footer = TextView(this).apply {
             text = "Sarvam AI only. Volume Down stops Maya immediately."
             textSize = 12f
+            typeface = fontBody
             setTextColor(muted)
             setPadding(0, dp(22), 0, 0)
         }
@@ -378,17 +396,17 @@ class MainActivity : Activity() {
         val hasA11y = MayaService.instance != null
         val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-        val cream = getColor(R.color.maya_cream)
-        val muted = getColor(R.color.maya_muted)
+        val electric = getColor(R.color.maya_cream_btn)
+        val pink = getColor(R.color.maya_pink)
 
         keyStateText.text = if (hasKey) "SAVED" else "NEEDED"
-        keyStateText.setTextColor(if (hasKey) cream else muted)
+        keyStateText.setTextColor(if (hasKey) electric else pink)
 
         a11yStateText.text = if (hasA11y) "ON" else "OFF"
-        a11yStateText.setTextColor(if (hasA11y) cream else muted)
+        a11yStateText.setTextColor(if (hasA11y) electric else pink)
 
         micStateText.text = if (hasMic) "ALLOWED" else "NEEDED"
-        micStateText.setTextColor(if (hasMic) cream else muted)
+        micStateText.setTextColor(if (hasMic) electric else pink)
 
         val allReady = hasKey && hasA11y && hasMic
         setupTitleText.text = if (allReady) "Setup (3/3 ready)" else "Setup (3 steps)"
@@ -427,8 +445,9 @@ class MainActivity : Activity() {
     private fun sectionHeading(label: String, textColor: Int): TextView {
         return TextView(this).apply {
             text = label
-            textSize = 16f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            textSize = 20f
+            letterSpacing = 0.01f
+            typeface = fontDisplay
             setTextColor(textColor)
             setPadding(0, 0, 0, dp(6))
         }
@@ -438,7 +457,7 @@ class MainActivity : Activity() {
         return TextView(this).apply {
             textSize = 11f
             letterSpacing = 0.08f
-            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            typeface = fontLabel
             setTextColor(color)
         }
     }
@@ -463,6 +482,7 @@ class MainActivity : Activity() {
                 TextView(this@MainActivity).apply {
                     text = label
                     textSize = 14f
+                    typeface = fontBodyMedium
                     setTextColor(textColor)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 },
@@ -485,6 +505,7 @@ class MainActivity : Activity() {
             setText(initial)
             setTextColor(textColor)
             setHintTextColor(hintColor)
+            typeface = fontBody
             textSize = 15f
             isSingleLine = true
             minHeight = dp(48)
@@ -523,7 +544,8 @@ class MainActivity : Activity() {
             isAllCaps = false
             textSize = 14f
             stateListAnimator = null
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            typeface = fontLabel
+            letterSpacing = 0.01f
             setTextColor(textColor)
             background = ripple
             layoutParams = LinearLayout.LayoutParams(

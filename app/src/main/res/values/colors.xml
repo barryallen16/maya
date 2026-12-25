@@ -1,11 +1,12 @@
 <resources>
-    <color name="maya_bg">#FF242C38</color>
-    <color name="maya_surface">#FF2F3947</color>
-    <color name="maya_divider">#FF3F4A5C</color>
-    <color name="maya_surface_hi">#FF4C5566</color>
-    <color name="maya_cream">#FFEAE2DA</color>
-    <color name="maya_cream_btn">#FFD8CEC4</color>
-    <color name="maya_muted">#FFB4ABA3</color>
-    <color name="maya_ink">#FF1B222C</color>
-    <color name="maya_launcher_bg">#FF374254</color>
+    <color name="maya_bg">#FF080D1C</color>
+    <color name="maya_surface">#FF111A30</color>
+    <color name="maya_divider">#FF243456</color>
+    <color name="maya_surface_hi">#FF1B2947</color>
+    <color name="maya_cream">#FFEEF4FF</color>
+    <color name="maya_cream_btn">#FF38A8FF</color>
+    <color name="maya_pink">#FFFF4D94</color>
+    <color name="maya_muted">#FF9AB0D9</color>
+    <color name="maya_ink">#FF060A14</color>
+    <color name="maya_launcher_bg">#FF0D1836</color>
 </resources>

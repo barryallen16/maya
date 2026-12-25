@@ -193,7 +193,7 @@ class OverlayController(private val service: AccessibilityService) {
             val cardBg = GradientDrawable().apply {
                 setColor(service.getColor(R.color.maya_bg))
                 cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), service.getColor(R.color.maya_surface_hi))
+                setStroke(dp(1), service.getColor(R.color.maya_pink))
             }
             val card = LinearLayout(service).apply {
                 orientation = LinearLayout.VERTICAL
@@ -203,6 +203,7 @@ class OverlayController(private val service: AccessibilityService) {
             }
             val title = TextView(service).apply {
                 text = message
+                typeface = service.resources.getFont(R.font.dm_sans_medium)
                 setTextColor(service.getColor(R.color.maya_cream))
                 textSize = 15f
             }
@@ -215,6 +216,7 @@ class OverlayController(private val service: AccessibilityService) {
                 text = "Cancel"
                 isAllCaps = false
                 stateListAnimator = null
+                typeface = service.resources.getFont(R.font.space_grotesk_medium)
                 setTextColor(service.getColor(R.color.maya_cream))
                 background = GradientDrawable().apply {
                     setColor(service.getColor(R.color.maya_surface_hi))
@@ -235,6 +237,7 @@ class OverlayController(private val service: AccessibilityService) {
                 text = "Allow"
                 isAllCaps = false
                 stateListAnimator = null
+                typeface = service.resources.getFont(R.font.space_grotesk_medium)
                 setTextColor(service.getColor(R.color.maya_ink))
                 background = GradientDrawable().apply {
                     setColor(service.getColor(R.color.maya_cream_btn))
