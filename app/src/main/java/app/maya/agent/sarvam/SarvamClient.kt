@@ -1,5 +1,6 @@
 package app.maya.agent.sarvam
 
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
@@ -16,15 +17,27 @@ class SarvamException(val statusCode: Int, message: String) : IOException(messag
 data class PrismDecision(
     val answers: Map<String, JSONObject>,
 ) {
-    fun probabilityYes(question: String): Double {
-        val answer = answers[question] ?: return 0.0
-        if (answer.has("probabilities")) {
-            val probs = answer.optJSONObject("probabilities")
-            if (probs != null) {
-                return probs.optDouble("yes", probs.optDouble("true", 0.0))
-            }
+    fun probabilityYes(question: String): Double? {
+        val answer = answers[question] ?: return null
+        if (answer.has("noul")) {
+            val value = answer.optDouble("noul", Double.NaN)
+            return if (value.isFinite()) value else null
         }
-        return answer.optDouble("score", 0.0)
+        if (answer.has("probabilities")) {
+            val probs = answer.optJSONObject("probabilities") ?: return null
+            val key = when {
+                probs.has("yes") -> "yes"
+                probs.has("true") -> "true"
+                else -> return null
+            }
+            val value = probs.optDouble(key, Double.NaN)
+            return if (value.isFinite()) value else null
+        }
+        if (answer.has("score")) {
+            val value = answer.optDouble("score", Double.NaN)
+            return if (value.isFinite()) value else null
+        }
+        return null
     }
 
     fun topChoice(question: String): String? {
@@ -38,7 +51,15 @@ class SarvamClient(
     private val apiKey: String,
     private val baseUrl: String = DEFAULT_BASE_URL,
     private val http: OkHttpClient = defaultHttpClient(),
+    private val isCancelled: () -> Boolean = { false },
+    private val onChatMeta: ((String) -> Unit)? = null,
 ) {
+    @Volatile
+    private var activeCall: Call? = null
+
+    fun cancel() {
+        activeCall?.cancel()
+    }
     fun transcribe(
         audioBytes: ByteArray,
         fileName: String = "command.wav",
@@ -105,6 +126,8 @@ class SarvamClient(
         userPrompt: String,
         model: String = MODEL_105B,
         temperature: Double = 0.1,
+        maxTokens: Int? = null,
+        disableReasoning: Boolean = false,
     ): String {
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
@@ -113,6 +136,10 @@ class SarvamClient(
             .put("model", model)
             .put("messages", messages)
             .put("temperature", temperature)
+            .apply {
+                if (maxTokens != null) put("max_tokens", maxTokens)
+                if (disableReasoning) put("reasoning_effort", JSONObject.NULL)
+            }
 
         return callChat(payload)
     }
@@ -120,16 +147,20 @@ class SarvamClient(
     fun chatWithScreenshot(
         systemPrompt: String,
         userPrompt: String,
-        pngBytes: ByteArray,
+        imageBytes: ByteArray,
         model: String = MODEL_VISION,
     ): String {
-        val encoded = Base64.getEncoder().encodeToString(pngBytes)
+        val isJpeg = imageBytes.size >= 2 &&
+            imageBytes[0] == 0xFF.toByte() &&
+            imageBytes[1] == 0xD8.toByte()
+        val mime = if (isJpeg) "image/jpeg" else "image/png"
+        val encoded = Base64.getEncoder().encodeToString(imageBytes)
         val userContent = JSONArray()
             .put(JSONObject().put("type", "text").put("text", userPrompt))
             .put(
                 JSONObject()
                     .put("type", "image_url")
-                    .put("image_url", JSONObject().put("url", "data:image/png;base64,$encoded")),
+                    .put("image_url", JSONObject().put("url", "data:$mime;base64,$encoded")),
             )
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
@@ -169,7 +200,7 @@ class SarvamClient(
             .post(payload.toString().toRequestBody(JSON_MEDIA))
             .build()
         val json = executeJson(request)
-        val rawAnswers = json.optJSONObject("answers") ?: JSONObject()
+        val rawAnswers = json.optJSONObject("decisions") ?: json.optJSONObject("answers") ?: JSONObject()
         val map = LinkedHashMap<String, JSONObject>()
         val keys = rawAnswers.keys()
         while (keys.hasNext()) {
@@ -184,12 +215,16 @@ class SarvamClient(
             .post(payload.toString().toRequestBody(JSON_MEDIA))
             .build()
         val json = executeJson(request)
-        return json.optJSONArray("choices")
-            ?.optJSONObject(0)
-            ?.optJSONObject("message")
-            ?.optString("content")
-            ?.trim()
-            .orEmpty()
+        val choice = json.optJSONArray("choices")?.optJSONObject(0)
+        val finish = choice?.optString("finish_reason").orEmpty()
+        val message = choice?.optJSONObject("message")
+        val contentNull = message == null || message.isNull("content")
+        val hasReasoning = message != null && !message.isNull("reasoning_content") &&
+            message.optString("reasoning_content").isNotEmpty()
+        val outTok = json.optJSONObject("usage")?.optInt("completion_tokens", -1) ?: -1
+        onChatMeta?.invoke("chat_meta finish=$finish outTok=$outTok hasReason=$hasReasoning contentNull=$contentNull")
+        if (contentNull) return ""
+        return message!!.optString("content").trim()
     }
 
     private fun baseRequest(url: String): Request.Builder {
@@ -202,20 +237,40 @@ class SarvamClient(
         var attempt = 0
         var delayMs = 400L
         while (true) {
+            if (isCancelled()) throw SarvamException(499, "cancelled")
             attempt++
-            http.newCall(request).execute().use { response ->
-                val raw = response.body?.string().orEmpty()
-                if (response.isSuccessful) {
-                    return if (raw.isBlank()) JSONObject() else JSONObject(raw)
+            val call = http.newCall(request)
+            activeCall = call
+            try {
+                call.execute().use { response ->
+                    val raw = response.body?.string().orEmpty()
+                    if (response.isSuccessful) {
+                        return if (raw.isBlank()) JSONObject() else JSONObject(raw)
+                    }
+                    val retryable = response.code == 429 || response.code in 500..599
+                    if (retryable && attempt < MAX_ATTEMPTS && !isCancelled()) {
+                        val waitMs = if (response.code == 429) {
+                            response.header("Retry-After")?.toLongOrNull()?.times(1000L)?.coerceIn(400L, 10_000L) ?: delayMs
+                        } else {
+                            delayMs
+                        }
+                        sleepInterruptible(waitMs)
+                        delayMs *= 2
+                        return@use
+                    }
+                    throw SarvamException(response.code, "sarvam api error ${response.code}: $raw")
                 }
-                val retryable = response.code == 429 || response.code in 500..599
-                if (retryable && attempt < MAX_ATTEMPTS) {
-                    Thread.sleep(delayMs)
-                    delayMs *= 2
-                    return@use
-                }
-                throw SarvamException(response.code, "sarvam api error ${response.code}: $raw")
+            } finally {
+                if (activeCall === call) activeCall = null
             }
+        }
+    }
+
+    private fun sleepInterruptible(ms: Long) {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            if (isCancelled()) throw SarvamException(499, "cancelled")
+            Thread.sleep(minOf(50L, end - System.currentTimeMillis()).coerceAtLeast(1L))
         }
     }
 
