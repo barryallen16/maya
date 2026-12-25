@@ -1,0 +1,53 @@
+package app.maya.agent.core
+
+sealed class QuickCommand {
+    data class SetTimer(val seconds: Int, val label: String = "Maya timer") : QuickCommand()
+    data class SetAlarm(val hour: Int, val minute: Int, val label: String = "Maya alarm") : QuickCommand()
+    data class OpenSettings(val action: String, val summary: String) : QuickCommand()
+}
+
+object QuickIntents {
+    private val MULTI_STEP_REGEX = Regex("\\b(and|then|connect|turn|toggle|enable|disable|tap|scroll|type)\\b", RegexOption.IGNORE_CASE)
+    private val TIMER_REGEX = Regex("(?:timer).*?(\\d+)\\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)|(\\d+)\\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours).*?(?:timer)", RegexOption.IGNORE_CASE)
+    private val ALARM_REGEX = Regex("alarm.*?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?", RegexOption.IGNORE_CASE)
+
+    fun match(raw: String): QuickCommand? {
+        val text = raw.trim().lowercase().replace(Regex("[.,!?]+$"), "")
+        if (text.isEmpty()) return null
+
+        TIMER_REGEX.find(text)?.let { m ->
+            val count = (m.groupValues[1].ifEmpty { m.groupValues[3] }).toIntOrNull() ?: return@let
+            val unit = (m.groupValues[2].ifEmpty { m.groupValues[4] }).lowercase()
+            val seconds = when {
+                unit.startsWith("h") -> count * 3600
+                unit.startsWith("m") -> count * 60
+                else -> count
+            }
+            if (seconds in 1..86400) return QuickCommand.SetTimer(seconds)
+        }
+
+        if (text.contains("alarm")) {
+            ALARM_REGEX.find(text)?.let { m ->
+                var hour = m.groupValues[1].toIntOrNull() ?: return@let
+                val minute = m.groupValues[2].toIntOrNull() ?: 0
+                val meridiem = m.groupValues[3].lowercase()
+                if (meridiem == "pm" && hour in 1..11) hour += 12
+                if (meridiem == "am" && hour == 12) hour = 0
+                if (hour in 0..23 && minute in 0..59) return QuickCommand.SetAlarm(hour, minute)
+            }
+        }
+
+        if (MULTI_STEP_REGEX.containsMatchIn(text)) return null
+        return when {
+            text.contains("wifi") || text.contains("wi-fi") ->
+                QuickCommand.OpenSettings("android.settings.WIFI_SETTINGS", "Opened Wi-Fi settings")
+            text.contains("bluetooth") ->
+                QuickCommand.OpenSettings("android.settings.BLUETOOTH_SETTINGS", "Opened Bluetooth settings")
+            text.contains("display") || text.contains("brightness") ->
+                QuickCommand.OpenSettings("android.settings.DISPLAY_SETTINGS", "Opened Display settings")
+            text == "settings" || text == "open settings" || text == "go to settings" ->
+                QuickCommand.OpenSettings("android.settings.SETTINGS", "Opened Settings")
+            else -> null
+        }
+    }
+}
