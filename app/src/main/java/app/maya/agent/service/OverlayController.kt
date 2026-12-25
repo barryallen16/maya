@@ -23,13 +23,21 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
-enum class MascotMood(val drawableRes: Int) {
-    IDLE(R.drawable.maya_mascot),
-    LISTENING(R.drawable.maya_listening),
-    THINKING(R.drawable.maya_thinking),
-    CONFIRM(R.drawable.maya_confirm),
-    DONE(R.drawable.maya_done),
-    ERROR(R.drawable.maya_error),
+enum class MascotMood(val drawableRes: Int, val borderlessRes: Int) {
+    IDLE(R.drawable.maya_mascot, R.drawable.maya_mascot_noborder),
+    LISTENING(R.drawable.maya_listening, R.drawable.maya_listening_noborder),
+    THINKING(R.drawable.maya_thinking, R.drawable.maya_thinking_noborder),
+    CONFIRM(R.drawable.maya_confirm, R.drawable.maya_confirm_noborder),
+    DONE(R.drawable.maya_done, R.drawable.maya_done_noborder),
+    ERROR(R.drawable.maya_error, R.drawable.maya_error_noborder),
+    CONFUSED(R.drawable.maya_confused, R.drawable.maya_confused_noborder),
+    GUARD(R.drawable.maya_guard, R.drawable.maya_guard_noborder),
+    PUFF(R.drawable.maya_puff, R.drawable.maya_puff_noborder),
+    REST(R.drawable.maya_rest, R.drawable.maya_rest_noborder),
+    DEADPAN(R.drawable.maya_deadpan, R.drawable.maya_deadpan_noborder),
+    WINK(R.drawable.maya_wink, R.drawable.maya_wink_noborder);
+
+    fun res(borderless: Boolean): Int = if (borderless) borderlessRes else drawableRes
 }
 
 class OverlayController(private val service: AccessibilityService) {
@@ -44,32 +52,66 @@ class OverlayController(private val service: AccessibilityService) {
     private var mascotView: ImageView? = null
     private var confirmView: View? = null
     private var resetMoodRunnable: Runnable? = null
+    private var restMoodRunnable: Runnable? = null
+    private var currentMood: MascotMood = MascotMood.IDLE
+    private var borderless: Boolean = false
 
     @Volatile
     private var pendingConfirm: PendingConfirm? = null
+
+    fun setBorderless(enabled: Boolean) {
+        mainHandler.post {
+            borderless = enabled
+            mascotView?.setImageResource(currentMood.res(borderless))
+        }
+    }
+
+    private fun scheduleRest() {
+        restMoodRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            if (currentMood == MascotMood.IDLE) {
+                currentMood = MascotMood.REST
+                mascotView?.setImageResource(MascotMood.REST.res(borderless))
+            }
+            restMoodRunnable = null
+        }
+        restMoodRunnable = r
+        mainHandler.postDelayed(r, IDLE_TO_REST_MS)
+    }
 
     fun setMood(mood: MascotMood, autoResetMs: Long = 0L) {
         mainHandler.post {
             resetMoodRunnable?.let { mainHandler.removeCallbacks(it) }
             resetMoodRunnable = null
-            mascotView?.setImageResource(mood.drawableRes)
+            restMoodRunnable?.let { mainHandler.removeCallbacks(it) }
+            restMoodRunnable = null
+            currentMood = mood
+            mascotView?.setImageResource(mood.res(borderless))
             if (autoResetMs > 0L) {
                 val r = Runnable {
-                    mascotView?.setImageResource(MascotMood.IDLE.drawableRes)
+                    currentMood = MascotMood.IDLE
+                    mascotView?.setImageResource(MascotMood.IDLE.res(borderless))
                     resetMoodRunnable = null
+                    scheduleRest()
                 }
                 resetMoodRunnable = r
                 mainHandler.postDelayed(r, autoResetMs)
+            } else if (mood == MascotMood.IDLE) {
+                scheduleRest()
             }
         }
     }
 
-    fun showMascot(onClick: () -> Unit) {
+    fun showMascot(initialBorderless: Boolean = false, onClick: () -> Unit) {
         mainHandler.post {
-            if (mascotView != null) return@post
+            borderless = initialBorderless
+            if (mascotView != null) {
+                mascotView?.setImageResource(currentMood.res(borderless))
+                return@post
+            }
             val sizePx = dp(56)
             val view = ImageView(service).apply {
-                setImageResource(R.drawable.maya_mascot)
+                setImageResource(currentMood.res(borderless))
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 contentDescription = "Maya"
             }
@@ -146,7 +188,8 @@ class OverlayController(private val service: AccessibilityService) {
 
         mainHandler.post {
             removeConfirmView()
-            mascotView?.setImageResource(MascotMood.CONFIRM.drawableRes)
+            currentMood = MascotMood.CONFIRM
+            mascotView?.setImageResource(MascotMood.CONFIRM.res(borderless))
             val cardBg = GradientDrawable().apply {
                 setColor(service.getColor(R.color.maya_bg))
                 cornerRadius = dp(16).toFloat()
@@ -246,7 +289,8 @@ class OverlayController(private val service: AccessibilityService) {
             if (pendingConfirm === pending) pendingConfirm = null
             mainHandler.post {
                 removeConfirmView()
-                mascotView?.setImageResource(MascotMood.THINKING.drawableRes)
+                currentMood = MascotMood.THINKING
+                mascotView?.setImageResource(MascotMood.THINKING.res(borderless))
             }
         }
     }
@@ -264,6 +308,8 @@ class OverlayController(private val service: AccessibilityService) {
         mainHandler.post {
             resetMoodRunnable?.let { mainHandler.removeCallbacks(it) }
             resetMoodRunnable = null
+            restMoodRunnable?.let { mainHandler.removeCallbacks(it) }
+            restMoodRunnable = null
             mascotView?.let { view ->
                 runCatching { windowManager.removeView(view) }
                 mascotView = null
@@ -284,5 +330,9 @@ class OverlayController(private val service: AccessibilityService) {
 
     private fun dp(value: Int): Int {
         return (value * service.resources.displayMetrics.density).toInt()
+    }
+
+    companion object {
+        private const val IDLE_TO_REST_MS = 20_000L
     }
 }

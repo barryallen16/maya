@@ -53,9 +53,15 @@ class MayaService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         executor = ActionExecutor(this) { stopped.get() }
+        val borderless = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(MainActivity.KEY_MASCOT_BORDERLESS, false)
         overlay = OverlayController(this).also { ctrl ->
-            ctrl.showMascot { onMascotTapped() }
+            ctrl.showMascot(initialBorderless = borderless) { onMascotTapped() }
         }
+    }
+
+    fun setMascotBorderless(borderless: Boolean) {
+        overlay?.setBorderless(borderless)
     }
 
     private fun onMascotTapped() {
@@ -116,7 +122,7 @@ class MayaService : AccessibilityService() {
             }
             if (stopped.get()) return@Thread
             if (transcript.isBlank()) {
-                overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_000L)
+                overlay?.setMood(MascotMood.CONFUSED, autoResetMs = 2_000L)
                 mainHandler.post { Toast.makeText(this, "Could not hear command", Toast.LENGTH_SHORT).show() }
                 return@Thread
             }
@@ -202,7 +208,7 @@ class MayaService : AccessibilityService() {
                     running.set(false)
                     Log.d(TAG, "quick_intent=${quick.javaClass.simpleName} status=${quickResult.status}")
                     mainHandler.post {
-                        currentOverlay?.setMood(MascotMood.DONE, autoResetMs = 2_500L)
+                        currentOverlay?.setMood(MascotMood.WINK, autoResetMs = 2_500L)
                         Toast.makeText(this, "${quickResult.status}: ${quickResult.summary}", Toast.LENGTH_SHORT).show()
                         onFinished?.invoke(quickResult)
                     }
@@ -303,7 +309,14 @@ class MayaService : AccessibilityService() {
 
             mainHandler.post {
                 Log.d(TAG, "result=${result.status} steps=${result.steps}")
-                val endMood = if (result.status == "done") MascotMood.DONE else MascotMood.ERROR
+                val endMood = when (result.status) {
+                    "done" -> MascotMood.DONE
+                    "masked" -> MascotMood.GUARD
+                    "stopped" -> MascotMood.PUFF
+                    "denied", "max_steps" -> MascotMood.DEADPAN
+                    "parse_error" -> MascotMood.CONFUSED
+                    else -> MascotMood.ERROR
+                }
                 currentOverlay?.setMood(endMood, autoResetMs = 2_500L)
                 Toast.makeText(this, "${result.status}: ${result.summary}", Toast.LENGTH_SHORT).show()
                 onFinished?.invoke(result)
@@ -333,7 +346,7 @@ class MayaService : AccessibilityService() {
         audioIO.stopPlayback()
         activeClient?.cancel()
         overlay?.cancelConfirm()
-        overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_000L)
+        overlay?.setMood(MascotMood.PUFF, autoResetMs = 2_000L)
     }
 
     private fun executeQuickIntent(cmd: QuickCommand): LoopResult? {

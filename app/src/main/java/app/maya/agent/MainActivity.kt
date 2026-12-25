@@ -73,8 +73,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
+        val borderlessNow = prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
         val logo = ImageView(this).apply {
-            setImageResource(R.drawable.maya_mascot)
+            setImageResource(if (borderlessNow) R.drawable.maya_mascot_noborder else R.drawable.maya_mascot)
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "Maya"
             layoutParams = LinearLayout.LayoutParams(dp(60), dp(60)).apply {
@@ -294,11 +295,43 @@ class MainActivity : Activity() {
             },
         )
 
+        val mascotRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(2))
+        }
+        val mascotLabel = TextView(this).apply {
+            text = "Mascot white border"
+            textSize = 14f
+            setTextColor(cream)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        var borderToggle: Button? = null
+        borderToggle = styledButton(
+            label = if (borderlessNow) "Off" else "On",
+            bgColor = surfaceHi,
+            textColor = cream,
+            rippleColor = cream,
+            topMargin = 0,
+        ) {
+            val nextBorderless = !prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
+            prefs.edit().putBoolean(KEY_MASCOT_BORDERLESS, nextBorderless).apply()
+            logo.setImageResource(if (nextBorderless) R.drawable.maya_mascot_noborder else R.drawable.maya_mascot)
+            borderToggle?.text = if (nextBorderless) "Off" else "On"
+            MayaService.instance?.setMascotBorderless(nextBorderless)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(dp(84), dp(48))
+        }
+        mascotRow.addView(mascotLabel)
+        mascotRow.addView(borderToggle)
+
         if (isReadyNow) {
             root.addView(runSection)
             root.addView(hairline(divider, top = 22, bottom = 18))
             root.addView(trustedSection)
             root.addView(hairline(divider, top = 22, bottom = 14))
+            root.addView(mascotRow)
+            root.addView(hairline(divider, top = 14, bottom = 14))
             root.addView(setupHeader)
             root.addView(setupDetails)
         } else {
@@ -306,7 +339,9 @@ class MainActivity : Activity() {
             root.addView(setupDetails)
             root.addView(hairline(divider, top = 22, bottom = 18))
             root.addView(trustedSection)
-            root.addView(hairline(divider, top = 22, bottom = 18))
+            root.addView(hairline(divider, top = 22, bottom = 14))
+            root.addView(mascotRow)
+            root.addView(hairline(divider, top = 14, bottom = 18))
             root.addView(runSection)
         }
 
@@ -525,5 +560,6 @@ class MainActivity : Activity() {
         const val PREFS_NAME = "maya_prefs"
         const val KEY_API = "sarvam_api_key"
         const val KEY_TRUSTED_CONTACTS = "trusted_contacts"
+        const val KEY_MASCOT_BORDERLESS = "mascot_borderless"
     }
 }
