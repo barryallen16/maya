@@ -129,7 +129,7 @@ class MayaService : AccessibilityService() {
         Toast.makeText(this, "Listening...", Toast.LENGTH_SHORT).show()
 
         Thread({
-            val wav = audioIO.recordWav(maxDurationMs = 7_000L)
+            val wav = audioIO.recordWav(context = this, maxDurationMs = 7_000L)
             recording.set(false)
             if (stopped.get()) {
                 resumeWakeWordIfIdle()

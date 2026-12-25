@@ -2,10 +2,13 @@ package app.maya.agent.voice
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.os.Build
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -35,13 +38,19 @@ class AudioIO {
     }
 
     @SuppressLint("MissingPermission")
-    fun recordWav(maxDurationMs: Long = 7_000L): ByteArray? {
+    fun recordWav(context: Context? = null, maxDurationMs: Long = 7_000L): ByteArray? {
         stopFlag.set(false)
+        val audioManager = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val btRouted = audioManager?.let { enableBtMic(it) } ?: false
         val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_IN, ENCODING)
-        if (minBuf <= 0) return null
+        if (minBuf <= 0) {
+            if (btRouted && audioManager != null) disableBtMic(audioManager)
+            return null
+        }
         val bufferSize = maxOf(minBuf * 2, 4096)
+        val audioSource = if (btRouted) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC
         val recorder = AudioRecord(
-            MediaRecorder.AudioSource.MIC,
+            audioSource,
             SAMPLE_RATE,
             CHANNEL_IN,
             ENCODING,
@@ -49,6 +58,7 @@ class AudioIO {
         )
         if (recorder.state != AudioRecord.STATE_INITIALIZED) {
             recorder.release()
+            if (btRouted && audioManager != null) disableBtMic(audioManager)
             return null
         }
         val pcm = ByteArrayOutputStream()
@@ -78,11 +88,50 @@ class AudioIO {
         } finally {
             runCatching { recorder.stop() }
             recorder.release()
+            if (btRouted && audioManager != null) disableBtMic(audioManager)
         }
         if (!heardSpeech) return null
         val raw = pcm.toByteArray()
         if (raw.isEmpty()) return null
         return wrapWav(raw, SAMPLE_RATE, 1, 16)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun enableBtMic(am: AudioManager): Boolean {
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val bt = am.availableCommunicationDevices.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                        it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                } ?: return@runCatching false
+                am.mode = AudioManager.MODE_IN_COMMUNICATION
+                val ok = am.setCommunicationDevice(bt)
+                if (!ok) am.mode = AudioManager.MODE_NORMAL
+                ok
+            } else {
+                val hasBt = am.getDevices(AudioManager.GET_DEVICES_INPUTS).any {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                }
+                if (!hasBt) return@runCatching false
+                am.mode = AudioManager.MODE_IN_COMMUNICATION
+                am.startBluetoothSco()
+                am.isBluetoothScoOn = true
+                true
+            }
+        }.getOrDefault(false)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun disableBtMic(am: AudioManager) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                am.clearCommunicationDevice()
+            } else {
+                am.isBluetoothScoOn = false
+                am.stopBluetoothSco()
+            }
+            am.mode = AudioManager.MODE_NORMAL
+        }
     }
 
     fun playAudio(context: Context, audioBytes: ByteArray): Boolean {
