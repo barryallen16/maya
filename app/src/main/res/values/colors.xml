@@ -1,0 +1,10 @@
+<resources>
+    <color name="maya_bg">#FF242C38</color>
+    <color name="maya_surface">#FF374254</color>
+    <color name="maya_surface_hi">#FF4C5566</color>
+    <color name="maya_cream">#FFEAE2DA</color>
+    <color name="maya_cream_btn">#FFD8CEC4</color>
+    <color name="maya_muted">#FFB4ABA3</color>
+    <color name="maya_ink">#FF1B222C</color>
+    <color name="maya_launcher_bg">#FF374254</color>
+</resources>
