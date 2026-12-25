@@ -342,12 +342,48 @@ class MainActivity : Activity() {
         mascotRow.addView(mascotLabel)
         mascotRow.addView(borderToggle)
 
+        val wakeNow = prefs.getBoolean(KEY_WAKE_WORD, false)
+        val wakeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, dp(2))
+        }
+        val wakeLabel = TextView(this).apply {
+            text = "Hey Maya wake word"
+            textSize = 14f
+            typeface = fontBodyMedium
+            setTextColor(cream)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        var wakeToggle: Button? = null
+        wakeToggle = styledButton(
+            label = if (wakeNow) "On" else "Off",
+            bgColor = surfaceHi,
+            textColor = cream,
+            rippleColor = cream,
+            topMargin = 0,
+        ) {
+            val nextWake = !prefs.getBoolean(KEY_WAKE_WORD, false)
+            if (nextWake && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
+                return@styledButton
+            }
+            prefs.edit().putBoolean(KEY_WAKE_WORD, nextWake).apply()
+            wakeToggle?.text = if (nextWake) "On" else "Off"
+            MayaService.instance?.setWakeWordEnabled(nextWake)
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(dp(84), dp(48))
+        }
+        wakeRow.addView(wakeLabel)
+        wakeRow.addView(wakeToggle)
+
         if (isReadyNow) {
             root.addView(runSection)
             root.addView(hairline(divider, top = 22, bottom = 18))
             root.addView(trustedSection)
             root.addView(hairline(divider, top = 22, bottom = 14))
             root.addView(mascotRow)
+            root.addView(wakeRow)
             root.addView(hairline(divider, top = 14, bottom = 14))
             root.addView(setupHeader)
             root.addView(setupDetails)
@@ -358,6 +394,7 @@ class MainActivity : Activity() {
             root.addView(trustedSection)
             root.addView(hairline(divider, top = 22, bottom = 14))
             root.addView(mascotRow)
+            root.addView(wakeRow)
             root.addView(hairline(divider, top = 14, bottom = 18))
             root.addView(runSection)
         }
@@ -583,5 +620,6 @@ class MainActivity : Activity() {
         const val KEY_API = "sarvam_api_key"
         const val KEY_TRUSTED_CONTACTS = "trusted_contacts"
         const val KEY_MASCOT_BORDERLESS = "mascot_borderless"
+        const val KEY_WAKE_WORD = "wake_word_enabled"
     }
 }

@@ -28,6 +28,7 @@ import app.maya.agent.core.TargetInfo
 import app.maya.agent.sarvam.SarvamClient
 import app.maya.agent.sarvam.SarvamException
 import app.maya.agent.voice.AudioIO
+import app.maya.agent.voice.WakeWordDetector
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
@@ -43,6 +44,8 @@ class MayaService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val screenshotExecutor = Executors.newSingleThreadExecutor()
     private val audioIO = AudioIO()
+    private var wakeDetector: WakeWordDetector? = null
+    private var wakeEnabled = false
     private var executor: ActionExecutor? = null
     private var overlay: OverlayController? = null
 
@@ -53,15 +56,50 @@ class MayaService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
         executor = ActionExecutor(this) { stopped.get() }
-        val borderless = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(MainActivity.KEY_MASCOT_BORDERLESS, false)
+        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        val borderless = prefs.getBoolean(MainActivity.KEY_MASCOT_BORDERLESS, false)
         overlay = OverlayController(this).also { ctrl ->
             ctrl.showMascot(initialBorderless = borderless) { onMascotTapped() }
         }
+        wakeEnabled = prefs.getBoolean(MainActivity.KEY_WAKE_WORD, false)
+        if (wakeEnabled) startWakeWordIfPermitted()
     }
 
     fun setMascotBorderless(borderless: Boolean) {
         overlay?.setBorderless(borderless)
+    }
+
+    fun setWakeWordEnabled(enabled: Boolean) {
+        wakeEnabled = enabled
+        if (enabled) {
+            startWakeWordIfPermitted()
+        } else {
+            wakeDetector?.stop()
+            wakeDetector = null
+        }
+    }
+
+    private fun startWakeWordIfPermitted() {
+        if (!wakeEnabled) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        val detector = wakeDetector ?: WakeWordDetector(this) {
+            mainHandler.post {
+                if (!running.get() && !recording.get()) {
+                    onMascotTapped()
+                } else {
+                    resumeWakeWordIfIdle()
+                }
+            }
+        }.also { wakeDetector = it }
+        if (!running.get() && !recording.get()) {
+            detector.start()
+        }
+    }
+
+    private fun resumeWakeWordIfIdle() {
+        if (wakeEnabled && !running.get() && !recording.get()) {
+            wakeDetector?.resume()
+        }
     }
 
     private fun onMascotTapped() {
@@ -84,6 +122,7 @@ class MayaService : AccessibilityService() {
             return
         }
         if (!recording.compareAndSet(false, true)) return
+        wakeDetector?.pause()
         stopped.set(false)
         audioIO.stopPlayback()
         overlay?.setMood(MascotMood.LISTENING)
@@ -93,11 +132,13 @@ class MayaService : AccessibilityService() {
             val wav = audioIO.recordWav(maxDurationMs = 7_000L)
             recording.set(false)
             if (stopped.get()) {
+                resumeWakeWordIfIdle()
                 return@Thread
             }
             if (wav == null) {
                 overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_000L)
                 mainHandler.post { Toast.makeText(this, "No audio captured", Toast.LENGTH_SHORT).show() }
+                resumeWakeWordIfIdle()
                 return@Thread
             }
             overlay?.setMood(MascotMood.THINKING)
@@ -106,29 +147,44 @@ class MayaService : AccessibilityService() {
             val transcript = try {
                 sttClient.transcribe(wav, mode = "codemix")
             } catch (e: SarvamException) {
-                if (e.statusCode == 499 || stopped.get()) return@Thread
+                if (e.statusCode == 499 || stopped.get()) {
+                    resumeWakeWordIfIdle()
+                    return@Thread
+                }
                 Log.d(TAG, "stt_error status=${e.statusCode}")
                 overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_500L)
                 mainHandler.post { Toast.makeText(this, "STT error ${e.statusCode}", Toast.LENGTH_SHORT).show() }
+                resumeWakeWordIfIdle()
                 return@Thread
             } catch (e: Exception) {
-                if (stopped.get()) return@Thread
+                if (stopped.get()) {
+                    resumeWakeWordIfIdle()
+                    return@Thread
+                }
                 Log.d(TAG, "stt_error type=${e.javaClass.simpleName}")
                 overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_500L)
                 mainHandler.post { Toast.makeText(this, "No internet or mic error", Toast.LENGTH_SHORT).show() }
+                resumeWakeWordIfIdle()
                 return@Thread
             } finally {
                 if (activeClient === sttClient) activeClient = null
             }
-            if (stopped.get()) return@Thread
+            if (stopped.get()) {
+                resumeWakeWordIfIdle()
+                return@Thread
+            }
             if (transcript.isBlank()) {
                 overlay?.setMood(MascotMood.CONFUSED, autoResetMs = 2_000L)
                 mainHandler.post { Toast.makeText(this, "Could not hear command", Toast.LENGTH_SHORT).show() }
+                resumeWakeWordIfIdle()
                 return@Thread
             }
             Log.d(TAG, "stt_ok chars=${transcript.length}")
             mainHandler.post {
-                if (stopped.get()) return@post
+                if (stopped.get()) {
+                    resumeWakeWordIfIdle()
+                    return@post
+                }
                 Toast.makeText(this, transcript.take(60), Toast.LENGTH_SHORT).show()
                 runTask(transcript, speakOutcome = true)
             }
@@ -169,6 +225,7 @@ class MayaService : AccessibilityService() {
         }
 
         stopped.set(false)
+        wakeDetector?.pause()
         val currentExecutor = executor ?: ActionExecutor(this) { stopped.get() }.also { executor = it }
         val currentOverlay = overlay
         currentOverlay?.setMood(MascotMood.THINKING)
@@ -197,6 +254,7 @@ class MayaService : AccessibilityService() {
             if (stopped.get()) {
                 if (activeClient === client) activeClient = null
                 running.set(false)
+                resumeWakeWordIfIdle()
                 return@Thread
             }
 
@@ -215,6 +273,7 @@ class MayaService : AccessibilityService() {
                     if (speakOutcome && apiKey.isNotEmpty() && !stopped.get()) {
                         speakSummary(apiKey, quickResult.summary)
                     }
+                    resumeWakeWordIfIdle()
                     return@Thread
                 }
             }
@@ -324,6 +383,7 @@ class MayaService : AccessibilityService() {
             if (speakOutcome && result.summary.isNotBlank() && result.status != "offline" && result.status != "stopped" && !stopped.get()) {
                 speakSummary(apiKey, result.summary)
             }
+            resumeWakeWordIfIdle()
         }, "maya-agent-loop").start()
     }
 
@@ -347,6 +407,7 @@ class MayaService : AccessibilityService() {
         activeClient?.cancel()
         overlay?.cancelConfirm()
         overlay?.setMood(MascotMood.PUFF, autoResetMs = 2_000L)
+        resumeWakeWordIfIdle()
     }
 
     private fun executeQuickIntent(cmd: QuickCommand): LoopResult? {
@@ -451,6 +512,8 @@ class MayaService : AccessibilityService() {
 
     override fun onDestroy() {
         stopTask()
+        wakeDetector?.stop()
+        wakeDetector = null
         screenshotExecutor.shutdownNow()
         overlay?.destroy()
         overlay = null
