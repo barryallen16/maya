@@ -1,6 +1,7 @@
 package app.maya.agent
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -14,9 +15,11 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.OvershootInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.Button
 import android.widget.EditText
@@ -30,8 +33,10 @@ import java.lang.ref.WeakReference
 
 class MainActivity : Activity() {
     private lateinit var readinessText: TextView
+    private lateinit var readinessPill: LinearLayout
+    private lateinit var readinessDot: View
     private lateinit var setupTitleText: TextView
-    private lateinit var setupToggleText: TextView
+    private lateinit var setupToggleBtn: Button
     private lateinit var setupDetailsView: LinearLayout
     private lateinit var keyStateText: TextView
     private lateinit var a11yStateText: TextView
@@ -43,6 +48,7 @@ class MainActivity : Activity() {
     private var userToggledSetup = false
 
     private val easeOut = PathInterpolator(0.23f, 1f, 0.32f, 1f)
+    private val springBack = OvershootInterpolator(1.35f)
     private lateinit var fontDisplay: Typeface
     private lateinit var fontLabel: Typeface
     private lateinit var fontBody: Typeface
@@ -58,15 +64,20 @@ class MainActivity : Activity() {
 
         val bg = getColor(R.color.maya_bg)
         val surface = getColor(R.color.maya_surface)
-        val divider = getColor(R.color.maya_divider)
         val surfaceHi = getColor(R.color.maya_surface_hi)
+        val primaryContainer = getColor(R.color.maya_primary_container)
+        val pinkContainer = getColor(R.color.maya_pink_container)
         val cream = getColor(R.color.maya_cream)
-        val creamBtn = getColor(R.color.maya_cream_btn)
+        val electric = getColor(R.color.maya_cream_btn)
         val pink = getColor(R.color.maya_pink)
         val muted = getColor(R.color.maya_muted)
         val ink = getColor(R.color.maya_ink)
 
         applySystemBars(bg)
+
+        val isReadyNow = prefs.getString(KEY_API, "").orEmpty().trim().isNotEmpty() &&
+            MayaService.instance != null &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
         val scroll = ScrollView(this).apply {
             setBackgroundColor(bg)
@@ -75,22 +86,33 @@ class MainActivity : Activity() {
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(30), dp(22), dp(32))
+            setPadding(dp(16), dp(24), dp(16), dp(36))
         }
 
+        val heroCard = tonalCard(surface, radiusDp = 28, padH = 20, padV = 20, bottomMargin = 14)
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val borderlessNow = prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
+        val logoWrap = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(primaryContainer)
+                cornerRadius = dp(24).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(72), dp(72)).apply {
+                marginEnd = dp(16)
+            }
+        }
         val logo = ImageView(this).apply {
             setImageResource(if (borderlessNow) R.drawable.maya_mascot_noborder else R.drawable.maya_mascot)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "Maya"
-            layoutParams = LinearLayout.LayoutParams(dp(60), dp(60)).apply {
-                marginEnd = dp(14)
-            }
+            contentDescription = "Maya mascot"
+            layoutParams = LinearLayout.LayoutParams(dp(60), dp(60))
         }
+        logoWrap.addView(logo)
+
         val titleCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -103,7 +125,7 @@ class MainActivity : Activity() {
             setTextColor(cream)
         }
         val tagline = TextView(this).apply {
-            text = "Voice agent for everyday phone tasks."
+            text = "Voice agent for everyday tasks."
             textSize = 14f
             typeface = fontBody
             setLineSpacing(dp(2).toFloat(), 1f)
@@ -111,59 +133,76 @@ class MainActivity : Activity() {
         }
         titleCol.addView(title)
         titleCol.addView(tagline)
-        header.addView(logo)
+        header.addView(logoWrap)
         header.addView(titleCol)
+
+        readinessDot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (isReadyNow) electric else pink)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply {
+                marginEnd = dp(8)
+            }
+        }
+        readinessText = TextView(this).apply {
+            textSize = 13f
+            typeface = fontLabel
+            setTextColor(cream)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        readinessPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                setColor(if (isReadyNow) primaryContainer else pinkContainer)
+                cornerRadius = dp(999).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = dp(16)
+            }
+            addView(readinessDot)
+            addView(readinessText)
+        }
 
         val languages = TextView(this).apply {
             text = "English, Telugu, Hindi, Tamil, and mixed speech."
-            textSize = 13f
+            textSize = 12f
             typeface = fontBody
             setTextColor(muted)
-            setPadding(0, dp(12), 0, dp(10))
+            setPadding(dp(4), dp(10), 0, 0)
         }
 
-        readinessText = TextView(this).apply {
-            textSize = 13f
-            typeface = fontBodyMedium
-            setTextColor(cream)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            background = GradientDrawable().apply {
-                setColor(surface)
-                cornerRadius = dp(8).toFloat()
-                setStroke(dp(1), pink)
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-        }
+        heroCard.addView(header)
+        heroCard.addView(readinessPill)
+        heroCard.addView(languages)
+        root.addView(heroCard)
 
-        root.addView(header)
-        root.addView(languages)
-        root.addView(readinessText)
-        root.addView(hairline(divider, top = 20, bottom = 18))
-
-        val isReadyNow = prefs.getString(KEY_API, "").orEmpty().trim().isNotEmpty() &&
-            MayaService.instance != null &&
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-
+        val setupCard = tonalCard(surface, radiusDp = 28, padH = 20, padV = 18, bottomMargin = 14)
         setupDetailsView = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = if (isReadyNow) View.GONE else View.VISIBLE
         }
         val setupDetails = setupDetailsView
-        setupToggleText = TextView(this).apply {
-            text = if (isReadyNow) "Edit" else "Hide"
-            textSize = 13f
-            typeface = fontLabel
-            setTextColor(pink)
-            setPadding(dp(12), dp(8), dp(4), dp(8))
-            setOnClickListener {
-                userToggledSetup = true
-                val show = setupDetails.visibility != View.VISIBLE
-                setupDetails.visibility = if (show) View.VISIBLE else View.GONE
-                text = if (show) "Hide" else "Edit"
-            }
+        setupToggleBtn = styledPillButton(
+            label = if (isReadyNow) "Edit" else "Hide",
+            bgColor = surfaceHi,
+            textColor = cream,
+            rippleColor = cream,
+            topMargin = 0,
+            heightDp = 48,
+            hapticKind = HapticFeedbackConstants.CLOCK_TICK,
+        ) {
+            userToggledSetup = true
+            val show = setupDetails.visibility != View.VISIBLE
+            setupDetails.visibility = if (show) View.VISIBLE else View.GONE
+            setupToggleBtn.text = if (show) "Hide" else "Edit"
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(dp(84), dp(48))
         }
         setupTitleText = TextView(this@MainActivity).apply {
             text = if (isReadyNow) "Setup (3/3 ready)" else "Setup (3 steps)"
@@ -176,43 +215,48 @@ class MainActivity : Activity() {
         val setupHeader = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(6))
             addView(setupTitleText)
-            addView(setupToggleText)
+            addView(setupToggleBtn)
         }
 
-        keyStateText = stateBadge(muted)
-        setupDetails.addView(labeledStateRow("1. Sarvam API key", keyStateText, cream, topMargin = 8))
+        keyStateText = stateChip(muted, surfaceHi)
+        setupDetails.addView(labeledStateRow("1. Sarvam API key", keyStateText, cream, topMargin = 12))
         keyInput = styledInput(
             hintText = "Paste key from indus.sarvam.ai",
             initial = prefs.getString(KEY_API, "").orEmpty(),
-            bgColor = surface,
-            strokeColor = divider,
+            bgColor = surfaceHi,
             textColor = cream,
             hintColor = muted,
             password = true,
         )
         setupDetails.addView(keyInput)
         setupDetails.addView(
-            styledButton("Save key", creamBtn, ink, rippleColor = bg, topMargin = 10) {
+            styledPillButton(
+                label = "Save key",
+                bgColor = if (isReadyNow) surfaceHi else electric,
+                textColor = if (isReadyNow) cream else ink,
+                rippleColor = if (isReadyNow) cream else bg,
+                topMargin = 10,
+                hapticKind = HapticFeedbackConstants.VIRTUAL_KEY,
+            ) {
                 prefs.edit().putString(KEY_API, keyInput.text.toString().trim()).apply()
                 refreshStatus()
                 Toast.makeText(this@MainActivity, "Key saved on device", Toast.LENGTH_SHORT).show()
             },
         )
 
-        a11yStateText = stateBadge(muted)
+        a11yStateText = stateChip(muted, surfaceHi)
         setupDetails.addView(labeledStateRow("2. Accessibility service", a11yStateText, cream, topMargin = 18))
         setupDetails.addView(
-            styledButton("Open Accessibility settings", surfaceHi, cream, rippleColor = cream, topMargin = 4) {
+            styledPillButton("Open Accessibility settings", surfaceHi, cream, rippleColor = cream, topMargin = 4) {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             },
         )
 
-        micStateText = stateBadge(muted)
+        micStateText = stateChip(muted, surfaceHi)
         setupDetails.addView(labeledStateRow("3. Microphone access", micStateText, cream, topMargin = 18))
         setupDetails.addView(
-            styledButton("Allow microphone", surfaceHi, cream, rippleColor = cream, topMargin = 4) {
+            styledPillButton("Allow microphone", surfaceHi, cream, rippleColor = cream, topMargin = 4) {
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
                 } else {
@@ -220,22 +264,23 @@ class MainActivity : Activity() {
                 }
             },
         )
+        setupCard.addView(setupHeader)
+        setupCard.addView(setupDetails)
 
-        val runSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        runSection.addView(sectionHeading("Try a task", cream))
+        val runCard = tonalCard(surface, radiusDp = 28, padH = 20, padV = 20, bottomMargin = 14)
+        runCard.addView(sectionHeading("Try a task", cream))
         statusText = TextView(this).apply {
             text = "Tap the floating mascot to speak, or type below."
             textSize = 13f
             typeface = fontBodyMedium
             setLineSpacing(dp(2).toFloat(), 1f)
             setTextColor(muted)
-            setPadding(0, 0, 0, dp(10))
+            setPadding(0, 0, 0, dp(12))
         }
         taskInput = styledInput(
             hintText = "Example: set timer for 2 minutes",
             initial = "",
-            bgColor = surface,
-            strokeColor = divider,
+            bgColor = surfaceHi,
             textColor = cream,
             hintColor = muted,
             password = false,
@@ -246,98 +291,91 @@ class MainActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply {
-                topMargin = dp(10)
+                topMargin = dp(12)
             }
         }
-        val runButton = styledButton("Run", creamBtn, ink, rippleColor = bg, topMargin = 0) {
+        val runButton = styledPillButton(
+            label = "Run",
+            bgColor = if (isReadyNow) electric else surfaceHi,
+            textColor = if (isReadyNow) ink else cream,
+            rippleColor = if (isReadyNow) bg else cream,
+            topMargin = 0,
+            hapticKind = HapticFeedbackConstants.VIRTUAL_KEY,
+        ) {
             val service = MayaService.instance
             if (service == null) {
                 statusText.text = "Turn on Maya in Accessibility settings first."
                 refreshStatus()
-                return@styledButton
+                return@styledPillButton
             }
             val goal = taskInput.text.toString().trim()
             if (goal.isEmpty()) {
                 statusText.text = "Enter a task first."
-                return@styledButton
+                return@styledPillButton
             }
-            statusText.text = "running..."
+            statusText.text = "Running task..."
             val statusRef = WeakReference(statusText)
             service.runTask(goal) { result ->
                 statusRef.get()?.text = "${result.status} (${result.steps} steps): ${result.summary}"
             }
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
                 marginEnd = dp(10)
             }
         }
-        val stopButton = styledButton("Stop", surfaceHi, cream, rippleColor = cream, topMargin = 0) {
+        val stopButton = styledPillButton(
+            label = "Stop",
+            bgColor = surfaceHi,
+            textColor = pink,
+            rippleColor = pink,
+            topMargin = 0,
+            hapticKind = HapticFeedbackConstants.CLOCK_TICK,
+        ) {
             MayaService.instance?.stopTask()
-            statusText.text = "stopped"
+            statusText.text = "Stopped."
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(dp(96), dp(48))
+            layoutParams = LinearLayout.LayoutParams(dp(104), dp(52))
         }
         actionRow.addView(runButton)
         actionRow.addView(stopButton)
-        runSection.addView(statusText)
-        runSection.addView(taskInput)
-        runSection.addView(actionRow)
+        runCard.addView(statusText)
+        runCard.addView(taskInput)
+        runCard.addView(actionRow)
 
-        val trustedSection = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        trustedSection.addView(sectionHeading("Trusted WhatsApp contacts", cream))
-        val trustedHelp = TextView(this).apply {
-            text = "Exact saved chat names skip Allow on send. Payments and deletes always ask."
-            textSize = 13f
-            typeface = fontBody
-            setLineSpacing(dp(2).toFloat(), 1f)
-            setTextColor(muted)
-            setPadding(0, 0, 0, dp(10))
-        }
-        trustedInput = styledInput(
-            hintText = "Names separated by commas",
-            initial = prefs.getString(KEY_TRUSTED_CONTACTS, "").orEmpty(),
-            bgColor = surface,
-            strokeColor = divider,
-            textColor = cream,
-            hintColor = muted,
-            password = false,
-        )
-        trustedSection.addView(trustedHelp)
-        trustedSection.addView(trustedInput)
-        trustedSection.addView(
-            styledButton("Save contacts", surfaceHi, cream, rippleColor = cream, topMargin = 10) {
-                prefs.edit().putString(KEY_TRUSTED_CONTACTS, trustedInput.text.toString().trim()).apply()
-                Toast.makeText(this@MainActivity, "Trusted contacts saved", Toast.LENGTH_SHORT).show()
-            },
-        )
+        val prefsCard = tonalCard(surface, radiusDp = 28, padH = 20, padV = 18, bottomMargin = 14)
+        prefsCard.addView(sectionHeading("Controls", cream))
 
         val mascotRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(2), 0, dp(2))
+            setPadding(0, dp(8), 0, dp(6))
         }
         val mascotLabel = TextView(this).apply {
             text = "Mascot white border"
-            textSize = 14f
+            textSize = 15f
             typeface = fontBodyMedium
             setTextColor(cream)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         var borderToggle: Button? = null
-        borderToggle = styledButton(
+        borderToggle = styledPillButton(
             label = if (borderlessNow) "Off" else "On",
-            bgColor = surfaceHi,
-            textColor = cream,
-            rippleColor = cream,
+            bgColor = if (borderlessNow) surfaceHi else primaryContainer,
+            textColor = if (borderlessNow) muted else electric,
+            rippleColor = electric,
             topMargin = 0,
+            heightDp = 48,
+            hapticKind = HapticFeedbackConstants.CLOCK_TICK,
         ) {
             val nextBorderless = !prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
             prefs.edit().putBoolean(KEY_MASCOT_BORDERLESS, nextBorderless).apply()
             logo.setImageResource(if (nextBorderless) R.drawable.maya_mascot_noborder else R.drawable.maya_mascot)
-            borderToggle?.text = if (nextBorderless) "Off" else "On"
+            borderToggle?.let { btn ->
+                applyToggleAppearance(btn, active = !nextBorderless, activeBg = primaryContainer, activeFg = electric, idleBg = surfaceHi, idleFg = muted)
+            }
             MayaService.instance?.setMascotBorderless(nextBorderless)
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(dp(84), dp(48))
+            layoutParams = LinearLayout.LayoutParams(dp(88), dp(48))
         }
         mascotRow.addView(mascotLabel)
         mascotRow.addView(borderToggle)
@@ -346,65 +384,104 @@ class MainActivity : Activity() {
         val wakeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(8), 0, dp(2))
+            setPadding(0, dp(10), 0, dp(2))
+        }
+        val wakeLabelCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(12)
+            }
         }
         val wakeLabel = TextView(this).apply {
             text = "Hey Maya wake word"
-            textSize = 14f
+            textSize = 15f
             typeface = fontBodyMedium
             setTextColor(cream)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
+        val wakeHint = TextView(this).apply {
+            text = "Runs on device using the phone mic."
+            textSize = 12f
+            typeface = fontBody
+            setTextColor(muted)
+        }
+        wakeLabelCol.addView(wakeLabel)
+        wakeLabelCol.addView(wakeHint)
+
         var wakeToggle: Button? = null
-        wakeToggle = styledButton(
+        wakeToggle = styledPillButton(
             label = if (wakeNow) "On" else "Off",
-            bgColor = surfaceHi,
-            textColor = cream,
-            rippleColor = cream,
+            bgColor = if (wakeNow) primaryContainer else surfaceHi,
+            textColor = if (wakeNow) electric else muted,
+            rippleColor = electric,
             topMargin = 0,
+            heightDp = 48,
+            hapticKind = HapticFeedbackConstants.CLOCK_TICK,
         ) {
             val nextWake = !prefs.getBoolean(KEY_WAKE_WORD, false)
             if (nextWake && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
-                return@styledButton
+                return@styledPillButton
             }
             prefs.edit().putBoolean(KEY_WAKE_WORD, nextWake).apply()
-            wakeToggle?.text = if (nextWake) "On" else "Off"
+            wakeToggle?.let { btn ->
+                applyToggleAppearance(btn, active = nextWake, activeBg = primaryContainer, activeFg = electric, idleBg = surfaceHi, idleFg = muted)
+            }
             MayaService.instance?.setWakeWordEnabled(nextWake)
         }.apply {
-            layoutParams = LinearLayout.LayoutParams(dp(84), dp(48))
+            layoutParams = LinearLayout.LayoutParams(dp(88), dp(48))
         }
-        wakeRow.addView(wakeLabel)
+        wakeRow.addView(wakeLabelCol)
         wakeRow.addView(wakeToggle)
 
+        prefsCard.addView(mascotRow)
+        prefsCard.addView(wakeRow)
+
+        val trustedCard = tonalCard(surface, radiusDp = 28, padH = 20, padV = 18, bottomMargin = 14)
+        trustedCard.addView(sectionHeading("Trusted WhatsApp contacts", cream))
+        val trustedHelp = TextView(this).apply {
+            text = "Exact saved chat names skip Allow on send. Payments and deletes always ask."
+            textSize = 13f
+            typeface = fontBody
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setTextColor(muted)
+            setPadding(0, 0, 0, dp(12))
+        }
+        trustedInput = styledInput(
+            hintText = "Names separated by commas",
+            initial = prefs.getString(KEY_TRUSTED_CONTACTS, "").orEmpty(),
+            bgColor = surfaceHi,
+            textColor = cream,
+            hintColor = muted,
+            password = false,
+        )
+        trustedCard.addView(trustedHelp)
+        trustedCard.addView(trustedInput)
+        trustedCard.addView(
+            styledPillButton("Save contacts", surfaceHi, cream, rippleColor = cream, topMargin = 10) {
+                prefs.edit().putString(KEY_TRUSTED_CONTACTS, trustedInput.text.toString().trim()).apply()
+                Toast.makeText(this@MainActivity, "Trusted contacts saved", Toast.LENGTH_SHORT).show()
+            },
+        )
+
         if (isReadyNow) {
-            root.addView(runSection)
-            root.addView(hairline(divider, top = 22, bottom = 18))
-            root.addView(trustedSection)
-            root.addView(hairline(divider, top = 22, bottom = 14))
-            root.addView(mascotRow)
-            root.addView(wakeRow)
-            root.addView(hairline(divider, top = 14, bottom = 14))
-            root.addView(setupHeader)
-            root.addView(setupDetails)
+            root.addView(runCard)
+            root.addView(prefsCard)
+            root.addView(trustedCard)
+            root.addView(setupCard)
         } else {
-            root.addView(setupHeader)
-            root.addView(setupDetails)
-            root.addView(hairline(divider, top = 22, bottom = 18))
-            root.addView(trustedSection)
-            root.addView(hairline(divider, top = 22, bottom = 14))
-            root.addView(mascotRow)
-            root.addView(wakeRow)
-            root.addView(hairline(divider, top = 14, bottom = 18))
-            root.addView(runSection)
+            root.addView(setupCard)
+            root.addView(runCard)
+            root.addView(prefsCard)
+            root.addView(trustedCard)
         }
 
         val footer = TextView(this).apply {
             text = "Sarvam AI only. Volume Down stops Maya immediately."
             textSize = 12f
             typeface = fontBody
+            gravity = Gravity.CENTER
             setTextColor(muted)
-            setPadding(0, dp(22), 0, 0)
+            setPadding(0, dp(6), 0, 0)
         }
         root.addView(footer)
 
@@ -435,29 +512,32 @@ class MainActivity : Activity() {
 
         val electric = getColor(R.color.maya_cream_btn)
         val pink = getColor(R.color.maya_pink)
+        val primaryContainer = getColor(R.color.maya_primary_container)
+        val pinkContainer = getColor(R.color.maya_pink_container)
 
-        keyStateText.text = if (hasKey) "SAVED" else "NEEDED"
-        keyStateText.setTextColor(if (hasKey) electric else pink)
-
-        a11yStateText.text = if (hasA11y) "ON" else "OFF"
-        a11yStateText.setTextColor(if (hasA11y) electric else pink)
-
-        micStateText.text = if (hasMic) "ALLOWED" else "NEEDED"
-        micStateText.setTextColor(if (hasMic) electric else pink)
+        updateChip(keyStateText, if (hasKey) "Saved" else "Needed", hasKey, electric, pink, primaryContainer, pinkContainer)
+        updateChip(a11yStateText, if (hasA11y) "On" else "Off", hasA11y, electric, pink, primaryContainer, pinkContainer)
+        updateChip(micStateText, if (hasMic) "Allowed" else "Needed", hasMic, electric, pink, primaryContainer, pinkContainer)
 
         val allReady = hasKey && hasA11y && hasMic
         setupTitleText.text = if (allReady) "Setup (3/3 ready)" else "Setup (3 steps)"
         if (!userToggledSetup && allReady) {
             setupDetailsView.visibility = View.GONE
-            setupToggleText.text = "Edit"
+            setupToggleBtn.text = "Edit"
         }
 
         readinessText.text = when {
-            !hasKey -> "status: add Sarvam key"
-            !hasA11y -> "status: turn on Accessibility"
-            !hasMic -> "status: allow microphone"
-            else -> "status: ready (tap mascot to talk)"
+            !hasKey -> "Add your Sarvam API key to start"
+            !hasA11y -> "Turn on Accessibility for Maya"
+            !hasMic -> "Allow microphone access"
+            else -> "Ready - tap mascot or say Hey Maya"
         }
+        (readinessPill.background as? GradientDrawable)?.setColor(
+            if (allReady) primaryContainer else pinkContainer,
+        )
+        (readinessDot.background as? GradientDrawable)?.setColor(
+            if (allReady) electric else pink,
+        )
     }
 
     @Suppress("DEPRECATION")
@@ -466,15 +546,25 @@ class MainActivity : Activity() {
         window.navigationBarColor = color
     }
 
-    private fun hairline(color: Int, top: Int, bottom: Int): View {
-        return View(this).apply {
-            setBackgroundColor(color)
+    private fun tonalCard(
+        bgColor: Int,
+        radiusDp: Int,
+        padH: Int,
+        padV: Int,
+        bottomMargin: Int,
+    ): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(padH), dp(padV), dp(padH), dp(padV))
+            background = GradientDrawable().apply {
+                setColor(bgColor)
+                cornerRadius = dp(radiusDp).toFloat()
+            }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(1).coerceAtLeast(1),
+                ViewGroup.LayoutParams.WRAP_CONTENT,
             ).apply {
-                topMargin = dp(top)
-                bottomMargin = dp(bottom)
+                this.bottomMargin = dp(bottomMargin)
             }
         }
     }
@@ -486,17 +576,51 @@ class MainActivity : Activity() {
             letterSpacing = 0.01f
             typeface = fontDisplay
             setTextColor(textColor)
-            setPadding(0, 0, 0, dp(6))
+            setPadding(0, 0, 0, dp(4))
         }
     }
 
-    private fun stateBadge(color: Int): TextView {
+    private fun stateChip(color: Int, bgColor: Int): TextView {
         return TextView(this).apply {
             textSize = 11f
-            letterSpacing = 0.08f
+            letterSpacing = 0.04f
             typeface = fontLabel
             setTextColor(color)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            background = GradientDrawable().apply {
+                setColor(bgColor)
+                cornerRadius = dp(999).toFloat()
+            }
         }
+    }
+
+    private fun updateChip(
+        chip: TextView,
+        label: String,
+        ok: Boolean,
+        okFg: Int,
+        badFg: Int,
+        okBg: Int,
+        badBg: Int,
+    ) {
+        chip.text = label
+        chip.setTextColor(if (ok) okFg else badFg)
+        (chip.background as? GradientDrawable)?.setColor(if (ok) okBg else badBg)
+    }
+
+    private fun applyToggleAppearance(
+        button: Button,
+        active: Boolean,
+        activeBg: Int,
+        activeFg: Int,
+        idleBg: Int,
+        idleFg: Int,
+    ) {
+        button.text = if (active) "On" else "Off"
+        button.setTextColor(if (active) activeFg else idleFg)
+        val ripple = button.background as? RippleDrawable
+        val shape = ripple?.getDrawable(0) as? GradientDrawable
+        shape?.setColor(if (active) activeBg else idleBg)
     }
 
     private fun labeledStateRow(
@@ -532,7 +656,6 @@ class MainActivity : Activity() {
         hintText: String,
         initial: String,
         bgColor: Int,
-        strokeColor: Int,
         textColor: Int,
         hintColor: Int,
         password: Boolean,
@@ -545,12 +668,11 @@ class MainActivity : Activity() {
             typeface = fontBody
             textSize = 15f
             isSingleLine = true
-            minHeight = dp(48)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
+            minHeight = dp(52)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
             background = GradientDrawable().apply {
                 setColor(bgColor)
-                cornerRadius = dp(10).toFloat()
-                setStroke(dp(1), strokeColor)
+                cornerRadius = dp(18).toFloat()
             }
             if (password) {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -559,17 +681,21 @@ class MainActivity : Activity() {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun styledButton(
+    private fun styledPillButton(
         label: String,
         bgColor: Int,
         textColor: Int,
         rippleColor: Int,
         topMargin: Int,
+        heightDp: Int = 50,
+        hapticKind: Int = HapticFeedbackConstants.VIRTUAL_KEY,
         onClick: () -> Unit,
     ): Button {
+        val restRadius = dp(heightDp / 2).toFloat()
+        val pressedRadius = dp(14).toFloat()
         val shape = GradientDrawable().apply {
             setColor(bgColor)
-            cornerRadius = dp(10).toFloat()
+            cornerRadius = restRadius
         }
         val ripple = RippleDrawable(
             ColorStateList.valueOf((rippleColor and 0x00FFFFFF) or 0x26000000),
@@ -587,22 +713,39 @@ class MainActivity : Activity() {
             background = ripple
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(48),
+                dp(heightDp),
             ).apply {
                 this.topMargin = dp(topMargin)
             }
             setOnTouchListener { v, event ->
                 if (!reducedMotion()) {
                     when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN ->
-                            v.animate().scaleX(0.97f).scaleY(0.97f).setDuration(110L).setInterpolator(easeOut).start()
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                            v.animate().scaleX(1f).scaleY(1f).setDuration(140L).setInterpolator(easeOut).start()
+                        MotionEvent.ACTION_DOWN -> {
+                            v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90L).setInterpolator(easeOut).start()
+                            ValueAnimator.ofFloat(shape.cornerRadius, pressedRadius).apply {
+                                duration = 90L
+                                interpolator = easeOut
+                                addUpdateListener { shape.cornerRadius = it.animatedValue as Float }
+                                start()
+                            }
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            v.animate().scaleX(1f).scaleY(1f).setDuration(220L).setInterpolator(springBack).start()
+                            ValueAnimator.ofFloat(shape.cornerRadius, restRadius).apply {
+                                duration = 220L
+                                interpolator = springBack
+                                addUpdateListener { shape.cornerRadius = it.animatedValue as Float }
+                                start()
+                            }
+                        }
                     }
                 }
                 false
             }
-            setOnClickListener { onClick() }
+            setOnClickListener {
+                it.performHapticFeedback(hapticKind)
+                onClick()
+            }
         }
     }
 

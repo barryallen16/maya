@@ -205,26 +205,26 @@ class OverlayController(private val service: AccessibilityService) {
             currentMood = MascotMood.CONFIRM
             mascotView?.setImageResource(MascotMood.CONFIRM.res(borderless))
             val cardBg = GradientDrawable().apply {
-                setColor(service.getColor(R.color.maya_bg))
-                cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), service.getColor(R.color.maya_pink))
+                setColor(service.getColor(R.color.maya_surface))
+                cornerRadius = dp(28).toFloat()
             }
             val card = LinearLayout(service).apply {
                 orientation = LinearLayout.VERTICAL
                 background = cardBg
-                setPadding(dp(16), dp(14), dp(16), dp(14))
-                elevation = dp(8).toFloat()
+                setPadding(dp(20), dp(18), dp(20), dp(18))
+                elevation = dp(10).toFloat()
             }
             val title = TextView(service).apply {
                 text = message
                 typeface = service.resources.getFont(R.font.dm_sans_medium)
                 setTextColor(service.getColor(R.color.maya_cream))
                 textSize = 15f
+                setLineSpacing(dp(2).toFloat(), 1f)
             }
             val row = LinearLayout(service).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
-                setPadding(0, dp(12), 0, 0)
+                setPadding(0, dp(16), 0, 0)
             }
             val cancelBtn = Button(service).apply {
                 text = "Cancel"
@@ -234,14 +234,15 @@ class OverlayController(private val service: AccessibilityService) {
                 setTextColor(service.getColor(R.color.maya_cream))
                 background = GradientDrawable().apply {
                     setColor(service.getColor(R.color.maya_surface_hi))
-                    cornerRadius = dp(10).toFloat()
+                    cornerRadius = dp(24).toFloat()
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    dp(44),
+                    dp(48),
                 ).apply {
-                    marginEnd = dp(8)
+                    marginEnd = dp(10)
                 }
+                setPadding(dp(20), 0, dp(20), 0)
                 setOnClickListener {
                     pending.decision.set(false)
                     pending.latch.countDown()
@@ -255,12 +256,13 @@ class OverlayController(private val service: AccessibilityService) {
                 setTextColor(service.getColor(R.color.maya_ink))
                 background = GradientDrawable().apply {
                     setColor(service.getColor(R.color.maya_cream_btn))
-                    cornerRadius = dp(10).toFloat()
+                    cornerRadius = dp(24).toFloat()
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    dp(44),
+                    dp(48),
                 )
+                setPadding(dp(24), 0, dp(24), 0)
                 setOnClickListener {
                     pending.decision.set(true)
                     pending.latch.countDown()
@@ -279,7 +281,7 @@ class OverlayController(private val service: AccessibilityService) {
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                y = dp(48)
+                y = dp(32)
             }
             runCatching {
                 windowManager.addView(card, params)
