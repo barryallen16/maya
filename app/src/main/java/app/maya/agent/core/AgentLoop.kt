@@ -34,6 +34,8 @@ class AgentLoop(
             return LoopResult("parse_error", 0, "Empty goal")
         }
         val history = ArrayDeque<String>()
+        var lastActionKey: String? = null
+        var repeatCount = 0
         for (step in 1..maxSteps) {
             if (runtime.isStopped()) {
                 return LoopResult("stopped", step - 1, "Stopped")
@@ -136,6 +138,13 @@ class AgentLoop(
                 ?.let { " \"$it\"" }
                 .orEmpty()
             val entry = "${describeAction(action)}$labelTag@${tree.packageName}"
+            val actionKey = "${describeAction(action)}@${tree.packageName}:${tree.nodes.size}"
+            if (actionKey == lastActionKey) {
+                repeatCount++
+            } else {
+                lastActionKey = actionKey
+                repeatCount = 1
+            }
             if (!ok) {
                 if (action is Action.Scroll || action is Action.Tap || action is Action.Open) {
                     history.addLast("$entry(FAILED)")
@@ -148,10 +157,16 @@ class AgentLoop(
             if (action is Action.Tap && SafetyGate.isMessageSend(snapshot?.toTargetInfo())) {
                 return LoopResult("done", step, "Message sent")
             }
-            if (settleMs > 0L && action !is Action.Wait) {
+            val settled = if (settleMs > 0L && action !is Action.Wait) {
                 waitUntilSettled(tree, action is Action.Open)
+            } else {
+                null
             }
-            history.addLast(entry)
+            val unchanged = settled != null && settled.packageName == tree.packageName && settled.nodes.size == tree.nodes.size
+            if (unchanged && repeatCount >= 3) {
+                return LoopResult("stuck", step, "Screen did not change")
+            }
+            history.addLast(if (unchanged) "$entry(NO_CHANGE)" else entry)
             if (history.size > 4) history.removeFirst()
         }
         return LoopResult("max_steps", maxSteps, "Stopped after $maxSteps steps")
@@ -172,6 +187,9 @@ class AgentLoop(
             notes.add("Note: Previous $failedScroll hit the end of the list or failed. Do not repeat $failedScroll; tap a visible item or reply done.")
         } else if (last?.startsWith("Open(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous open failed. Emit open with only a single short app name (example: open settings), or use home.")
+        } else if (last?.endsWith("(NO_CHANGE)") == true) {
+            val repeated = last.substringBefore("@").ifEmpty { "previous action" }
+            notes.add("Note: $repeated did not change the screen. Pick a different element, scroll, open the target app, or reply done.")
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous tap failed because the screen changed. Pick from the current element IDs or reply done.")
         }
@@ -234,23 +252,26 @@ class AgentLoop(
         return "[$app] $basePrompt$why"
     }
 
-    private fun waitUntilSettled(previous: ScreenTree, isOpen: Boolean) {
+    private fun waitUntilSettled(previous: ScreenTree, isOpen: Boolean): ScreenTree? {
         val stepWait = if (isOpen) OPEN_SETTLE_MS / 3 else minOf(settleMs, SETTLE_POLL_MS)
         var lastPkg = previous.packageName
         var lastSize = previous.nodes.size
+        var latest: ScreenTree? = null
         repeat(SETTLE_MAX_POLLS) { idx ->
-            if (runtime.isStopped()) return
+            if (runtime.isStopped()) return latest
             runtime.execute(Action.Wait(stepWait), null)
             val current = runtime.captureTree()
-            if (current.sensitiveMasked) return
+            latest = current
+            if (current.sensitiveMasked) return current
             val changedFromPrev = current.packageName != previous.packageName || current.nodes.size != previous.nodes.size
             val stable = current.packageName == lastPkg && current.nodes.size == lastSize
             if (current.nodes.size >= 3 && (changedFromPrev && stable || (idx > 0 && stable))) {
-                return
+                return current
             }
             lastPkg = current.packageName
             lastSize = current.nodes.size
         }
+        return latest
     }
 
     companion object {
