@@ -7,7 +7,7 @@ It owns exactly one thing: turning a spoken or typed request into verified actio
 ## Sarvam only, end to end
 
 Every intelligence, speech, decision, and translation step runs on Sarvam AI products with no competing model provider.
-Saaras (`saaras:v4`) handles speech-to-text, Sarvam 105B (`sarvam-105b`) runs the agent loop, Token Factory multimodal models (`qwen38-27b` or `gemma4`) handle screenshot fallback, Sarvam Prism (`sarvam-prism`) routes intents and scores risky taps, Bulbul (`bulbul:v4-flash`) speaks replies, and Mayura or Sarvam Translate bridges language gaps across prompts and screen labels.
+Saaras (`saaras:v4`) handles speech-to-text, `sarvam-105b-conversations` runs the low-latency action loop (with `sarvam-105b` available for reasoning calls), Token Factory multimodal models (`qwen38-27b` or `gemma4`) handle JPEG screenshot fallback, Sarvam Prism (`sarvam-prism`) routes intents and scores risky taps via `noul`, Bulbul (`bulbul:v4-flash`) speaks replies, and Mayura or Sarvam Translate bridges language gaps across prompts and screen labels.
 On rate limits or API errors, the app backs off, retries, replays a cached shortcut if one matches, or tells the user plainly instead of falling back to Gemini or another vendor.
 
 ## Accessibility tree first, vision on fallback
