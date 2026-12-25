@@ -1,70 +1,112 @@
+<img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="56" alt="Maya logo" />
+
 # Maya
 
-Voice and screen agent for Android built for the Sarvam Year-End Hackathon (Resolution 05: Stop Procrastinating).
-Say an everyday task in Telugu, Hindi, Tamil, English, or code-mixed speech.
-Maya reads the Android screen, plans the next action, checks safety before risky taps, and speaks the result back using Sarvam AI products only.
+Android voice and screen agent that runs everyday phone chores from Telugu, Hindi, Tamil, English, or code-mixed speech using Sarvam AI only.
 
-## Sarvam AI products used
+`v0.1.0` · `Android 11+ (API 30) arm64-v8a` · `25.81 MB APK` · `MIT`
 
-- `saaras:v4` (`/speech-to-text`): speech recognition in `codemix` mode across Indian languages and code-mixed input.
-- `mayura:v1` (`/translate`): translates non-ASCII transcripts to `en-IN` before quick-intent matching and planning.
-- `sarvam-105b-conversations` (`/v2/chat/completions`): main screen-tree action loop with reasoning turned off (about 220-500ms per step on device).
-- `sarvam-105b` (`/v2/chat/completions`): kept in `SarvamClient` for reasoning-enabled calls; it ignores `reasoning_effort: null` in live tests so it is not used on the hot loop.
-- `qwen38-27b` (`/v2/chat/completions`): screenshot fallback using downscaled JPEG frames (max 720px wide, quality 75) only when the tree is empty or the model replies `look`.
-- `sarvam-prism` (`/v2/systemone`): calibrated `noul` risk probabilities (~100-300ms) paired with local safety checks.
-- `bulbul:v4-flash` (`/text-to-speech`): spoken replies for finished tasks.
+Built for the Sarvam Year-End Hackathon (Resolution 05: Stop Procrastinating).
+See [VISION.md](VISION.md) for acceptance rules and safety boundaries.
 
-No competing model provider is used.
+## Install
+
+Download `maya-v0.1.0-arm64-v8a.apk` from Releases and sideload it onto an Android 11+ `arm64-v8a` phone, or build from source:
+
+```bash
+git clone https://github.com/barryallen16/maya.git
+cd maya
+./gradlew testDebugUnitTest assembleDebug
+./gradlew installDebug
+```
+
+Open Maya, turn it on under Settings -> Accessibility -> Maya, paste your Sarvam AI key from `indus.sarvam.ai`, and allow microphone access.
+You can also turn on the `"Hey Maya"` wake word and add exact comma-separated WhatsApp contact names whose sends should skip the confirmation card.
+
+Note: release APKs in this repo are currently debug-signed, so they install directly without Play Store setup.
 
 ## How it works
 
-Everything runs inside one Android `AccessibilityService` (`app.maya.agent.service.MayaService`).
-See [VISION.md](VISION.md) for acceptance rules and safety boundaries.
+```text
+Say "Hey Maya" (on-device openWakeWord ONNX on phone mic) or tap floating mascot
+  -> AudioIO (16 kHz PCM, BT headset mic routing, 900ms RMS silence auto-stop)
+  -> saaras:v4 (codemix STT)
+  -> mayura:v1 (translates non-ASCII speech to en-IN)
+  -> QuickIntents (timers, alarms, Wi-Fi, Bluetooth, Display, Settings in <100ms)
+     OR 8-step AgentLoop (numbered screen tree with #viewId hints + NO_CHANGE stuck guard)
+       -> sarvam-105b-conversations (action planning, reasoning off)
+       -> qwen38-27b (720px JPEG fallback when screen tree is empty or model replies look)
+  -> SafetyGate (local risky-word rules + sarvam-prism noul risk check + confirm card)
+  -> bulbul:v4-flash (roopa_en_conversational, 24 kHz spoken reply)
+```
 
-1. Tap the floating Maya mascot overlay (56dp, draggable, 6 live expressions for idle, listening, thinking, confirm, done, and error).
-2. `AudioIO` captures 16kHz PCM audio, stops automatically after 900ms of trailing silence (RMS check), wraps it as WAV, and calls `saaras:v4`.
-3. Non-ASCII speech runs once through `mayura:v1` to `en-IN`.
-4. Common single-step chores (timers, alarms, Wi-Fi, Bluetooth, Display, Settings) hit `QuickIntents` directly in under 100ms with zero model calls.
-5. Other requests run an 8-step `AgentLoop` over compact numbered accessibility nodes with `#viewId` hints (`#entry`, `#send`) and sensitive-app masking.
-6. `SafetyGate` skips Prism on known risky words and trusted WhatsApp sends, calls `sarvam-prism` (`noul`) for ambiguous taps, fails closed when risk is missing, verifies the target node and active WhatsApp chat right before tapping, and stops right after a `Send` tap succeeds.
-7. Volume Down cancels active recording, playback, confirm prompts, and in-flight Sarvam HTTP requests.
-8. `bulbul:v4-flash` speaks the outcome when online.
+Everything runs inside one `AccessibilityService` (`app.maya.agent.service.MayaService`).
+Pressing Volume Down stops active recording, playback, confirmation prompts, and in-flight HTTP requests immediately.
+
+## Sarvam AI models used
+
+| Model | Endpoint | Role |
+|---|---|---|
+| `saaras:v4` | `/speech-to-text` | Speech recognition in `codemix` mode across Indian languages |
+| `mayura:v1` | `/translate` | Translates non-ASCII transcripts to `en-IN` before planning |
+| `sarvam-105b-conversations` | `/v2/chat/completions` | Main screen-tree action loop with reasoning turned off |
+| `sarvam-105b` | `/v2/chat/completions` | Kept in `SarvamClient` for reasoning calls; not used on the hot loop |
+| `qwen38-27b` | `/v2/chat/completions` | Vision fallback using downscaled JPEGs (max 720px wide, quality 75) |
+| `sarvam-prism` | `/v2/systemone` | Calibrated `noul` risk probabilities for ambiguous taps |
+| `bulbul:v4-flash` | `/text-to-speech` | Spoken replies with `roopa_en_conversational` at 24 kHz |
+
+No other model provider is called.
+
+## Receipts and honest limits
+
+Measured on a OnePlus 7T (Android 12, API 31):
+
+| Path | Observed result |
+|---|---|
+| `QuickIntents` (timers, settings) | 55-74ms end to end, zero model calls |
+| `sarvam-105b-conversations` loop | 221-494ms per step, 2.33s full WhatsApp send |
+| `sarvam-prism` (`noul`) | ~100-300ms risk check, fails closed when missing |
+| Trusted WhatsApp bypass | 4ms, skips Prism, stops after `Send` succeeds |
+| `"Hey Maya"` wake word | `wake_score=0.993` and `0.992` -> `wake_triggered` (2.83 MB ONNX) |
+| `qwen38-27b` vision fallback | `vision_call bytes=88810` |
+| APK size (`arm64-v8a` only) | 25.81 MB (down from 78.77 MB) |
+
+### Works with
+
+- Android 11+ `arm64-v8a` devices with a Sarvam AI API key.
+- On-device `"Hey Maya"` wake word on the phone mic while keeping Bluetooth music audio clear.
+- Bluetooth headset mic routing for voice commands (`setCommunicationDevice` on API 31+, `startBluetoothSco` on API 30).
+- 12 cut-paper mascot expressions with a white-border toggle and a separate blushing bow launcher icon.
+- Tonal card and pill UI with cobalt and lavender palette.
+
+### Does not work with yet
+
+- Always-on wake word over a Bluetooth headset mic (stays on the phone mic to avoid forcing call-mode audio).
+- Verified live playback test of `roopa_en_conversational` (`bulbul:v4-flash`) over phone speaker and Bluetooth headset.
+- Final demo-video run of an untrusted WhatsApp confirm card.
+- `armeabi-v7a` or emulator x86_64 builds (`abiFilters` targets `arm64-v8a`).
+- Bounded follow-up turns and shortcut replay caching.
+
+## Privacy and data boundaries
+
+Your Sarvam API key, trusted contact names, and private transcripts stay in local Android `SharedPreferences` (`maya_prefs`).
+Maya has no analytics, no telemetry, no backend relay, and no committed secrets.
+Audio and compact screen trees are sent only to Sarvam AI endpoints when you trigger a command.
 
 ## Requirements
 
-- Android 11 (API 30) or newer
-- JDK 17 and Android SDK (API 35)
-- A Sarvam AI API key from Indus (`indus.sarvam.ai`)
+- Android 11 (API 30) or newer, `arm64-v8a`
+- JDK 17 and Android SDK (API 35) to build from source
+- A Sarvam AI API key from `indus.sarvam.ai`
 
-## Setup
+## Test and feedback
 
-1. Clone this repository and open it in Android Studio, or build from the command line.
-2. Run unit tests: `./gradlew testDebugUnitTest`
-3. Build and install: `./gradlew installDebug`
-4. Enable Maya under Settings -> Accessibility -> Maya, paste your Sarvam API key, grant mic permission, and optionally add exact comma-separated WhatsApp trusted contact names.
+If Maya misreads a screen or fails on a device, open an issue with your phone model, Android version, and output from:
 
-API keys, personal contacts, and private transcripts stay in local `SharedPreferences` and are never logged or committed.
-
-## Status (Dec 26, 2026)
-
-Verified on a OnePlus 7T (Android 12, API 31) with 27 passing JVM unit tests:
-
-- Tap-once voice capture with RMS silence auto-stop and `saaras:v4` codemix STT.
-- `mayura:v1` translation for non-English transcripts.
-- Zero-credit `QuickIntents` timers and settings (55-74ms end to end).
-- `sarvam-105b-conversations` screen-tree loop with `#viewId` hints (221-494ms per step, 2.33s full WhatsApp send).
-- Live `sarvam-prism` `noul` risk scoring (~100-300ms) and fail-closed confirmation card.
-- Trusted WhatsApp contact bypass (4ms, skips Prism) and deterministic stop after `Send`.
-- Volume Down hardware kill switch with in-flight OkHttp cancelation.
-- 6 cut-paper geometric mascot states wired to live overlay moods.
-- `bulbul:v4-flash` TTS playback.
-
-Still pending before Dec 30:
-
-- On-device test of `qwen38-27b` JPEG screenshot fallback on an empty-tree canvas app.
-- Single untrusted WhatsApp contact confirm-card check for the demo video.
-- Optional `openwakeword-android` wake word, bounded follow-up turn, and shortcut replay cache.
+```bash
+adb logcat -d -s Maya
+```
 
 ## License
 
-MIT
+MIT - [github.com/barryallen16/maya](https://github.com/barryallen16/maya)
