@@ -18,7 +18,7 @@ sealed class Action {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) return null
             val parts = trimmed.split(Regex("\\s+"), limit = 3)
-            val verb = parts[0].lowercase()
+            val verb = parts[0].lowercase().trimEnd('.', '!', ',', ':')
             return when (verb) {
                 "tap" -> parts.getOrNull(1)?.toIntOrNull()?.let { Tap(it) }
                 "longpress" -> parts.getOrNull(1)?.toIntOrNull()?.let { LongPress(it) }

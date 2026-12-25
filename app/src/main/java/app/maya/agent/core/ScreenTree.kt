@@ -1,0 +1,128 @@
+package app.maya.agent.core
+
+data class Bounds(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+) {
+    val width: Int get() = (right - left).coerceAtLeast(0)
+    val height: Int get() = (bottom - top).coerceAtLeast(0)
+    val area: Long get() = width.toLong() * height.toLong()
+    val centerX: Int get() = (left + right) / 2
+    val centerY: Int get() = (top + bottom) / 2
+
+    fun contains(x: Int, y: Int): Boolean {
+        return x in left..right && y in top..bottom
+    }
+}
+
+data class ScreenNode(
+    val id: Int,
+    val packageName: String,
+    val label: String,
+    val role: String,
+    val viewId: String?,
+    val bounds: Bounds,
+    val clickable: Boolean,
+    val editable: Boolean,
+    val scrollable: Boolean,
+    val activeContact: String? = null,
+) {
+    fun toTargetInfo(): TargetInfo {
+        return TargetInfo(
+            packageName = packageName,
+            label = label,
+            role = role,
+            activeContact = activeContact,
+        )
+    }
+
+    fun matchesSnapshot(other: ScreenNode): Boolean {
+        return packageName == other.packageName &&
+            label == other.label &&
+            role == other.role &&
+            viewId == other.viewId &&
+            bounds == other.bounds
+    }
+}
+
+data class ScreenTree(
+    val packageName: String,
+    val nodes: List<ScreenNode>,
+    val sensitiveMasked: Boolean = false,
+) {
+    val isEmpty: Boolean get() = nodes.isEmpty()
+
+    fun findById(id: Int): ScreenNode? = nodes.firstOrNull { it.id == id }
+
+    fun findAtPoint(x: Int, y: Int): ScreenNode? {
+        return nodes
+            .filter { it.bounds.contains(x, y) }
+            .minWithOrNull(compareBy<ScreenNode>({ !it.clickable }, { it.bounds.area }))
+    }
+
+    fun format(): String {
+        val header = if (packageName.isBlank()) "package: unknown" else "package: $packageName"
+        if (sensitiveMasked) {
+            return "$header\n[MASKED: sensitive app screen]"
+        }
+        if (nodes.isEmpty()) {
+            return "$header\n[empty]"
+        }
+        val lines = nodes.map { node ->
+            val flags = buildList {
+                if (node.clickable) add("clickable")
+                if (node.editable) add("editable")
+                if (node.scrollable) add("scrollable")
+            }
+            val rolePart = if (node.role.isNotBlank()) " ${node.role}" else ""
+            val labelPart = if (node.label.isNotBlank()) " \"${node.label.replace("\n", " ").take(50)}\"" else ""
+            val idSuffix = node.viewId?.substringAfter(":id/", "")?.takeIf { it.isNotEmpty() }
+            val idPart = if (idSuffix != null && (node.clickable || node.editable)) " #$idSuffix" else ""
+            val flagPart = if (flags.isNotEmpty()) " (${flags.joinToString(",")})" else ""
+            "[${node.id}]$rolePart$labelPart$idPart$flagPart"
+        }
+        return "$header\n${lines.joinToString("\n")}"
+    }
+}
+
+object SensitiveApps {
+    private val EXACT_PACKAGES = setOf(
+        "com.google.android.apps.walletnfcrel",
+        "com.google.android.apps.nbu.paisa.user",
+        "com.phonepe.app",
+        "net.one97.paytm",
+        "in.org.npci.upiapp",
+        "com.x8bit.bitwarden",
+        "com.agilebits.onepassword",
+        "com.lastpass.lpandroid",
+        "keepass2android.keepass2android",
+        "com.google.android.apps.authenticator2",
+        "com.google.android.apps.healthdata",
+        "com.google.android.apps.fitness",
+    )
+
+    private val PACKAGE_TOKENS = listOf(
+        ".bank",
+        "banking",
+        ".upi",
+        "paytm",
+        "phonepe",
+        "paisa",
+        "gpay",
+        "bitwarden",
+        "1password",
+        "lastpass",
+        "keepass",
+        "authenticator",
+        "healthconnect",
+    )
+
+    fun isSensitive(packageName: String): Boolean {
+        val pkg = packageName.trim().lowercase()
+        if (pkg.isEmpty()) return false
+        if (pkg in EXACT_PACKAGES) return true
+        return PACKAGE_TOKENS.any { pkg.contains(it) }
+    }
+}

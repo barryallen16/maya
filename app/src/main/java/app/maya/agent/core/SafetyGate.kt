@@ -26,30 +26,48 @@ object SafetyGate {
         Regex("(^|[^\\p{L}])${Regex.escape(it)}([^\\p{L}]|$)", RegexOption.IGNORE_CASE)
     }
 
+    fun isMessageSend(target: TargetInfo?): Boolean {
+        val label = target?.label?.trim().orEmpty()
+        return label.isNotEmpty() && MESSAGE_REGEX.any { it.containsMatchIn(label) }
+    }
+
+    fun needsPrismScore(
+        action: Action,
+        target: TargetInfo?,
+        trustedContacts: Set<String> = emptySet(),
+    ): Boolean {
+        val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
+        if (!acts || target == null) return false
+        val label = target.label.trim()
+        if (ALWAYS_REGEX.any { it.containsMatchIn(label) }) return false
+        if (MESSAGE_REGEX.any { it.containsMatchIn(label) }) return false
+        return true
+    }
+
     fun reasonToConfirm(
         action: Action,
         target: TargetInfo?,
         trustedContacts: Set<String> = emptySet(),
-        prismRiskScore: Double = 0.0,
+        prismRiskScore: Double? = null,
         prismThreshold: Double = 0.65,
     ): String? {
         val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
         if (!acts) return null
-        val label = target?.label?.trim().orEmpty()
-        val head = label.substringBefore(" · ")
+        if (target == null) return formatPrompt("")
+        val label = target.label.trim()
 
-        if (ALWAYS_REGEX.any { it.containsMatchIn(head) }) {
+        if (ALWAYS_REGEX.any { it.containsMatchIn(label) }) {
             return formatPrompt(label)
         }
 
-        val isMessageSend = MESSAGE_REGEX.any { it.containsMatchIn(head) }
+        val isMessageSend = MESSAGE_REGEX.any { it.containsMatchIn(label) }
         if (isMessageSend) {
-            val trusted = target?.packageName == WHATSAPP_PACKAGE &&
+            val trusted = target.packageName == WHATSAPP_PACKAGE &&
                 isTrustedContact(target.activeContact, trustedContacts)
             return if (trusted) null else formatPrompt(label)
         }
 
-        if (prismRiskScore >= prismThreshold) {
+        if (prismRiskScore == null || !(prismRiskScore < prismThreshold)) {
             return formatPrompt(label)
         }
         return null
