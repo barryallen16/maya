@@ -1,0 +1,243 @@
+package app.maya.agent.sarvam
+
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+
+class SarvamException(val statusCode: Int, message: String) : IOException(message)
+
+data class PrismDecision(
+    val answers: Map<String, JSONObject>,
+) {
+    fun probabilityYes(question: String): Double {
+        val answer = answers[question] ?: return 0.0
+        if (answer.has("probabilities")) {
+            val probs = answer.optJSONObject("probabilities")
+            if (probs != null) {
+                return probs.optDouble("yes", probs.optDouble("true", 0.0))
+            }
+        }
+        return answer.optDouble("score", 0.0)
+    }
+
+    fun topChoice(question: String): String? {
+        val answer = answers[question] ?: return null
+        return answer.optString("choice").takeIf { it.isNotBlank() }
+            ?: answer.optString("answer").takeIf { it.isNotBlank() }
+    }
+}
+
+class SarvamClient(
+    private val apiKey: String,
+    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val http: OkHttpClient = defaultHttpClient(),
+) {
+    fun transcribe(
+        audioBytes: ByteArray,
+        fileName: String = "command.wav",
+        mode: String = "codemix",
+        languageCode: String? = null,
+    ): String {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("file", fileName, audioBytes.toRequestBody("audio/wav".toMediaType()))
+            .addFormDataPart("model", MODEL_SAARAS)
+            .addFormDataPart("mode", mode)
+            .apply {
+                if (!languageCode.isNullOrBlank()) addFormDataPart("language_code", languageCode)
+            }
+            .build()
+
+        val request = baseRequest("$baseUrl/speech-to-text").post(body).build()
+        val json = executeJson(request)
+        return json.optString("transcript").trim()
+    }
+
+    fun synthesize(
+        text: String,
+        languageCode: String = "en-IN",
+        speaker: String? = null,
+    ): ByteArray {
+        val payload = JSONObject()
+            .put("text", text)
+            .put("language_code", languageCode)
+            .put("model", MODEL_BULBUL)
+            .apply {
+                if (!speaker.isNullOrBlank()) put("speaker", speaker)
+            }
+
+        val request = baseRequest("$baseUrl/text-to-speech")
+            .post(payload.toString().toRequestBody(JSON_MEDIA))
+            .build()
+        val json = executeJson(request)
+        val audioBase64 = json.optJSONArray("audios")?.optString(0).orEmpty()
+        if (audioBase64.isEmpty()) throw SarvamException(502, "missing audio payload")
+        return Base64.getDecoder().decode(audioBase64)
+    }
+
+    fun translate(
+        input: String,
+        sourceLanguageCode: String = "auto",
+        targetLanguageCode: String = "en-IN",
+    ): String {
+        val payload = JSONObject()
+            .put("input", input)
+            .put("source_language_code", sourceLanguageCode)
+            .put("target_language_code", targetLanguageCode)
+            .put("model", MODEL_MAYURA)
+
+        val request = baseRequest("$baseUrl/translate")
+            .post(payload.toString().toRequestBody(JSON_MEDIA))
+            .build()
+        val json = executeJson(request)
+        return json.optString("translated_text").trim()
+    }
+
+    fun chat(
+        systemPrompt: String,
+        userPrompt: String,
+        model: String = MODEL_105B,
+        temperature: Double = 0.1,
+    ): String {
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", systemPrompt))
+            .put(JSONObject().put("role", "user").put("content", userPrompt))
+        val payload = JSONObject()
+            .put("model", model)
+            .put("messages", messages)
+            .put("temperature", temperature)
+
+        return callChat(payload)
+    }
+
+    fun chatWithScreenshot(
+        systemPrompt: String,
+        userPrompt: String,
+        pngBytes: ByteArray,
+        model: String = MODEL_VISION,
+    ): String {
+        val encoded = Base64.getEncoder().encodeToString(pngBytes)
+        val userContent = JSONArray()
+            .put(JSONObject().put("type", "text").put("text", userPrompt))
+            .put(
+                JSONObject()
+                    .put("type", "image_url")
+                    .put("image_url", JSONObject().put("url", "data:image/png;base64,$encoded")),
+            )
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", systemPrompt))
+            .put(JSONObject().put("role", "user").put("content", userContent))
+        val payload = JSONObject()
+            .put("model", model)
+            .put("messages", messages)
+            .put("reasoning_effort", "none")
+
+        return callChat(payload)
+    }
+
+    fun followUpTurn(
+        systemPrompt: String,
+        lastOutcome: String,
+        userUtterance: String,
+    ): String {
+        val messages = JSONArray()
+            .put(JSONObject().put("role", "system").put("content", systemPrompt))
+            .put(JSONObject().put("role", "assistant").put("content", lastOutcome))
+            .put(JSONObject().put("role", "user").put("content", userUtterance))
+        val payload = JSONObject()
+            .put("model", MODEL_CONVERSATIONS)
+            .put("messages", messages)
+            .put("temperature", 0.2)
+
+        return callChat(payload)
+    }
+
+    fun decide(state: JSONObject, questions: JSONObject): PrismDecision {
+        val payload = JSONObject()
+            .put("model", MODEL_PRISM)
+            .put("state", state)
+            .put("questions", questions)
+
+        val request = baseRequest("$baseUrl/v2/systemone")
+            .post(payload.toString().toRequestBody(JSON_MEDIA))
+            .build()
+        val json = executeJson(request)
+        val rawAnswers = json.optJSONObject("answers") ?: JSONObject()
+        val map = LinkedHashMap<String, JSONObject>()
+        val keys = rawAnswers.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            map[key] = rawAnswers.optJSONObject(key) ?: JSONObject()
+        }
+        return PrismDecision(map)
+    }
+
+    private fun callChat(payload: JSONObject): String {
+        val request = baseRequest("$baseUrl/v2/chat/completions")
+            .post(payload.toString().toRequestBody(JSON_MEDIA))
+            .build()
+        val json = executeJson(request)
+        return json.optJSONArray("choices")
+            ?.optJSONObject(0)
+            ?.optJSONObject("message")
+            ?.optString("content")
+            ?.trim()
+            .orEmpty()
+    }
+
+    private fun baseRequest(url: String): Request.Builder {
+        return Request.Builder()
+            .url(url)
+            .header("api-subscription-key", apiKey)
+    }
+
+    private fun executeJson(request: Request): JSONObject {
+        var attempt = 0
+        var delayMs = 400L
+        while (true) {
+            attempt++
+            http.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (response.isSuccessful) {
+                    return if (raw.isBlank()) JSONObject() else JSONObject(raw)
+                }
+                val retryable = response.code == 429 || response.code in 500..599
+                if (retryable && attempt < MAX_ATTEMPTS) {
+                    Thread.sleep(delayMs)
+                    delayMs *= 2
+                    return@use
+                }
+                throw SarvamException(response.code, "sarvam api error ${response.code}: $raw")
+            }
+        }
+    }
+
+    companion object {
+        const val DEFAULT_BASE_URL = "https://api.sarvam.ai"
+        const val MODEL_SAARAS = "saaras:v4"
+        const val MODEL_BULBUL = "bulbul:v4-flash"
+        const val MODEL_MAYURA = "mayura:v1"
+        const val MODEL_105B = "sarvam-105b"
+        const val MODEL_CONVERSATIONS = "sarvam-105b-conversations"
+        const val MODEL_VISION = "qwen38-27b"
+        const val MODEL_PRISM = "sarvam-prism"
+
+        private const val MAX_ATTEMPTS = 3
+        private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+        private fun defaultHttpClient(): OkHttpClient {
+            return OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(45, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                .build()
+        }
+    }
+}

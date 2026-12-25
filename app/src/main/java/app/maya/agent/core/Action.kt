@@ -1,0 +1,60 @@
+package app.maya.agent.core
+
+sealed class Action {
+    data class Tap(val elementId: Int) : Action()
+    data class LongPress(val elementId: Int) : Action()
+    data class Point(val x: Int, val y: Int) : Action()
+    data class Type(val elementId: Int?, val text: String) : Action()
+    data class Scroll(val direction: String, val elementId: Int? = null) : Action()
+    data class Open(val appName: String) : Action()
+    data object Look : Action()
+    data object Back : Action()
+    data object Home : Action()
+    data class Wait(val ms: Long) : Action()
+    data class Done(val summary: String) : Action()
+
+    companion object {
+        fun parse(line: String): Action? {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) return null
+            val parts = trimmed.split(Regex("\\s+"), limit = 3)
+            val verb = parts[0].lowercase()
+            return when (verb) {
+                "tap" -> parts.getOrNull(1)?.toIntOrNull()?.let { Tap(it) }
+                "longpress" -> parts.getOrNull(1)?.toIntOrNull()?.let { LongPress(it) }
+                "point" -> {
+                    val x = parts.getOrNull(1)?.toIntOrNull() ?: return null
+                    val y = parts.getOrNull(2)?.toIntOrNull() ?: return null
+                    Point(x.coerceIn(0, 1000), y.coerceIn(0, 1000))
+                }
+                "type" -> {
+                    val second = parts.getOrNull(1) ?: return null
+                    val id = second.toIntOrNull()
+                    if (id != null) {
+                        val text = parts.getOrNull(2)?.trim().orEmpty()
+                        if (text.isEmpty()) null else Type(id, text)
+                    } else {
+                        Type(null, trimmed.substringAfter(' ').trim())
+                    }
+                }
+                "scroll" -> {
+                    val second = parts.getOrNull(1) ?: return null
+                    val id = second.toIntOrNull()
+                    if (id != null) {
+                        val dir = parts.getOrNull(2)?.lowercase() ?: return null
+                        Scroll(dir, id)
+                    } else {
+                        Scroll(second.lowercase(), null)
+                    }
+                }
+                "open" -> trimmed.substringAfter(' ', "").trim().takeIf { it.isNotEmpty() }?.let { Open(it) }
+                "look" -> Look
+                "back" -> Back
+                "home" -> Home
+                "wait" -> Wait((parts.getOrNull(1)?.toLongOrNull() ?: 500L).coerceIn(100L, 5000L))
+                "done" -> Done(trimmed.substringAfter(' ', "").trim())
+                else -> null
+            }
+        }
+    }
+}
