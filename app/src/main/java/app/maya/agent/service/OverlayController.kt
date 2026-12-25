@@ -6,11 +6,13 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.view.animation.PathInterpolator
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -33,6 +35,7 @@ enum class MascotMood(val drawableRes: Int) {
 class OverlayController(private val service: AccessibilityService) {
     private val windowManager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val easeOut = PathInterpolator(0.23f, 1f, 0.32f, 1f)
     private class PendingConfirm(
         val latch: CountDownLatch = CountDownLatch(1),
         val decision: AtomicBoolean = AtomicBoolean(false),
@@ -97,6 +100,9 @@ class OverlayController(private val service: AccessibilityService) {
                         startX = params.x
                         startY = params.y
                         dragged = false
+                        if (!reducedMotion()) {
+                            view.animate().scaleX(0.92f).scaleY(0.92f).setDuration(110L).setInterpolator(easeOut).start()
+                        }
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -112,8 +118,11 @@ class OverlayController(private val service: AccessibilityService) {
                         }
                         true
                     }
-                    MotionEvent.ACTION_UP -> {
-                        if (!dragged) onClick()
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        if (!reducedMotion()) {
+                            view.animate().scaleX(1f).scaleY(1f).setDuration(140L).setInterpolator(easeOut).start()
+                        }
+                        if (event.actionMasked == MotionEvent.ACTION_UP && !dragged) onClick()
                         true
                     }
                     else -> false
@@ -162,6 +171,7 @@ class OverlayController(private val service: AccessibilityService) {
             val cancelBtn = Button(service).apply {
                 text = "Cancel"
                 isAllCaps = false
+                stateListAnimator = null
                 setTextColor(service.getColor(R.color.maya_cream))
                 background = GradientDrawable().apply {
                     setColor(service.getColor(R.color.maya_surface_hi))
@@ -169,7 +179,7 @@ class OverlayController(private val service: AccessibilityService) {
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    dp(40),
+                    dp(44),
                 ).apply {
                     marginEnd = dp(8)
                 }
@@ -181,6 +191,7 @@ class OverlayController(private val service: AccessibilityService) {
             val allowBtn = Button(service).apply {
                 text = "Allow"
                 isAllCaps = false
+                stateListAnimator = null
                 setTextColor(service.getColor(R.color.maya_ink))
                 background = GradientDrawable().apply {
                     setColor(service.getColor(R.color.maya_cream_btn))
@@ -188,7 +199,7 @@ class OverlayController(private val service: AccessibilityService) {
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    dp(40),
+                    dp(44),
                 )
                 setOnClickListener {
                     pending.decision.set(true)
@@ -265,6 +276,10 @@ class OverlayController(private val service: AccessibilityService) {
             runCatching { windowManager.removeView(view) }
             confirmView = null
         }
+    }
+
+    private fun reducedMotion(): Boolean {
+        return Settings.Global.getFloat(service.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
 
     private fun dp(value: Int): Int {
