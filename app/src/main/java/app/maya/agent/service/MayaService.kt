@@ -267,7 +267,7 @@ class MayaService : AccessibilityService() {
                         }
                         score
                     } catch (e: SarvamException) {
-                        Log.d(TAG, "prism_error status=${e.statusCode} msg=${e.message?.take(120)}")
+                        Log.d(TAG, "prism_error status=${e.statusCode}")
                         null
                     } catch (e: Exception) {
                         Log.d(TAG, "prism_error type=${e.javaClass.simpleName}")
@@ -428,8 +428,11 @@ class MayaService : AccessibilityService() {
                 }
             },
         )
-        latch.await(5L, TimeUnit.SECONDS)
-        return resultRef.get()
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (System.currentTimeMillis() < deadline && !stopped.get()) {
+            if (latch.await(200L, TimeUnit.MILLISECONDS)) break
+        }
+        return if (stopped.get()) null else resultRef.get()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

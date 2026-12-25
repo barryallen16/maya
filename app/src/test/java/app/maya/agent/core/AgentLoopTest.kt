@@ -250,4 +250,133 @@ class AgentLoopTest {
         assertEquals(1, runtime.executed.size)
         assertEquals(0, runtime.confirmCalls)
     }
+
+    @Test
+    fun retriesAfterTransientTapFailure() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(label = "Reel"))),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Recovered")),
+            executeOk = false,
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("open reel")
+        assertEquals("done", result.status)
+        assertEquals(2, result.steps)
+        assertTrue(runtime.lastUserPrompt.contains("Tap(1) \"Reel\"@com.android.settings(FAILED)"))
+    }
+
+    @Test
+    fun recapturesSparseTreeOnceBeforeAskingModel() {
+        val sparse = sampleTree(label = "Loading")
+        val settled = ScreenTree(
+            packageName = "com.instagram.android",
+            nodes = listOf(1, 2, 3).map { idx ->
+                ScreenNode(
+                    id = idx,
+                    packageName = "com.instagram.android",
+                    label = "Item $idx",
+                    role = "TextView",
+                    viewId = "id/$idx",
+                    bounds = Bounds(0, idx * 100, 500, idx * 100 + 80),
+                    clickable = true,
+                    editable = false,
+                    scrollable = false,
+                )
+            },
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sparse, settled)),
+            modelReplies = ArrayDeque(listOf("done Settled")),
+        )
+        val result = AgentLoop(runtime, settleMs = 10L).run("open")
+        assertEquals("done", result.status)
+        assertEquals(1, runtime.modelCalls)
+        assertTrue(runtime.executed.contains(Action.Wait(10L)))
+        assertTrue(runtime.lastUserPrompt.contains("Item 3"))
+    }
+
+    @Test
+    fun retriesAfterFailedOpenWithShortAppNameHint() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "app.maya.agent", label = "Run"))),
+            modelReplies = ArrayDeque(listOf("open settings and go to display", "done Recovered")),
+            executeOk = false,
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("open settings and go to display")
+        assertEquals("done", result.status)
+        assertEquals(2, result.steps)
+        assertTrue(runtime.lastUserPrompt.contains("single short app name"))
+    }
+
+    @Test
+    fun namesFailedScrollDirectionInPrompt() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(label = "Display"))),
+            modelReplies = ArrayDeque(listOf("scroll up", "done Done")),
+            executeOk = false,
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("find display")
+        assertEquals("done", result.status)
+        assertTrue(runtime.lastUserPrompt.contains("Do not repeat Scroll(up)"))
+    }
+
+    @Test
+    fun injectsAppRuleOnlyForMatchingPackage() {
+        val settingsRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.android.settings", label = "Display"))),
+            modelReplies = ArrayDeque(listOf("done Opened")),
+        )
+        AgentLoop(settingsRuntime).run("open display")
+        assertTrue(settingsRuntime.lastUserPrompt.contains("App tip:"))
+
+        val otherRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.example.other", label = "Home"))),
+            modelReplies = ArrayDeque(listOf("done Opened")),
+        )
+        AgentLoop(otherRuntime).run("open home")
+        assertFalse(otherRuntime.lastUserPrompt.contains("App tip:"))
+    }
+
+    @Test
+    fun stopsSettlingEarlyOnceScreenStabilizes() {
+        val stable = ScreenTree(
+            packageName = "com.android.settings",
+            nodes = listOf(1, 2, 3).map { idx ->
+                ScreenNode(
+                    id = idx,
+                    packageName = "com.android.settings",
+                    label = "Row $idx",
+                    role = "TextView",
+                    viewId = "id/$idx",
+                    bounds = Bounds(0, idx * 100, 500, idx * 100 + 80),
+                    clickable = true,
+                    editable = false,
+                    scrollable = false,
+                )
+            },
+        )
+        val launcher = ScreenTree(
+            packageName = "com.android.launcher",
+            nodes = listOf(1, 2, 3).map { idx ->
+                ScreenNode(
+                    id = idx,
+                    packageName = "com.android.launcher",
+                    label = if (idx == 1) "Settings" else "App $idx",
+                    role = "TextView",
+                    viewId = "id/$idx",
+                    bounds = Bounds(0, idx * 100, 500, idx * 100 + 80),
+                    clickable = true,
+                    editable = false,
+                    scrollable = false,
+                )
+            },
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(launcher, stable, stable)),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Opened")),
+        )
+        val result = AgentLoop(runtime, settleMs = 150L).run("open settings")
+        assertEquals("done", result.status)
+        val waits = runtime.executed.filterIsInstance<Action.Wait>().size
+        assertTrue("expected early exit before 3 polls, got $waits", waits in 1..2)
+    }
 }

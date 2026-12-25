@@ -59,8 +59,13 @@ class OverlayController(private val service: AccessibilityService) {
     @Volatile
     private var pendingConfirm: PendingConfirm? = null
 
+    @Volatile
+    private var destroyed: Boolean = false
+
     fun setBorderless(enabled: Boolean) {
+        if (destroyed) return
         mainHandler.post {
+            if (destroyed) return@post
             borderless = enabled
             mascotView?.setImageResource(currentMood.res(borderless))
         }
@@ -80,7 +85,9 @@ class OverlayController(private val service: AccessibilityService) {
     }
 
     fun setMood(mood: MascotMood, autoResetMs: Long = 0L) {
+        if (destroyed) return
         mainHandler.post {
+            if (destroyed) return@post
             resetMoodRunnable?.let { mainHandler.removeCallbacks(it) }
             resetMoodRunnable = null
             restMoodRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -103,7 +110,9 @@ class OverlayController(private val service: AccessibilityService) {
     }
 
     fun showMascot(initialBorderless: Boolean = false, onClick: () -> Unit) {
+        if (destroyed) return
         mainHandler.post {
+            if (destroyed) return@post
             borderless = initialBorderless
             if (mascotView != null) {
                 mascotView?.setImageResource(currentMood.res(borderless))
@@ -182,11 +191,16 @@ class OverlayController(private val service: AccessibilityService) {
         isStopped: () -> Boolean,
         timeoutMs: Long = 30_000L,
     ): Boolean {
-        if (isStopped()) return false
+        if (destroyed || isStopped()) return false
         val pending = PendingConfirm()
         pendingConfirm = pending
 
         mainHandler.post {
+            if (destroyed || isStopped()) {
+                pending.decision.set(false)
+                pending.latch.countDown()
+                return@post
+            }
             removeConfirmView()
             currentMood = MascotMood.CONFIRM
             mascotView?.setImageResource(MascotMood.CONFIRM.res(borderless))
@@ -292,8 +306,10 @@ class OverlayController(private val service: AccessibilityService) {
             if (pendingConfirm === pending) pendingConfirm = null
             mainHandler.post {
                 removeConfirmView()
-                currentMood = MascotMood.THINKING
-                mascotView?.setImageResource(MascotMood.THINKING.res(borderless))
+                if (!destroyed && !isStopped()) {
+                    currentMood = MascotMood.THINKING
+                    mascotView?.setImageResource(MascotMood.THINKING.res(borderless))
+                }
             }
         }
     }
@@ -307,6 +323,7 @@ class OverlayController(private val service: AccessibilityService) {
     }
 
     fun destroy() {
+        destroyed = true
         cancelConfirm()
         mainHandler.post {
             resetMoodRunnable?.let { mainHandler.removeCallbacks(it) }

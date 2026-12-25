@@ -38,7 +38,11 @@ class AgentLoop(
             if (runtime.isStopped()) {
                 return LoopResult("stopped", step - 1, "Stopped")
             }
-            val tree = runtime.captureTree()
+            var tree = runtime.captureTree()
+            if (!tree.sensitiveMasked && tree.nodes.size in 1..2 && settleMs > 0L && !runtime.isStopped()) {
+                runtime.execute(Action.Wait(settleMs), null)
+                tree = runtime.captureTree()
+            }
             onEvent("step=$step pkg=${tree.packageName.ifEmpty { "unknown" }} nodes=${tree.nodes.size} masked=${tree.sensitiveMasked}")
             if (tree.sensitiveMasked) {
                 return LoopResult("masked", step - 1, "Paused on sensitive app")
@@ -80,6 +84,12 @@ class AgentLoop(
                     }
                 } catch (_: UnknownHostException) {
                     return LoopResult("offline", step, "No internet connection")
+                } catch (e: Exception) {
+                    return if (runtime.isStopped()) {
+                        LoopResult("stopped", step, "Stopped")
+                    } else {
+                        LoopResult("api_error", step, e.message?.take(60) ?: "Request failed")
+                    }
                 }
                 action = parseFirstAction(visionRaw)
                 if (action is Action.Look) {
@@ -127,9 +137,10 @@ class AgentLoop(
                 .orEmpty()
             val entry = "${describeAction(action)}$labelTag@${tree.packageName}"
             if (!ok) {
-                if (action is Action.Scroll) {
+                if (action is Action.Scroll || action is Action.Tap || action is Action.Open) {
                     history.addLast("$entry(FAILED)")
                     if (history.size > 4) history.removeFirst()
+                    if (settleMs > 0L && step < maxSteps) runtime.execute(Action.Wait(settleMs), null)
                     continue
                 }
                 return LoopResult("execute_failed", step, "Action failed")
@@ -138,8 +149,7 @@ class AgentLoop(
                 return LoopResult("done", step, "Message sent")
             }
             if (settleMs > 0L && action !is Action.Wait) {
-                val waitMs = if (action is Action.Open) maxOf(settleMs, OPEN_SETTLE_MS) else settleMs
-                runtime.execute(Action.Wait(waitMs), null)
+                waitUntilSettled(tree, action is Action.Open)
             }
             history.addLast(entry)
             if (history.size > 4) history.removeFirst()
@@ -149,11 +159,23 @@ class AgentLoop(
 
     private fun buildUserPrompt(goal: String, step: Int, history: Collection<String>, tree: ScreenTree): String {
         val recent = if (history.isEmpty()) "none" else history.joinToString(" -> ")
-        val hint = if (history.lastOrNull()?.startsWith("Type(") == true) {
-            "\nNote: Text was just typed. Do not call type again; tap the Send/Search button or reply done."
-        } else {
-            ""
+        val last = history.lastOrNull()
+        val notes = mutableListOf<String>()
+        if (tree.packageName == "app.maya.agent") {
+            notes.add("Note: You are inside Maya itself. Do not tap Maya buttons; emit open <app> or done.")
         }
+        APP_RULES[tree.packageName]?.let { notes.add(it) }
+        if (last?.startsWith("Type(") == true) {
+            notes.add("Note: Text was just typed. Do not call type again; tap the Send/Search button or reply done.")
+        } else if (last?.startsWith("Scroll(") == true && last.endsWith("(FAILED)")) {
+            val failedScroll = last.substringBefore("@").ifEmpty { "scroll" }
+            notes.add("Note: Previous $failedScroll hit the end of the list or failed. Do not repeat $failedScroll; tap a visible item or reply done.")
+        } else if (last?.startsWith("Open(") == true && last.endsWith("(FAILED)")) {
+            notes.add("Note: Previous open failed. Emit open with only a single short app name (example: open settings), or use home.")
+        } else if (last?.startsWith("Tap(") == true && last.endsWith("(FAILED)")) {
+            notes.add("Note: Previous tap failed because the screen changed. Pick from the current element IDs or reply done.")
+        }
+        val hint = if (notes.isEmpty()) "" else "\n" + notes.joinToString("\n")
         return "Goal: $goal\nStep: $step/$maxSteps\nRecent actions: $recent$hint\n\n${tree.format()}"
     }
 
@@ -212,16 +234,43 @@ class AgentLoop(
         return "[$app] $basePrompt$why"
     }
 
+    private fun waitUntilSettled(previous: ScreenTree, isOpen: Boolean) {
+        val stepWait = if (isOpen) OPEN_SETTLE_MS / 3 else minOf(settleMs, SETTLE_POLL_MS)
+        var lastPkg = previous.packageName
+        var lastSize = previous.nodes.size
+        repeat(SETTLE_MAX_POLLS) { idx ->
+            if (runtime.isStopped()) return
+            runtime.execute(Action.Wait(stepWait), null)
+            val current = runtime.captureTree()
+            if (current.sensitiveMasked) return
+            val changedFromPrev = current.packageName != previous.packageName || current.nodes.size != previous.nodes.size
+            val stable = current.packageName == lastPkg && current.nodes.size == lastSize
+            if (current.nodes.size >= 3 && (changedFromPrev && stable || (idx > 0 && stable))) {
+                return
+            }
+            lastPkg = current.packageName
+            lastSize = current.nodes.size
+        }
+    }
+
     companion object {
         const val DEFAULT_MAX_STEPS = 8
         const val OPEN_SETTLE_MS = 1_200L
+        private const val SETTLE_POLL_MS = 150L
+        private const val SETTLE_MAX_POLLS = 3
+
+        private val APP_RULES = mapOf(
+            "com.android.settings" to "App tip: If the goal screen is already open, reply done immediately; otherwise scroll down once or tap Search.",
+            "com.whatsapp" to "App tip: Tap the matching chat or Search, type the message, tap #send, then reply done.",
+            "com.instagram.android" to "App tip: Tap Search or DM once and wait for the screen to change; never repeat the same scroll.",
+        )
 
         const val SYSTEM_PROMPT = "You are Maya, an Android screen agent. " +
             "Reply with exactly one action line and no explanation. " +
             "Valid actions: tap <id>, longpress <id>, point <0-1000> <0-1000>, " +
             "type <id> <text>, scroll <down|up>, open <app>, look, back, home, " +
             "wait <ms>, done <short summary>. " +
-            "Rules: Never tap buttons inside app.maya.agent; use open <app> or home first. " +
+            "Rules: Never tap buttons inside app.maya.agent; use open <single app name> (example: open settings) or home first. " +
             "Never call open for the app already shown in package:. " +
             "For type, prefer the element id (example: type 44 hi) and check #id hints like #send or #entry. " +
             "After typing into a field, tap the Send or submit button next; never repeat type twice in a row. " +
