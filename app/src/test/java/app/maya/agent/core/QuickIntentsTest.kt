@@ -13,6 +13,13 @@ class QuickIntentsTest {
         assertEquals(QuickCommand.SetTimer(30), QuickIntents.match("30 sec timer"))
         assertEquals(QuickCommand.SetTimer(3600), QuickIntents.match("set a timer for 1 hour"))
         assertEquals(QuickCommand.SetTimer(5400), QuickIntents.match("set a timer for 1 hour 30 minutes"))
+        assertEquals(QuickCommand.SetTimer(1500), QuickIntents.match("Set timer for 25 minutes."))
+        assertEquals(QuickCommand.SetTimer(1500), QuickIntents.match("Set timer for 25 minutes"))
+        assertEquals(QuickCommand.SetTimer(1500), QuickIntents.match("25 minute timer"))
+        assertEquals(QuickCommand.SetTimer(1500), QuickIntents.match("25-minute timer"))
+        assertEquals(QuickCommand.SetTimer(1500), QuickIntents.match("set a 25 min timer"))
+        assertEquals(QuickCommand.SetTimer(1500), QuickIntents.match("timer for 25 minutes"))
+        assertEquals(QuickCommand.SetTimer(300), QuickIntents.match("5-min timer"))
         assertNull(QuickIntents.match("cancel the 10 minute timer"))
     }
 
@@ -22,6 +29,7 @@ class QuickIntentsTest {
         assertEquals(QuickCommand.SetAlarm(18, 0), QuickIntents.match("alarm at 6 pm"))
         assertNull(QuickIntents.match("cancel the alarm at 7 am"))
         assertEquals(QuickCommand.SetAlarmIn(300), QuickIntents.match("set an alarm in 5 minutes"))
+        assertEquals(QuickCommand.SetAlarmIn(300), QuickIntents.match("set an alarm in 5-minutes"))
         assertNull(QuickIntents.match("message Ravi that the alarm went off at 3"))
     }
 

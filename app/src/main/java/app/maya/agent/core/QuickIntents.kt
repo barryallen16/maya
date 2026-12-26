@@ -18,7 +18,7 @@ object QuickIntents {
         "\\b(cancel|delete|remove|stop|snooze|dismiss|change|edit|move|turn off|off|message|msg|text|whatsapp|tell|ask|search|play|watch|video|youtube|read|reply|and|then|connect|turn|toggle|enable|disable|tap|scroll|type)\\b",
         RegexOption.IGNORE_CASE,
     )
-    private val DURATION_PART_REGEX = Regex("(\\d+(?:\\.\\d+)?)\\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)\\b", RegexOption.IGNORE_CASE)
+    private val DURATION_PART_REGEX = Regex("(\\d+(?:\\.\\d+)?)(?:-|\\s*)(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)\\b", RegexOption.IGNORE_CASE)
     private val ALARM_REGEX = Regex("^(?:set|put|add|make|create|wake me up with)?\\s*(?:an?|me an?)?\\s*alarm\\s+(?:for|at)\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$|^alarm\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$", RegexOption.IGNORE_CASE)
     private val WAKE_AT_REGEX = Regex("^wake me(?: up)?\\s+at\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$()()()", RegexOption.IGNORE_CASE)
     private val RELATIVE_ALARM_REGEX = Regex("^(?:(?:set|put|add|make|create)\\s+)?(?:an?\\s+|me\\s+an?\\s+)?alarm\\s+(?:in|after|for)\\s+(.+)$|^wake me(?: up)?\\s+(?:in|after)\\s+(.+)$", RegexOption.IGNORE_CASE)
@@ -90,7 +90,7 @@ object QuickIntents {
             .replace(Regex("\\bplease\\b"), " ")
             .replace(MERIDIEM_REGEX) { "${it.groupValues[1].lowercase()}m" }
             .replace(Regex("[,!?]+"), " ")
-            .replace(Regex("\\.+$"), "")
+            .replace(Regex("\\.+\\s*$"), "")
             .replace(Regex("\\bhalf an hour\\b|\\bhalf hour\\b"), "30 minutes")
             .replace(Regex("\\ban hour\\b"), "1 hour")
             .replace(Regex("\\ba minute\\b"), "1 minute")

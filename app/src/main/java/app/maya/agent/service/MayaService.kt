@@ -2226,7 +2226,11 @@ class MayaService : AccessibilityService() {
                         .putExtra(AlarmClock.EXTRA_LENGTH, cmd.seconds)
                         .putExtra(AlarmClock.EXTRA_MESSAGE, cmd.label)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    val resolved = intent.resolveActivity(packageManager) ?: return null
+                    val resolved = intent.resolveActivity(packageManager)
+                    if (resolved == null) {
+                        RawLog.log("quick_fail", "cmd=SetTimer reason=resolve_null")
+                        return null
+                    }
                     if (resolved.packageName == "android") {
                         startActivity(intent)
                         return LoopResult("done", 0, "Choose a clock app to finish timer")
@@ -2242,7 +2246,11 @@ class MayaService : AccessibilityService() {
                         .putExtra(AlarmClock.EXTRA_MINUTES, cmd.minute)
                         .putExtra(AlarmClock.EXTRA_MESSAGE, cmd.label)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    val resolved = intent.resolveActivity(packageManager) ?: return null
+                    val resolved = intent.resolveActivity(packageManager)
+                    if (resolved == null) {
+                        RawLog.log("quick_fail", "cmd=SetAlarm reason=resolve_null")
+                        return null
+                    }
                     if (resolved.packageName == "android") {
                         startActivity(intent)
                         return LoopResult("done", 0, "Choose a clock app to finish alarm")
@@ -2318,6 +2326,8 @@ class MayaService : AccessibilityService() {
                     }
                 }
             }
+        }.onFailure { err ->
+            RawLog.log("quick_fail", "cmd=${cmd.javaClass.simpleName} type=${err.javaClass.simpleName}")
         }.getOrNull()
     }
 

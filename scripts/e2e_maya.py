@@ -30,7 +30,7 @@ FORBIDDEN_LOG_PATTERNS = [
     ("confirm_translate_tag", re.compile(r"\[confirm_translate\]")),
 ]
 KEEP_TAGS = (
-    "[task]", "[contacts]", "[quick]", "[planner]", "[preopen]",
+    "[task]", "[contacts]", "[quick]", "[quick_fail]", "[planner]", "[preopen]",
     "[agent]", "[llm_res]", "[llm_meta]", "[prism]", "[execute]",
     "[confirm]", "[ask_mic]", "[tap_abort]", "[type_abort]",
     "[scroll_abort]", "[gesture_abort]", "[tap_refind]", "[result]",
@@ -791,6 +791,7 @@ def main() -> int:
         ("10_youtube_search", lambda: run_youtube_search(out_dir, controls, sent_goals)),
         ("10b_quick_time", lambda: run_quick_cmd("10b_quick_time", "what time is it", "TellTime", controls, sent_goals)),
         ("10c_quick_math", lambda: run_quick_cmd("10c_quick_math", "25 times 4", "Answer", controls, sent_goals)),
+        ("10d_quick_timer", lambda: run_quick_cmd("10d_quick_timer", "set timer for 25 minutes", "SetTimer", controls, sent_goals)),
     ]
     if args.only:
         suite = [(n, fn) for n, fn in suite if any(tok in n for tok in args.only)]
