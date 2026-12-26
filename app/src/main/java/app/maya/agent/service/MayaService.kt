@@ -342,7 +342,7 @@ class MayaService : AccessibilityService() {
             }
             val sttMs = System.currentTimeMillis() - sttStartMs
             pushModelTrace("saaras:v4 ${sttMs}ms")
-            RawLog.log("stt", "ok mode=translit keyterms=$sttKeyterms ms=$sttMs chars=${transcript.length} transcript=\"$transcript\"")
+            RawLog.log("stt", "ok mode=translit keyterms=${sttKeyterms.size} ms=$sttMs chars=${transcript.length}")
             if (stopped.get()) {
                 transcribing.set(false)
                 resumeWakeWordIfIdle()
@@ -350,7 +350,7 @@ class MayaService : AccessibilityService() {
             }
             if (!AppMatcher.isUsableCommand(transcript)) {
                 transcribing.set(false)
-                RawLog.log("stt", "rejected chars=${transcript.length} transcript=\"$transcript\"")
+                RawLog.log("stt", "rejected chars=${transcript.length}")
                 overlay?.setMood(MascotMood.CONFUSED, autoResetMs = 2_000L)
                 mainHandler.post { Toast.makeText(this, "Could not hear command", Toast.LENGTH_SHORT).show() }
                 speakBlocking(apiKey, "புரியல, திரும்ப சொல்லுங்க.", cacheKey = "no_hear_v2", fallbackTone = AudioIO.Tone.ERROR)
@@ -529,7 +529,7 @@ class MayaService : AccessibilityService() {
         activeClient = client
         val metrics = resources.displayMetrics
         val savedContacts = readTrustedContacts()
-        RawLog.log("task", "start chars=${goal.length} wantsSpeech=$wantsSpeech trustedCount=${savedContacts.size} savedContacts=$savedContacts epoch=$initialEpoch goal=\"$goal\"")
+        RawLog.log("task", "start chars=${goal.length} wantsSpeech=$wantsSpeech trustedCount=${savedContacts.size} epoch=$initialEpoch")
 
         Thread({
             var epoch = initialEpoch
@@ -563,7 +563,7 @@ class MayaService : AccessibilityService() {
                         app.maya.agent.core.ContactMatchResult(utterance, emptyList())
                     }
                     if (deviceContacts.isNotEmpty() || contactMatch.matchedNames.isNotEmpty()) {
-                        RawLog.log("contacts", "localCount=${deviceContacts.size} matched=${contactMatch.matchedNames} corrected=\"${contactMatch.correctedText}\"")
+                        RawLog.log("contacts", "localCount=${deviceContacts.size} matched=${contactMatch.matchedNames.size}")
                     }
 
                     var directMessageDecision: PlanDecision.RunTasks? = null
@@ -682,13 +682,12 @@ class MayaService : AccessibilityService() {
                             screenSummary = screenSummary,
                             originalRequest = originalReq,
                         )
-                        RawLog.log("planner_req", "epoch=$epoch fg=$fgPkg rev=$revisionCount prompt=\n$plannerPrompt")
                         val decision = try {
                             val rawPlan = callPlannerChat(client, plannerPrompt, epoch)
                             val planMs = System.currentTimeMillis() - plannerStart
                             pushModelTrace("planner ${planMs}ms")
                             val parsed = MayaPlanner.parse(rawPlan)
-                            RawLog.log("planner_res", "ms=$planMs type=${parsed?.javaClass?.simpleName ?: "null"} parsed=$parsed raw=\n$rawPlan")
+                            RawLog.log("planner", "ms=$planMs type=${parsed?.javaClass?.simpleName ?: "null"}")
                             parsed
                         } catch (e: SarvamException) {
                             if (e.statusCode == 499 || stopped.get() || !session.isCurrentEpoch(epoch)) {
@@ -696,7 +695,7 @@ class MayaService : AccessibilityService() {
                             } else {
                                 finalResult = LoopResult("api_error", 0, "Sarvam API ${e.statusCode}")
                             }
-                            RawLog.log("planner", "error status=${e.statusCode} msg=${e.message}")
+                            RawLog.log("planner", "error status=${e.statusCode}")
                             break
                         } catch (_: UnknownHostException) {
                             finalResult = LoopResult("offline", 0, "No internet connection")
@@ -708,7 +707,7 @@ class MayaService : AccessibilityService() {
                             } else {
                                 LoopResult("api_error", 0, e.message?.take(60) ?: "Request failed")
                             }
-                            RawLog.log("planner", "error type=${e.javaClass.simpleName} msg=${e.message}")
+                            RawLog.log("planner", "error type=${e.javaClass.simpleName}")
                             break
                         }
 
@@ -947,7 +946,7 @@ class MayaService : AccessibilityService() {
 
                                     override fun askModel(systemPrompt: String, userPrompt: String): String {
                                         val llmStart = System.currentTimeMillis()
-                                        RawLog.log("llm_req", "chars=${userPrompt.length} prompt=\n$userPrompt")
+                                        RawLog.log("llm_req", "chars=${userPrompt.length}")
                                         val reply = client.chat(
                                             systemPrompt,
                                             userPrompt,
@@ -957,7 +956,7 @@ class MayaService : AccessibilityService() {
                                         )
                                         val llmMs = System.currentTimeMillis() - llmStart
                                         pushModelTrace("105b-conv ${llmMs}ms")
-                                        RawLog.log("llm_res", "ms=$llmMs chars=${reply.length} reply=\"$reply\"")
+                                        RawLog.log("llm_res", "ms=$llmMs chars=${reply.length}")
                                         return reply
                                     }
 
@@ -968,11 +967,11 @@ class MayaService : AccessibilityService() {
                                         }
                                         val imageBytes = captureScreenshotJpeg() ?: return null
                                         val vStart = System.currentTimeMillis()
-                                        RawLog.log("vision_req", "bytes=${imageBytes.size} chars=${userPrompt.length} prompt=\n$userPrompt")
+                                        RawLog.log("vision_req", "bytes=${imageBytes.size} chars=${userPrompt.length}")
                                         val reply = client.chatWithScreenshot(systemPrompt, userPrompt, imageBytes)
                                         val vMs = System.currentTimeMillis() - vStart
                                         pushModelTrace("qwen38-27b ${vMs}ms")
-                                        RawLog.log("vision_res", "ms=$vMs chars=${reply.length} reply=\"$reply\"")
+                                        RawLog.log("vision_res", "ms=$vMs chars=${reply.length}")
                                         return reply
                                     }
 
@@ -995,13 +994,13 @@ class MayaService : AccessibilityService() {
                                             val pMs = System.currentTimeMillis() - pStart
                                             val scoreLabel = score?.let { "%.2f".format(it) } ?: "null"
                                             pushModelTrace("prism $scoreLabel ${pMs}ms")
-                                            RawLog.log("prism", "ms=$pMs score=$score state=$state answers=${decision.answers}")
+                                            RawLog.log("prism", "ms=$pMs score=$score pkg=${tree.packageName}")
                                             score
                                         } catch (e: SarvamException) {
-                                            RawLog.log("prism", "error status=${e.statusCode} msg=${e.message}")
+                                            RawLog.log("prism", "error status=${e.statusCode}")
                                             null
                                         } catch (e: Exception) {
-                                            RawLog.log("prism", "error type=${e.javaClass.simpleName} msg=${e.message}")
+                                            RawLog.log("prism", "error type=${e.javaClass.simpleName}")
                                             null
                                         }
                                     }
@@ -1065,7 +1064,7 @@ class MayaService : AccessibilityService() {
                                         if (action !is Action.Wait) {
                                             RawLog.log(
                                                 "execute",
-                                                "action=$action pkg=$pkg role=${snapshot?.role.orEmpty()} label=\"${snapshot?.label.orEmpty()}\" viewId=${snapshot?.viewId.orEmpty()} contact=\"${snapshot?.activeContact.orEmpty()}\" click=${snapshot?.clickable} edit=${snapshot?.editable} ok=$ok abort=${currentExecutor.lastAbortReason.orEmpty()}",
+                                                "action=${action.javaClass.simpleName} pkg=$pkg role=${snapshot?.role.orEmpty()} click=${snapshot?.clickable} edit=${snapshot?.editable} hasId=${!snapshot?.viewId.isNullOrBlank()} hasContact=${!snapshot?.activeContact.isNullOrBlank()} ok=$ok abort=${currentExecutor.lastAbortReason.orEmpty()}",
                                             )
                                         }
                                         return ok
@@ -1099,7 +1098,7 @@ class MayaService : AccessibilityService() {
                                     screenWidth = metrics.widthPixels,
                                     screenHeight = metrics.heightPixels,
                                     settleMs = 350L,
-                                    onEvent = { ev -> RawLog.log("agent", ev) },
+                                    onEvent = { ev -> RawLog.log("agent", ev.replace(OPEN_EVENT_REGEX, "Open")) },
                                 ).run(task.goal)
                                 finalResult = taskResult
 
@@ -1212,7 +1211,7 @@ class MayaService : AccessibilityService() {
         onFinished: ((LoopResult) -> Unit)?,
     ) {
         mainHandler.post {
-            RawLog.log("result", "status=${result.status} steps=${result.steps} summary=\"${result.summary}\"")
+            RawLog.log("result", "status=${result.status} steps=${result.steps}")
             if (result.status == "masked") pushModelTrace("masked")
             val endMood = when (result.status) {
                 "done" -> MascotMood.DONE
@@ -1467,10 +1466,10 @@ class MayaService : AccessibilityService() {
                 savedContacts.map { it.trim() }.filter { it.length in 2..64 }.distinctBy { it.lowercase() }.take(50)
             }
             val text = client.transcribe(audio.wav, mode = "translit", keyterms = keyterms)
-            RawLog.log("${logPrefix}_stt", "chars=${text.length} keyterms=${keyterms.size} text=\"$text\"")
+            RawLog.log("${logPrefix}_stt", "chars=${text.length} keyterms=${keyterms.size}")
             text.trim()
         }.onFailure { err ->
-            RawLog.log("${logPrefix}_stt", "error type=${err.javaClass.simpleName} msg=${err.message}")
+            RawLog.log("${logPrefix}_stt", "error type=${err.javaClass.simpleName}")
         }.getOrNull()
     }
 
@@ -1604,7 +1603,7 @@ class MayaService : AccessibilityService() {
         val prevPkg = currentExecutor.currentPackageName()
         if (prevPkg == target.packageName) return
         if (stopped.get() || !session.isCurrentEpoch(epoch)) return
-        RawLog.log("preopen", "query=\"$appQuery\" pkg=${target.packageName} source=planner")
+        RawLog.log("preopen", "pkg=${target.packageName} source=planner")
         if (!currentExecutor.openPackageComponent(target.packageName, target.activityName)) return
         val deadline = System.currentTimeMillis() + AgentLoop.OPEN_SETTLE_MS
         while (System.currentTimeMillis() < deadline && !stopped.get() && session.isCurrentEpoch(epoch)) {
@@ -1652,7 +1651,7 @@ class MayaService : AccessibilityService() {
             RawLog.log("confirm", "start_failed autoSend=$allowAutoSend")
             return ConfirmOutcome.Deny
         }
-        RawLog.log("confirm", "start autoSend=$allowAutoSend voiceGrace=$voiceGrace revise=$allowRevise prompt=\"$prompt\" spoken=\"$spokenPrompt\"")
+        RawLog.log("confirm", "start autoSend=$allowAutoSend voiceGrace=$voiceGrace revise=$allowRevise")
         return try {
             speechSeq.incrementAndGet()
             activeSpeechClient?.cancel()
@@ -1798,10 +1797,10 @@ class MayaService : AccessibilityService() {
             val keyterms = (CONFIRM_KEYTERMS + savedContacts).distinctBy { it.lowercase() }.take(50)
             val raw = client.transcribe(wav, mode = "translit", keyterms = keyterms)
             val (parsed, translatedChars) = parseVoiceConfirmWithIndicGuard(client, raw, allowRevise)
-            RawLog.log("confirm_stt", "raw=\"$raw\" translatedChars=$translatedChars outcome=$parsed")
+            RawLog.log("confirm_stt", "rawChars=${raw.length} translatedChars=$translatedChars outcome=${parsed.javaClass.simpleName}")
             parsed
         }.onFailure { err ->
-            RawLog.log("confirm_stt", "error type=${err.javaClass.simpleName} msg=${err.message}")
+            RawLog.log("confirm_stt", "error type=${err.javaClass.simpleName}")
         }.getOrDefault(ConfirmOutcome.Deny)
         if (!overlayCtrl.isConfirmPending()) {
             return handleOverlayChoice(overlayCtrl, client, savedContacts, allowRevise, epoch)
@@ -1811,7 +1810,7 @@ class MayaService : AccessibilityService() {
             return ConfirmOutcome.Deny
         }
         overlayCtrl.finishConfirmChoice(if (outcome == ConfirmOutcome.Approve) ConfirmChoice.ALLOW else ConfirmChoice.CANCEL)
-        RawLog.log("confirm", "end source=voice_confirm outcome=$outcome")
+        RawLog.log("confirm", "end source=voice_confirm outcome=${outcome.javaClass.simpleName}")
         return outcome
     }
 
@@ -1824,7 +1823,6 @@ class MayaService : AccessibilityService() {
             return VoiceConfirm.parseConfirm(raw, allowRevise = allowRevise) to 0
         }
         val translated = client.translate(raw, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
-        RawLog.log("confirm_translate", "raw=\"$raw\" translated=\"$translated\"")
         val outcome = when (VoiceConfirm.parseConfirm(translated, allowRevise = allowRevise)) {
             ConfirmOutcome.Approve -> ConfirmOutcome.Approve
             ConfirmOutcome.Deny -> ConfirmOutcome.Deny
@@ -1956,7 +1954,7 @@ class MayaService : AccessibilityService() {
             null
         }
         val cacheHit = bytes != null
-        RawLog.log("tts_req", "chars=${clean.length} cacheKey=$cacheKey cacheHit=$cacheHit wait=$waitForCompletion text=\"$clean\"")
+        RawLog.log("tts_req", "chars=${clean.length} cacheKey=$cacheKey cacheHit=$cacheHit wait=$waitForCompletion")
         if (bytes == null && apiKey.isNotEmpty() && !isSpeechAborted(expectedSeq, stopIf)) {
             val ttsClient = SarvamClient(apiKey = apiKey, isCancelled = { isSpeechAborted(expectedSeq, stopIf) })
             activeSpeechClient = ttsClient
@@ -2157,6 +2155,7 @@ class MayaService : AccessibilityService() {
         private const val SHORT_SILENCE_STOP_MS = 850L
         private const val CONTACTS_CACHE_TTL_MS = 60_000L
         private const val MAX_REVISE_LOOPS = 3
+        private val OPEN_EVENT_REGEX = Regex("Open\\([^)]*\\)")
         private const val WAKE_CUE_KEY = "wake_ack_v1"
         private const val WAKE_CUE_TEXT = "சொல்லுங்க?"
         private const val MIC_CHANNEL_ID = "maya_mic"

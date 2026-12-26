@@ -332,7 +332,7 @@ class ActionExecutor(
                     return false
                 } else {
                     lastAbortReason = if (snapshot.label != currentInitial!!.label) "STALE" else "MOVED"
-                    RawLog.log("tap_abort", "reason=mismatch snap=$snapshot cur=$currentInitial")
+                    RawLog.log("tap_abort", "reason=mismatch labelChanged=${snapshot.label != currentInitial.label} boundsChanged=${snapshot.bounds != currentInitial.bounds}")
                     return false
                 }
             }
@@ -351,12 +351,12 @@ class ActionExecutor(
             val current = snapshotOf(targetSnap.id, livePkg, targetNode)
             if (!matchesTapTarget(targetSnap, current)) {
                 lastAbortReason = if (targetSnap.label != current.label) "STALE" else "MOVED"
-                RawLog.log("tap_abort", "reason=mismatch snap=$targetSnap cur=$current")
+                RawLog.log("tap_abort", "reason=mismatch labelChanged=${targetSnap.label != current.label} boundsChanged=${targetSnap.bounds != current.bounds}")
                 return false
             }
             if (hasWhatsAppContactChanged(targetSnap)) {
                 lastAbortReason = "CONTACT_CHANGED"
-                RawLog.log("tap_abort", "reason=contact_changed snapContact=\"${targetSnap.activeContact}\" curPkg=$livePkg")
+                RawLog.log("tap_abort", "reason=contact_changed")
                 return false
             }
             val verb = if (longPress) {
@@ -524,11 +524,11 @@ class ActionExecutor(
         }
         if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) {
             lastAbortReason = "MISMATCH"
-            RawLog.log("type_abort", "reason=mismatch snap=$snapshot cur=${snapshotOf(snapshot.id, pkg, target)} text=\"$text\"")
+            RawLog.log("type_abort", "reason=mismatch")
             return false
         }
         if (snapshot != null && hasWhatsAppContactChanged(snapshot)) {
-            RawLog.log("type_abort", "reason=contact_changed snapContact=\"${snapshot.activeContact}\" text=\"$text\"")
+            RawLog.log("type_abort", "reason=contact_changed")
             return false
         }
         target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
@@ -630,7 +630,7 @@ class ActionExecutor(
             return false
         }
         if (snapshot != null && hasWhatsAppContactChanged(snapshot)) {
-            RawLog.log("scroll_abort", "reason=contact_changed snapContact=\"${snapshot.activeContact}\"")
+            RawLog.log("scroll_abort", "reason=contact_changed")
             return false
         }
         return target.performAction(verb)
