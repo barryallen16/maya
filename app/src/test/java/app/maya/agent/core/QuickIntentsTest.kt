@@ -107,4 +107,13 @@ class QuickIntentsTest {
         assertTrue(AppMatcher.isUsableCommand("Settings"))
         assertTrue(AppMatcher.isUsableCommand("Play VJ Siddhu Vlogs"))
     }
+
+    @Test
+    fun detectsOnlyIndicScriptForTranslation() {
+        assertFalse(QuickIntents.needsIndicTranslation("Open \u2018PhonePe\u2019\u2026"))
+        assertFalse(QuickIntents.needsIndicTranslation("set timer for 2 min"))
+        assertTrue(QuickIntents.needsIndicTranslation("டைமர் வை"))
+        assertTrue(QuickIntents.needsIndicTranslation("अलार्म लगाओ"))
+        assertTrue(QuickIntents.needsIndicTranslation("టైమర్ పెట్టు"))
+    }
 }

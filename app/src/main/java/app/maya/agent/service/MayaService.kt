@@ -327,7 +327,7 @@ class MayaService : AccessibilityService() {
 
         Thread({
             val directQuick = QuickIntents.match(goal)
-            val effectiveGoal = if (directQuick == null && apiKey.isNotEmpty() && goal.any { it.code > 127 }) {
+            val effectiveGoal = if (directQuick == null && apiKey.isNotEmpty() && QuickIntents.needsIndicTranslation(goal)) {
                 val trStart = System.currentTimeMillis()
                 val translated = runCatching {
                     client.translate(goal, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
@@ -480,6 +480,8 @@ class MayaService : AccessibilityService() {
 
                 override fun isSensitiveApp(appName: String): Boolean = currentExecutor.isSensitiveAppQuery(appName)
 
+                override fun wasSensitiveAbort(): Boolean = currentExecutor.lastSensitiveAbort
+
                 override fun isStopped(): Boolean = stopped.get()
             }
 
@@ -530,6 +532,7 @@ class MayaService : AccessibilityService() {
                     text = toTanglish(result.summary),
                     cacheKey = cacheKey,
                     fallbackTone = tone,
+                    pace = if (cacheKey == null) CONFIRM_TTS_PACE else 1.0,
                 )
             }
             resumeWakeWordIfIdle()
@@ -653,7 +656,7 @@ class MayaService : AccessibilityService() {
             val raw = client.transcribe(wav, mode = "translate", keyterms = CONFIRM_KEYTERMS)
             var parsed = VoiceConfirm.parse(raw)
             var translated = ""
-            if (parsed == VoiceReply.UNKNOWN && raw.any { it.code > 127 }) {
+            if (parsed == VoiceReply.UNKNOWN && QuickIntents.needsIndicTranslation(raw)) {
                 translated = client.translate(raw, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
                 parsed = VoiceConfirm.parse(translated)
             }

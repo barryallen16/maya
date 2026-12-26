@@ -821,4 +821,58 @@ class AgentLoopTest {
         assertEquals("done", result.status)
         assertEquals(2, calls)
     }
+
+    @Test
+    fun masksImmediatelyWhenTappingSensitiveLauncherIcon() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.android.launcher", label = "PhonePe"))),
+            modelReplies = ArrayDeque(listOf("tap 1")),
+        )
+        val result = AgentLoop(runtime).run("open phonepe")
+        assertEquals("masked", result.status)
+        assertEquals(1, result.steps)
+        assertEquals(0, runtime.riskCalls)
+        assertTrue(runtime.executed.isEmpty())
+    }
+
+    @Test
+    fun masksImmediatelyWhenExecuteHitsSensitiveAbort() {
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = sampleTree(pkg = "com.android.launcher", label = "Go Mobile+")
+            override fun askModel(systemPrompt: String, userPrompt: String) = "tap 1"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.2
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = false
+            override fun wasSensitiveAbort() = true
+            override fun isStopped() = false
+        }
+        val result = AgentLoop(runtime, maxSteps = 5).run("open bank")
+        assertEquals("masked", result.status)
+        assertEquals(1, result.steps)
+    }
+
+    @Test
+    fun stopsAsStuckOnAlternatingNoProgressLoop() {
+        val twoNodeScreen = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "Back", "ImageButton", null, Bounds(0, 0, 100, 100), true, false, false),
+                ScreenNode(2, "com.whatsapp", "Item", "View", null, Bounds(0, 100, 900, 300), true, false, false),
+            ),
+        )
+        val runtime = object : AgentRuntime {
+            private val replies = ArrayDeque(listOf("tap 2", "scroll up", "tap 2", "scroll down", "tap 2", "scroll up"))
+            override fun captureTree() = twoNodeScreen
+            override fun askModel(systemPrompt: String, userPrompt: String) = replies.removeFirst()
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = action !is Action.Scroll
+            override fun isStopped() = false
+        }
+        val result = AgentLoop(runtime, maxSteps = 10, settleMs = 1L).run("find chat")
+        assertEquals("stuck", result.status)
+        assertEquals(5, result.steps)
+    }
 }

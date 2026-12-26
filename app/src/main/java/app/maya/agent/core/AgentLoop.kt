@@ -18,6 +18,7 @@ interface AgentRuntime {
     fun confirm(prompt: String, allowAutoSend: Boolean): Boolean = confirm(prompt)
     fun execute(action: Action, snapshot: ScreenNode?): Boolean
     fun isSensitiveApp(appName: String): Boolean = SensitiveApps.isSensitive(appName)
+    fun wasSensitiveAbort(): Boolean = false
     fun isStopped(): Boolean
 }
 
@@ -36,10 +37,8 @@ class AgentLoop(
             return LoopResult("parse_error", 0, "Empty goal")
         }
         val history = ArrayDeque<String>()
-        var lastActionDesc: String? = null
-        var lastTree: ScreenTree? = null
+        val unchangedActionCounts = HashMap<String, Int>()
         var lastTypedText: String? = null
-        var repeatCount = 0
         var parseRetryCount = 0
         var truncateRetryCount = 0
         for (step in 1..maxSteps) {
@@ -165,6 +164,10 @@ class AgentLoop(
                 if (history.size > 4) history.removeFirst()
                 continue
             }
+            if (action is Action.Tap && tree.packageName == "com.android.launcher" && snapshot != null && runtime.isSensitiveApp(snapshot.label)) {
+                onEvent("step=$step tap_masked")
+                return LoopResult("masked", step, "Paused on sensitive app")
+            }
             if (needsSafetyCheck(action)) {
                 val target = snapshot?.toTargetInfo()
                 val calledPrism = SafetyGate.needsPrismScore(action, target, trustedContacts)
@@ -193,6 +196,10 @@ class AgentLoop(
                 }
             }
             val ok = runtime.execute(action, snapshot)
+            if (!ok && runtime.wasSensitiveAbort()) {
+                onEvent("step=$step exec_sensitive_masked")
+                return LoopResult("masked", step, "Paused on sensitive app")
+            }
             if (ok && action is Action.Type) {
                 lastTypedText = action.text
             }
@@ -203,14 +210,13 @@ class AgentLoop(
                 .orEmpty()
             val entry = "${describeAction(action)}$labelTag@${tree.packageName}"
             val actionDesc = describeAction(action)
-            if (actionDesc == lastActionDesc && lastTree?.matchesContent(tree) == true) {
-                repeatCount++
-            } else {
-                lastActionDesc = actionDesc
-                lastTree = tree
-                repeatCount = 1
-            }
+            val stuckKey = "$actionDesc|${tree.format()}"
             if (!ok) {
+                val failCount = (unchangedActionCounts[stuckKey] ?: 0) + 1
+                unchangedActionCounts[stuckKey] = failCount
+                if (failCount >= 3) {
+                    return LoopResult("stuck", step, "Screen did not change")
+                }
                 if (action is Action.Scroll || action is Action.Tap || action is Action.Open || action is Action.Type) {
                     history.addLast("$entry(FAILED)")
                     if (history.size > 4) history.removeFirst()
@@ -230,8 +236,12 @@ class AgentLoop(
                 null
             }
             val unchanged = settled != null && settled.matchesContent(tree)
-            if (unchanged && repeatCount >= 3) {
-                return LoopResult("stuck", step, "Screen did not change")
+            if (unchanged) {
+                val count = (unchangedActionCounts[stuckKey] ?: 0) + 1
+                unchangedActionCounts[stuckKey] = count
+                if (count >= 3) {
+                    return LoopResult("stuck", step, "Screen did not change")
+                }
             }
             val alreadyTyped = action is Action.Tap && snapshot?.editable == true &&
                 (history.any { it.startsWith("Type(${action.elementId})") } ||
@@ -277,7 +287,9 @@ class AgentLoop(
         } else if (last?.startsWith("Type(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous type failed because the target was not editable. Pick an (editable) field, tap Back, or tap the chat/message button first.")
         } else if (last?.startsWith("Type(") == true) {
-            notes.add("Note: Text was just typed. Do not call type again; tap Send, a matching result/suggestion row, or reply done (never tap Clear or Navigate up).")
+            val targetId = Regex("Type\\((\\d+)\\)").find(last)?.groupValues?.getOrNull(1)
+            val where = if (targetId != null) " into field $targetId" else ""
+            notes.add("Note: Text was already typed$where. Do NOT call type again; tap Send, a matching result/suggestion row, or reply done (never tap Clear or Navigate up).")
         } else if (last?.startsWith("Scroll(") == true && last.endsWith("(FAILED)")) {
             val failedScroll = last.substringBefore("@").ifEmpty { "scroll" }
             notes.add("Note: Previous $failedScroll hit the end of the list or failed. Do not repeat $failedScroll; tap a visible item or reply done.")

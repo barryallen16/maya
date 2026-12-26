@@ -17,6 +17,8 @@ object QuickIntents {
     private val BT_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?bluetooth(?:\\s+settings)?$", RegexOption.IGNORE_CASE)
     private val DISPLAY_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?(?:display|brightness)(?:\\s+settings)?$", RegexOption.IGNORE_CASE)
 
+    fun needsIndicTranslation(text: String): Boolean = text.any { it in '\u0900'..'\u0DFF' }
+
     fun match(raw: String): QuickCommand? {
         val text = raw.trim().lowercase().replace(Regex("[.,!?]+$"), "").replace(Regex("\\s+"), " ")
         if (text.isEmpty() || BLOCK_QUICK_REGEX.containsMatchIn(text)) return null

@@ -30,6 +30,9 @@ class ActionExecutor(
     private val service: AccessibilityService,
     private val isStopped: () -> Boolean,
 ) {
+    @Volatile
+    var lastSensitiveAbort: Boolean = false
+        private set
     fun currentPackageName(): String {
         return service.rootInActiveWindow?.packageName?.toString().orEmpty()
     }
@@ -130,6 +133,7 @@ class ActionExecutor(
         screenWidth: Int,
         screenHeight: Int,
     ): Boolean {
+        lastSensitiveAbort = false
         if (isStopped()) return false
         return when (action) {
             is Action.Tap -> clickWithGuard(snapshot, liveNode, longPress = false)
@@ -252,7 +256,8 @@ class ActionExecutor(
             return false
         }
         if (isForegroundSensitive()) {
-            RawLog.log("tap_abort", "reason=sensitive")
+            lastSensitiveAbort = true
+            RawLog.log("tap_abort", "reason=fg_sensitive")
             return false
         }
         if (!liveNode.refresh()) {
@@ -260,8 +265,13 @@ class ActionExecutor(
             return false
         }
         val pkg = liveNode.packageName?.toString().orEmpty()
-        if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg)) {
-            RawLog.log("tap_abort", "reason=sensitive")
+        if (pkg.isEmpty()) {
+            RawLog.log("tap_abort", "reason=live_pkg_empty")
+            return false
+        }
+        if (SensitiveApps.isSensitive(pkg)) {
+            lastSensitiveAbort = true
+            RawLog.log("tap_abort", "reason=live_pkg_sensitive")
             return false
         }
         val current = snapshotOf(snapshot.id, pkg, liveNode)
@@ -300,7 +310,11 @@ class ActionExecutor(
         screenHeight: Int,
     ): Boolean {
         if (screenWidth <= 0 || screenHeight <= 0) return false
-        if (isForegroundSensitive()) return false
+        if (isForegroundSensitive()) {
+            lastSensitiveAbort = true
+            RawLog.log("tap_abort", "reason=fg_sensitive")
+            return false
+        }
         val px = (normX.coerceIn(0, 1000) * screenWidth) / 1000
         val py = (normY.coerceIn(0, 1000) * screenHeight) / 1000
         if (snapshot != null) {
@@ -353,11 +367,23 @@ class ActionExecutor(
         liveNode: AccessibilityNodeInfo?,
         text: String,
     ): Boolean {
-        if (isForegroundSensitive()) return false
+        if (isForegroundSensitive()) {
+            lastSensitiveAbort = true
+            RawLog.log("type_abort", "reason=fg_sensitive")
+            return false
+        }
         val target = liveNode ?: service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         if (!target.refresh()) return false
         val pkg = target.packageName?.toString().orEmpty()
-        if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg)) return false
+        if (pkg.isEmpty()) {
+            RawLog.log("type_abort", "reason=live_pkg_empty")
+            return false
+        }
+        if (SensitiveApps.isSensitive(pkg)) {
+            lastSensitiveAbort = true
+            RawLog.log("type_abort", "reason=live_pkg_sensitive")
+            return false
+        }
         if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) {
             RawLog.log("type_abort", "reason=mismatch")
             return false
@@ -392,7 +418,11 @@ class ActionExecutor(
         liveNode: AccessibilityNodeInfo?,
         direction: String,
     ): Boolean {
-        if (isForegroundSensitive()) return false
+        if (isForegroundSensitive()) {
+            lastSensitiveAbort = true
+            RawLog.log("scroll_abort", "reason=fg_sensitive")
+            return false
+        }
         val verb = when (direction) {
             "down", "right", "forward" -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
             "up", "left", "backward" -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
@@ -401,7 +431,15 @@ class ActionExecutor(
         val target = liveNode ?: findBestScrollable(service.rootInActiveWindow) ?: return false
         if (!target.refresh()) return false
         val pkg = target.packageName?.toString().orEmpty()
-        if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg)) return false
+        if (pkg.isEmpty()) {
+            RawLog.log("scroll_abort", "reason=live_pkg_empty")
+            return false
+        }
+        if (SensitiveApps.isSensitive(pkg)) {
+            lastSensitiveAbort = true
+            RawLog.log("scroll_abort", "reason=live_pkg_sensitive")
+            return false
+        }
         if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) {
             return false
         }
