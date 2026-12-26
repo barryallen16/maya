@@ -54,6 +54,7 @@ class MayaService : AccessibilityService() {
     private val screenshotExecutor = Executors.newSingleThreadExecutor()
     private val audioIO = AudioIO()
     private val speechSeq = AtomicLong(0L)
+    private val modelTrace = ArrayDeque<String>()
     private var wakeDetector: WakeWordDetector? = null
     private var wakeEnabled = false
     private var executor: ActionExecutor? = null
@@ -118,6 +119,20 @@ class MayaService : AccessibilityService() {
         }
     }
 
+    private fun resetModelTrace() {
+        synchronized(modelTrace) { modelTrace.clear() }
+        overlay?.clearModelTrace()
+    }
+
+    private fun pushModelTrace(chip: String) {
+        val text = synchronized(modelTrace) {
+            if (modelTrace.size >= 3) modelTrace.removeFirst()
+            modelTrace.addLast(chip)
+            modelTrace.joinToString("  ·  ")
+        }
+        overlay?.showModelTrace(text)
+    }
+
     private fun onMascotTapped() {
         if (running.get() || transcribing.get()) {
             stopTask()
@@ -144,6 +159,7 @@ class MayaService : AccessibilityService() {
         if (!recording.compareAndSet(false, true)) return
         wakeDetector?.pause()
         stopped.set(false)
+        resetModelTrace()
         speechSeq.incrementAndGet()
         activeSpeechClient?.cancel()
         audioIO.stopPlayback()
@@ -225,6 +241,7 @@ class MayaService : AccessibilityService() {
                 if (activeClient === sttClient) activeClient = null
             }
             val sttMs = System.currentTimeMillis() - sttStartMs
+            pushModelTrace("saaras:v4 ${sttMs}ms")
             RawLog.log("stt", "ok mode=translate keyterms=${STT_KEYTERMS.size} ms=$sttMs chars=${transcript.length}")
             if (stopped.get()) {
                 transcribing.set(false)
@@ -294,6 +311,7 @@ class MayaService : AccessibilityService() {
         }
 
         stopped.set(false)
+        if (!speakOutcome) resetModelTrace()
         wakeDetector?.pause()
         val currentExecutor = executor ?: ActionExecutor(this) { stopped.get() }.also { executor = it }
         val currentOverlay = overlay
@@ -314,7 +332,9 @@ class MayaService : AccessibilityService() {
                 val translated = runCatching {
                     client.translate(goal, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
                 }.onSuccess {
-                    RawLog.log("translate", "ok ms=${System.currentTimeMillis() - trStart} inChars=${goal.length} outChars=${it.length}")
+                    val trMs = System.currentTimeMillis() - trStart
+                    pushModelTrace("mayura:v1 ${trMs}ms")
+                    RawLog.log("translate", "ok ms=$trMs inChars=${goal.length} outChars=${it.length}")
                 }.onFailure { err ->
                     RawLog.log("translate", "error type=${err.javaClass.simpleName}")
                 }.getOrDefault("")
@@ -337,6 +357,7 @@ class MayaService : AccessibilityService() {
                     if (activeClient === client) activeClient = null
                     running.set(false)
                     RawLog.log("quick", "cmd=${quick.javaClass.simpleName} status=${quickResult.status}")
+                    pushModelTrace("quick intent")
                     mainHandler.post {
                         currentOverlay?.setMood(MascotMood.WINK, autoResetMs = 2_500L)
                         Toast.makeText(this, "${quickResult.status}: ${quickResult.summary}", Toast.LENGTH_SHORT).show()
@@ -377,7 +398,9 @@ class MayaService : AccessibilityService() {
                         maxTokens = ACTION_MAX_TOKENS,
                         disableReasoning = true,
                     )
-                    RawLog.log("llm_res", "ms=${System.currentTimeMillis() - llmStart} chars=${reply.length}")
+                    val llmMs = System.currentTimeMillis() - llmStart
+                    pushModelTrace("105b-conv ${llmMs}ms")
+                    RawLog.log("llm_res", "ms=$llmMs chars=${reply.length}")
                     return reply
                 }
 
@@ -390,7 +413,9 @@ class MayaService : AccessibilityService() {
                     val vStart = System.currentTimeMillis()
                     RawLog.log("vision_req", "bytes=${imageBytes.size} chars=${userPrompt.length}")
                     val reply = client.chatWithScreenshot(systemPrompt, userPrompt, imageBytes)
-                    RawLog.log("vision_res", "ms=${System.currentTimeMillis() - vStart} chars=${reply.length}")
+                    val vMs = System.currentTimeMillis() - vStart
+                    pushModelTrace("qwen38-27b ${vMs}ms")
+                    RawLog.log("vision_res", "ms=$vMs chars=${reply.length}")
                     return reply
                 }
 
@@ -408,7 +433,10 @@ class MayaService : AccessibilityService() {
                         val pStart = System.currentTimeMillis()
                         val decision = client.decide(state, questions)
                         val score = decision.probabilityYes(RISK_QUESTION)
-                        RawLog.log("prism", "ms=${System.currentTimeMillis() - pStart} score=$score pkg=${tree.packageName}")
+                        val pMs = System.currentTimeMillis() - pStart
+                        val scoreLabel = score?.let { "%.2f".format(it) } ?: "null"
+                        pushModelTrace("prism $scoreLabel ${pMs}ms")
+                        RawLog.log("prism", "ms=$pMs score=$score pkg=${tree.packageName}")
                         if (score == null) {
                             val obj = decision.answers[RISK_QUESTION]
                             val sub = obj?.keys()?.asSequence()?.joinToString(",").orEmpty()
@@ -469,6 +497,7 @@ class MayaService : AccessibilityService() {
 
             mainHandler.post {
                 RawLog.log("result", "status=${result.status} steps=${result.steps}")
+                if (result.status == "masked") pushModelTrace("masked")
                 val endMood = when (result.status) {
                     "done" -> MascotMood.DONE
                     "masked" -> MascotMood.GUARD
@@ -769,10 +798,14 @@ class MayaService : AccessibilityService() {
             } finally {
                 if (activeSpeechClient === ttsClient) activeSpeechClient = null
             }
-            RawLog.log("tts_synth", "ms=${System.currentTimeMillis() - ttsStart} bytes=${bytes?.size ?: 0} chars=${clean.length}")
+            val ttsMs = System.currentTimeMillis() - ttsStart
+            if (bytes != null && bytes.isNotEmpty()) pushModelTrace("bulbul:v4 ${ttsMs}ms")
+            RawLog.log("tts_synth", "ms=$ttsMs bytes=${bytes?.size ?: 0} chars=${clean.length}")
             if (bytes != null && bytes.isNotEmpty() && cacheFile != null) {
                 runCatching { cacheFile.writeBytes(bytes) }
             }
+        } else if (cacheHit) {
+            pushModelTrace("bulbul:v4 cached")
         }
         if (isSpeechAborted(expectedSeq, stopIf)) {
             RawLog.log("tts_play", "aborted chars=${clean.length}")

@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -51,6 +52,9 @@ class OverlayController(private val service: AccessibilityService) {
 
     private var mascotView: ImageView? = null
     private var confirmView: View? = null
+    private var traceView: LinearLayout? = null
+    private var traceText: TextView? = null
+    private var hideTraceRunnable: Runnable? = null
     private var resetMoodRunnable: Runnable? = null
     private var restMoodRunnable: Runnable? = null
     private var currentMood: MascotMood = MascotMood.IDLE
@@ -68,6 +72,86 @@ class OverlayController(private val service: AccessibilityService) {
             if (destroyed) return@post
             borderless = enabled
             mascotView?.setImageResource(currentMood.res(borderless))
+        }
+    }
+
+    fun showModelTrace(text: String, autoHideMs: Long = 6_000L) {
+        if (destroyed || text.isBlank()) return
+        mainHandler.post {
+            if (destroyed) return@post
+            hideTraceRunnable?.let { mainHandler.removeCallbacks(it) }
+            hideTraceRunnable = null
+            if (traceView == null) {
+                val dot = View(service).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(service.getColor(R.color.maya_cream_btn))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply {
+                        marginEnd = dp(8)
+                    }
+                }
+                val label = TextView(service).apply {
+                    textSize = 11f
+                    letterSpacing = 0.02f
+                    typeface = service.resources.getFont(R.font.space_grotesk_medium)
+                    setTextColor(service.getColor(R.color.maya_cream))
+                    isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.START
+                }
+                val pill = LinearLayout(service).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(6), dp(12), dp(6))
+                    elevation = dp(6).toFloat()
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    background = GradientDrawable().apply {
+                        setColor((service.getColor(R.color.maya_surface) and 0x00FFFFFF) or 0xEB000000.toInt())
+                        cornerRadius = dp(999).toFloat()
+                        setStroke(dp(1), service.getColor(R.color.maya_divider))
+                    }
+                    addView(dot)
+                    addView(label)
+                }
+                val maxWidth = (service.resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(160))
+                val params = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.WRAP_CONTENT,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT,
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    y = dp(44)
+                }
+                label.maxWidth = maxWidth - dp(38)
+                runCatching {
+                    windowManager.addView(pill, params)
+                    traceView = pill
+                    traceText = label
+                }
+            }
+            traceText?.text = text
+            traceView?.visibility = View.VISIBLE
+            if (autoHideMs > 0L) {
+                val r = Runnable {
+                    removeTraceView()
+                    hideTraceRunnable = null
+                }
+                hideTraceRunnable = r
+                mainHandler.postDelayed(r, autoHideMs)
+            }
+        }
+    }
+
+    fun clearModelTrace() {
+        if (destroyed) return
+        mainHandler.post {
+            hideTraceRunnable?.let { mainHandler.removeCallbacks(it) }
+            hideTraceRunnable = null
+            removeTraceView()
         }
     }
 
@@ -363,10 +447,21 @@ class OverlayController(private val service: AccessibilityService) {
             resetMoodRunnable = null
             restMoodRunnable?.let { mainHandler.removeCallbacks(it) }
             restMoodRunnable = null
+            hideTraceRunnable?.let { mainHandler.removeCallbacks(it) }
+            hideTraceRunnable = null
+            removeTraceView()
             mascotView?.let { view ->
                 runCatching { windowManager.removeView(view) }
                 mascotView = null
             }
+        }
+    }
+
+    private fun removeTraceView() {
+        traceView?.let { view ->
+            runCatching { windowManager.removeView(view) }
+            traceView = null
+            traceText = null
         }
     }
 
