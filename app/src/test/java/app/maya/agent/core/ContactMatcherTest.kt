@@ -70,4 +70,26 @@ class ContactMatcherTest {
         assertEquals("Vikram-ku hi sollu", res.correctedText)
         assertEquals(listOf("Vikram"), res.matchedNames)
     }
+
+    @Test
+    fun normalizesAndDeduplicatesWhatsAppNumbersWithoutGuessingAmbiguousOnes() {
+        assertEquals("919876543210", ContactMatcher.normalizeWhatsAppNumber("98765 43210"))
+        assertEquals("919876543210", ContactMatcher.normalizeWhatsAppNumber("09876543210"))
+        assertEquals("14155550123", ContactMatcher.normalizeWhatsAppNumber("+1 (415) 555-0123"))
+        assertEquals(null, ContactMatcher.normalizeWhatsAppNumber("12345"))
+
+        val mergedRows = listOf(
+            ContactPhoneRow("Vikram", "9876543210", onWhatsApp = false, mobile = true),
+            ContactPhoneRow("Vikram", "+91 98765 43210", onWhatsApp = true, mobile = true),
+            ContactPhoneRow("Vikram", "9123456789", onWhatsApp = false, mobile = true),
+            ContactPhoneRow("Naga", "9999988888", onWhatsApp = true, primary = true),
+        )
+        assertEquals("919876543210", ContactMatcher.pickBestWhatsAppNumber("vikram", mergedRows))
+
+        val ambiguous = listOf(
+            ContactPhoneRow("Vikram", "9876543210", onWhatsApp = true),
+            ContactPhoneRow("Vikram", "9123456789", onWhatsApp = true),
+        )
+        assertEquals(null, ContactMatcher.pickBestWhatsAppNumber("Vikram", ambiguous))
+    }
 }

@@ -34,6 +34,7 @@ import app.maya.agent.core.AgentRuntime
 import app.maya.agent.core.AppMatcher
 import app.maya.agent.core.ConfirmOutcome
 import app.maya.agent.core.ContactMatcher
+import app.maya.agent.core.ContactPhoneRow
 import app.maya.agent.core.ConversationFlow
 import app.maya.agent.core.ConversationSession
 import app.maya.agent.core.FlowAction
@@ -909,7 +910,13 @@ class MayaService : AccessibilityService() {
                                     return@Thread
                                 }
 
-                                task.app?.let { openPlannedApp(it, currentExecutor, epoch) }
+                                val openedDirect = task.app.equals("whatsapp", ignoreCase = true) &&
+                                    !task.contact.isNullOrBlank() &&
+                                    !task.draft.isNullOrBlank() &&
+                                    openWhatsAppDirect(task.contact, task.draft, currentExecutor, epoch)
+                                if (!openedDirect) {
+                                    task.app?.let { openPlannedApp(it, currentExecutor, epoch) }
+                                }
                                 val keepPrior = revisionCount > 0
                                 session.updateContext(
                                     app = task.app ?: if (keepPrior) session.activeApp else null,
@@ -1496,6 +1503,82 @@ class MayaService : AccessibilityService() {
             )
         }
         resumeWakeWordIfIdle()
+    }
+
+    private fun resolveWhatsAppNumber(contactName: String): String? {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return null
+        }
+        val rows = ArrayList<ContactPhoneRow>()
+        runCatching {
+            contentResolver.query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER,
+                    ContactsContract.RawContacts.ACCOUNT_TYPE,
+                    ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY,
+                    ContactsContract.CommonDataKinds.Phone.TYPE,
+                    ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED,
+                ),
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} = ? COLLATE NOCASE",
+                arrayOf(contactName.trim()),
+                null,
+            )?.use { c ->
+                while (c.moveToNext() && rows.size < 40) {
+                    val name = c.getString(0).orEmpty().trim()
+                    val number = c.getString(1).orEmpty().trim()
+                    if (name.isEmpty() || number.isEmpty()) continue
+                    rows.add(
+                        ContactPhoneRow(
+                            name = name,
+                            number = number,
+                            onWhatsApp = c.getString(2)?.startsWith("com.whatsapp") == true,
+                            primary = c.getInt(3) == 1,
+                            mobile = c.getInt(4) == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE,
+                            timesContacted = c.getInt(5),
+                        ),
+                    )
+                }
+            }
+        }
+        return ContactMatcher.pickBestWhatsAppNumber(contactName, rows)
+    }
+
+    private fun openWhatsAppDirect(
+        contact: String,
+        draft: String,
+        currentExecutor: ActionExecutor,
+        epoch: Long,
+    ): Boolean {
+        if (stopped.get() || !session.isCurrentEpoch(epoch)) return false
+        if (packageManager.getLaunchIntentForPackage("com.whatsapp") == null) return false
+        val number = resolveWhatsAppNumber(contact) ?: return false
+        val uri = android.net.Uri.parse(
+            "https://api.whatsapp.com/send?phone=$number&text=" + android.net.Uri.encode(draft),
+        )
+        val intent = Intent(Intent.ACTION_VIEW, uri)
+            .setPackage("com.whatsapp")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val launched = runCatching {
+            startActivity(intent)
+            true
+        }.getOrDefault(false)
+        RawLog.log("preopen", "pkg=com.whatsapp source=whatsapp_deeplink ok=$launched")
+        if (!launched) return false
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (System.currentTimeMillis() < deadline && !stopped.get() && session.isCurrentEpoch(epoch)) {
+            Thread.sleep(150L)
+            val root = rootInActiveWindow ?: continue
+            val pkg = root.packageName?.toString().orEmpty()
+            if (pkg == "android") return true
+            if (pkg == "com.whatsapp") {
+                val hasEntry = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry")
+                    ?.any { it.isVisibleToUser } == true
+                if (hasEntry) return true
+            }
+        }
+        return currentExecutor.currentPackageName() == "com.whatsapp"
     }
 
     private fun openPlannedApp(appQuery: String, currentExecutor: ActionExecutor, epoch: Long) {

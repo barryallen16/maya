@@ -5,6 +5,15 @@ data class ContactMatchResult(
     val matchedNames: List<String>,
 )
 
+data class ContactPhoneRow(
+    val name: String,
+    val number: String,
+    val onWhatsApp: Boolean = false,
+    val primary: Boolean = false,
+    val mobile: Boolean = false,
+    val timesContacted: Int = 0,
+)
+
 object ContactMatcher {
     private val STOP_WORDS = setOf(
         "open", "send", "message", "messages", "msg", "text", "whatsapp", "instagram",
@@ -218,4 +227,47 @@ object ContactMatcher {
         val phonetic: String,
         val wordCount: Int,
     )
+
+    fun normalizeWhatsAppNumber(raw: String, defaultCountryCode: String = "91"): String? {
+        val plus = raw.trim().startsWith("+")
+        var digits = raw.filter(Char::isDigit)
+        if (digits.isEmpty()) return null
+        if (!plus) {
+            digits = digits.trimStart('0')
+            if (digits.length == 10) digits = defaultCountryCode + digits
+        }
+        return digits.takeIf { it.length in 11..15 }
+    }
+
+    fun pickBestWhatsAppNumber(
+        contactName: String,
+        rows: List<ContactPhoneRow>,
+        defaultCountryCode: String = "91",
+    ): String? {
+        val want = contactName.trim()
+        if (want.isEmpty() || rows.isEmpty()) return null
+        val merged = LinkedHashMap<String, ContactPhoneRow>()
+        for (row in rows) {
+            if (!row.name.trim().equals(want, ignoreCase = true)) continue
+            val normalized = normalizeWhatsAppNumber(row.number, defaultCountryCode) ?: continue
+            val key = normalized.takeLast(10)
+            val candidate = row.copy(number = normalized)
+            val prev = merged[key]
+            merged[key] = if (prev == null) candidate else prev.copy(
+                onWhatsApp = prev.onWhatsApp || candidate.onWhatsApp,
+                primary = prev.primary || candidate.primary,
+                mobile = prev.mobile || candidate.mobile,
+                timesContacted = maxOf(prev.timesContacted, candidate.timesContacted),
+                number = if (candidate.onWhatsApp && !prev.onWhatsApp) candidate.number else prev.number,
+            )
+        }
+        val list = merged.values.toList()
+        if (list.isEmpty()) return null
+        if (list.size == 1) return list[0].number
+        val primaries = list.filter { it.primary }
+        if (primaries.size == 1) return primaries[0].number
+        val whatsapp = list.filter { it.onWhatsApp }
+        if (whatsapp.size == 1) return whatsapp[0].number
+        return null
+    }
 }
