@@ -16,6 +16,8 @@ import app.maya.agent.core.Bounds
 import app.maya.agent.core.ScreenNode
 import app.maya.agent.core.ScreenTree
 import app.maya.agent.core.SensitiveApps
+import app.maya.agent.core.remapByOldToNewId
+import app.maya.agent.core.selectScreenNodes
 
 data class CapturedScreen(
     val tree: ScreenTree,
@@ -75,10 +77,15 @@ class ActionExecutor(
         val activeContact = if (pkg == WHATSAPP_PACKAGE) findWhatsAppContact(root) else null
         val nodes = ArrayList<ScreenNode>()
         val live = HashMap<Int, AccessibilityNodeInfo>()
-        walk(root, pkg, activeContact, nodes, live, depth = 0)
+        val totalSeen = walk(root, pkg, activeContact, nodes, live, depth = 0)
+        val selection = selectScreenNodes(nodes)
         return CapturedScreen(
-            tree = ScreenTree(packageName = pkg, nodes = nodes),
-            liveNodes = live,
+            tree = ScreenTree(
+                packageName = pkg,
+                nodes = selection.nodes,
+                hiddenCount = totalSeen - selection.nodes.size,
+            ),
+            liveNodes = remapByOldToNewId(selection.oldToNewId, live),
         )
     }
 
@@ -111,21 +118,25 @@ class ActionExecutor(
         out: MutableList<ScreenNode>,
         live: MutableMap<Int, AccessibilityNodeInfo>,
         depth: Int,
-    ) {
-        if (depth > MAX_DEPTH || out.size >= MAX_NODES) return
-        if (!node.isVisibleToUser) return
+    ): Int {
+        if (depth > MAX_DEPTH || !node.isVisibleToUser) return 0
+        var seen = 0
         val label = extractLabel(node)
         val interactive = node.isClickable || node.isEditable || node.isScrollable
         if (label.isNotEmpty() || interactive) {
-            val id = out.size + 1
-            val snapshot = snapshotOf(id, pkg, node, activeContact)
-            out.add(snapshot)
-            live[id] = node
+            seen = 1
+            if (out.size < MAX_RAW_NODES) {
+                val id = out.size + 1
+                val snapshot = snapshotOf(id, pkg, node, activeContact)
+                out.add(snapshot)
+                live[id] = node
+            }
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            walk(child, pkg, activeContact, out, live, depth + 1)
+            seen += walk(child, pkg, activeContact, out, live, depth + 1)
         }
+        return seen
     }
 
     private fun findWhatsAppContact(root: AccessibilityNodeInfo): String? {
@@ -154,6 +165,7 @@ class ActionExecutor(
             scrollable = node.isScrollable,
             enabled = node.isEnabled,
             activeContact = activeContact,
+            password = node.isPassword,
         )
     }
 
@@ -257,8 +269,10 @@ class ActionExecutor(
         text: String,
     ): Boolean {
         if (isForegroundSensitive()) return false
+        if (snapshot?.password == true) return false
         val target = liveNode ?: service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         if (!target.refresh()) return false
+        if (target.isPassword) return false
         val pkg = target.packageName?.toString().orEmpty()
         if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg)) return false
         if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) {
@@ -376,7 +390,7 @@ class ActionExecutor(
 
     companion object {
         private const val MAX_DEPTH = 24
-        private const val MAX_NODES = 120
+        private const val MAX_RAW_NODES = 300
         private const val WHATSAPP_PACKAGE = "com.whatsapp"
         private const val WHATSAPP_CONTACT_ID = "com.whatsapp:id/conversation_contact_name"
     }

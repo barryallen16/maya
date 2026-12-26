@@ -81,6 +81,78 @@ class AgentLoopTest {
         )
     }
 
+    private fun whatsAppChatTree(): ScreenTree {
+        return ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(
+                    id = 1,
+                    packageName = "com.whatsapp",
+                    label = "everything is gone",
+                    role = "EditText",
+                    viewId = "com.whatsapp:id/entry",
+                    bounds = Bounds(0, 800, 780, 920),
+                    clickable = true,
+                    editable = true,
+                    scrollable = false,
+                    activeContact = "Amma",
+                ),
+                ScreenNode(
+                    id = 2,
+                    packageName = "com.whatsapp",
+                    label = "Send",
+                    role = "ImageButton",
+                    viewId = "com.whatsapp:id/send",
+                    bounds = Bounds(800, 800, 950, 920),
+                    clickable = true,
+                    editable = false,
+                    scrollable = false,
+                    activeContact = "Amma",
+                ),
+            ),
+        )
+    }
+
+    private fun passwordTree(): ScreenTree {
+        return ScreenTree(
+            packageName = "com.android.settings",
+            nodes = listOf(
+                ScreenNode(
+                    id = 1,
+                    packageName = "com.android.settings",
+                    label = "Password",
+                    role = "EditText",
+                    viewId = "com.android.settings:id/password",
+                    bounds = Bounds(0, 200, 1000, 320),
+                    clickable = true,
+                    editable = true,
+                    scrollable = false,
+                    password = true,
+                ),
+            ),
+        )
+    }
+
+    private fun runWhatsAppSend(trustedContacts: Set<String>): Pair<LoopResult, List<Pair<String, Boolean>>> {
+        val whatsapp = whatsAppChatTree()
+        val seenConfirm = mutableListOf<Pair<String, Boolean>>()
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = whatsapp
+            override fun askModel(systemPrompt: String, userPrompt: String) = "tap 2"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.1
+            override fun confirm(prompt: String) = false
+            override fun confirm(prompt: String, allowAutoSend: Boolean): Boolean {
+                seenConfirm.add(prompt to allowAutoSend)
+                return true
+            }
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        val result = AgentLoop(runtime, trustedContacts = trustedContacts).run("send hi")
+        return result to seenConfirm
+    }
+
     @Test
     fun completesTaskWhenModelReturnsDone() {
         val runtime = FakeRuntime(
@@ -221,51 +293,20 @@ class AgentLoopTest {
     }
 
     @Test
-    fun stopsImmediatelyAfterSendingMessage() {
-        val whatsapp = ScreenTree(
-            packageName = "com.whatsapp",
-            nodes = listOf(
-                ScreenNode(
-                    id = 1,
-                    packageName = "com.whatsapp",
-                    label = "everything is gone",
-                    role = "EditText",
-                    viewId = "com.whatsapp:id/entry",
-                    bounds = Bounds(0, 800, 780, 920),
-                    clickable = true,
-                    editable = true,
-                    scrollable = false,
-                    activeContact = "Amma",
-                ),
-                ScreenNode(
-                    id = 2,
-                    packageName = "com.whatsapp",
-                    label = "Send",
-                    role = "ImageButton",
-                    viewId = "com.whatsapp:id/send",
-                    bounds = Bounds(800, 800, 950, 920),
-                    clickable = true,
-                    editable = false,
-                    scrollable = false,
-                    activeContact = "Amma",
-                ),
-            ),
+    fun redactsOtpInTapHistoryForModelPrompt() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(label = "Your OTP is 482913"))),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Done")),
         )
-        val seenConfirm = mutableListOf<Pair<String, Boolean>>()
-        val runtime = object : AgentRuntime {
-            override fun captureTree() = whatsapp
-            override fun askModel(systemPrompt: String, userPrompt: String) = "tap 2"
-            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
-            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.1
-            override fun confirm(prompt: String) = false
-            override fun confirm(prompt: String, allowAutoSend: Boolean): Boolean {
-                seenConfirm.add(prompt to allowAutoSend)
-                return true
-            }
-            override fun execute(action: Action, snapshot: ScreenNode?) = true
-            override fun isStopped() = false
-        }
-        val result = AgentLoop(runtime, trustedContacts = setOf("Amma")).run("send hi")
+        val result = AgentLoop(runtime).run("copy code")
+        assertEquals("done", result.status)
+        assertFalse(runtime.lastUserPrompt.contains("482913"))
+        assertTrue(runtime.lastUserPrompt.contains("[code]"))
+    }
+
+    @Test
+    fun stopsImmediatelyAfterSendingMessage() {
+        val (result, seenConfirm) = runWhatsAppSend(setOf("Amma"))
         assertEquals("done", result.status)
         assertEquals(1, result.steps)
         assertEquals("Message sent", result.summary)
@@ -273,6 +314,24 @@ class AgentLoopTest {
         assertTrue(seenConfirm[0].second)
         assertTrue(seenConfirm[0].first.contains("Amma"))
         assertTrue(seenConfirm[0].first.contains("everything is gone"))
+    }
+
+    @Test
+    fun untrustedWhatsAppSendShowsPreviewAndWaitsForTap() {
+        val (result, seenConfirm) = runWhatsAppSend(emptySet())
+        assertEquals("done", result.status)
+        assertEquals(1, seenConfirm.size)
+        assertFalse(seenConfirm[0].second)
+        assertTrue(seenConfirm[0].first.contains("Send to Amma"))
+    }
+
+    @Test
+    fun trustedWhatsAppSendAllowsAutoSendGrace() {
+        val (result, seenConfirm) = runWhatsAppSend(setOf("Amma"))
+        assertEquals("done", result.status)
+        assertEquals(1, seenConfirm.size)
+        assertTrue(seenConfirm[0].second)
+        assertTrue(seenConfirm[0].first.contains("Send to Amma"))
     }
 
     @Test
@@ -724,5 +783,158 @@ class AgentLoopTest {
         val result = AgentLoop(runtime, maxSteps = 4).run("play sidhu vlogs video")
         assertEquals("done", result.status)
         assertEquals(Action.Tap(17), runtime.executed[1])
+    }
+
+    @Test
+    fun refusesTypeOnPasswordNodeAndReturnsMasked() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(passwordTree())),
+            modelReplies = ArrayDeque(listOf("type 1 hunter2", "done Typed")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("enter wifi password")
+        assertEquals("masked", result.status)
+        assertEquals(1, result.steps)
+        assertEquals("Paused on password field", result.summary)
+        assertFalse(runtime.executed.any { it is Action.Type })
+        assertTrue(runtime.executed.isEmpty())
+        assertEquals(1, runtime.modelCalls)
+    }
+
+    @Test
+    fun refusesFocusOnlyTypeOnPasswordScreen() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(passwordTree())),
+            modelReplies = ArrayDeque(listOf("type hunter2", "done Typed")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("enter wifi password")
+        assertEquals("masked", result.status)
+        assertEquals(1, result.steps)
+        assertEquals("Paused on password field", result.summary)
+        assertTrue(runtime.executed.isEmpty())
+    }
+
+    @Test
+    fun refusesViewIdResolvedTypeOnPasswordNode() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(passwordTree())),
+            modelReplies = ArrayDeque(listOf("type #password hunter2", "done Typed")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("enter wifi password")
+        assertEquals("masked", result.status)
+        assertEquals("Paused on password field", result.summary)
+        assertTrue(runtime.executed.isEmpty())
+    }
+
+    @Test
+    fun stillTypesIntoNonPasswordEditableNode() {
+        val field = ScreenNode(
+            id = 1,
+            packageName = "com.android.settings",
+            label = "Wi-Fi name",
+            role = "EditText",
+            viewId = "com.android.settings:id/name",
+            bounds = Bounds(0, 200, 1000, 320),
+            clickable = true,
+            editable = true,
+            scrollable = false,
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(ScreenTree("com.android.settings", listOf(field)))),
+            modelReplies = ArrayDeque(listOf("type 1 home-wifi", "done Typed")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("name wifi")
+        assertEquals("done", result.status)
+        assertEquals(listOf(Action.Type(1, "home-wifi")), runtime.executed)
+    }
+
+    @Test
+    fun invalidIdOnPasswordScreenRetriesInsteadOfMasking() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(passwordTree())),
+            modelReplies = ArrayDeque(listOf("type 7 hunter2", "done Recovered")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("enter password")
+        assertEquals("done", result.status)
+        assertTrue(runtime.executed.isEmpty())
+        assertTrue(runtime.lastUserPrompt.contains("INVALID_ID"))
+    }
+
+    @Test
+    fun confirmsUnlabeledTapWithoutPrismCall() {
+        // A4-T6
+        val node = ScreenNode(
+            id = 1,
+            packageName = "com.example.app",
+            label = "",
+            role = "ImageButton",
+            viewId = null,
+            bounds = Bounds(0, 200, 1000, 320),
+            clickable = true,
+            editable = false,
+            scrollable = false,
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(ScreenTree("com.example.app", listOf(node)))),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Done")),
+            riskScore = 0.0,
+        )
+        val result = AgentLoop(runtime, maxSteps = 2).run("tap it")
+        assertEquals("done", result.status)
+        assertEquals(0, runtime.riskCalls)
+        assertEquals(1, runtime.confirmCalls)
+        assertEquals(listOf(Action.Tap(1)), runtime.executed)
+    }
+
+    @Test
+    fun deniesUnlabeledTapWhenConfirmDeclinedWithoutPrismCall() {
+        // A4-X7
+        val node = ScreenNode(
+            id = 1,
+            packageName = "com.example.app",
+            label = "",
+            role = "ImageButton",
+            viewId = null,
+            bounds = Bounds(0, 200, 1000, 320),
+            clickable = true,
+            editable = false,
+            scrollable = false,
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(ScreenTree("com.example.app", listOf(node)))),
+            modelReplies = ArrayDeque(listOf("tap 1")),
+            riskScore = 0.0,
+            allowConfirm = false,
+        )
+        val result = AgentLoop(runtime, maxSteps = 2).run("tap it")
+        assertEquals("denied", result.status)
+        assertEquals(0, runtime.riskCalls)
+        assertEquals(1, runtime.confirmCalls)
+        assertTrue(runtime.executed.isEmpty())
+    }
+
+    @Test
+    fun confirmsRiskWordViewIdTapWithoutPrismCall() {
+        // A4-X8
+        val node = ScreenNode(
+            id = 1,
+            packageName = "com.example.app",
+            label = "Continue",
+            role = "Button",
+            viewId = "com.x:id/checkout_button",
+            bounds = Bounds(0, 200, 1000, 320),
+            clickable = true,
+            editable = false,
+            scrollable = false,
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(ScreenTree("com.example.app", listOf(node)))),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Done")),
+            riskScore = 0.0,
+        )
+        val result = AgentLoop(runtime, maxSteps = 2).run("continue")
+        assertEquals("done", result.status)
+        assertEquals(0, runtime.riskCalls)
+        assertEquals(1, runtime.confirmCalls)
+        assertEquals(listOf(Action.Tap(1)), runtime.executed)
     }
 }

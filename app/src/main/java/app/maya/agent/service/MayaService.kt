@@ -21,6 +21,8 @@ import app.maya.agent.core.Action
 import app.maya.agent.core.AgentLoop
 import app.maya.agent.core.AgentRuntime
 import app.maya.agent.core.AppMatcher
+import app.maya.agent.core.GraceCapture
+import app.maya.agent.core.GraceDecision
 import app.maya.agent.core.LoopResult
 import app.maya.agent.core.QuickCommand
 import app.maya.agent.core.QuickIntents
@@ -30,6 +32,7 @@ import app.maya.agent.core.SensitiveApps
 import app.maya.agent.core.TargetInfo
 import app.maya.agent.core.VoiceConfirm
 import app.maya.agent.core.VoiceReply
+import app.maya.agent.core.graceDecision
 import app.maya.agent.sarvam.SarvamClient
 import app.maya.agent.sarvam.SarvamException
 import app.maya.agent.voice.AudioIO
@@ -158,15 +161,16 @@ class MayaService : AccessibilityService() {
             }
             RawLog.log("mic", "start maxMs=7000")
             val micStartMs = System.currentTimeMillis()
-            val wav = audioIO.recordWav(
+            val result = audioIO.recordWav(
                 context = this,
                 maxDurationMs = 7_000L,
                 isCancelled = { stopped.get() },
                 onReady = { audioIO.playTone(AudioIO.Tone.LISTEN_START) },
                 onStats = { RawLog.log("mic_stats", it) },
             )
+            val audio = result as? AudioIO.RecordResult.Audio
             val micMs = System.currentTimeMillis() - micStartMs
-            RawLog.log("mic", "end ms=$micMs bytes=${wav?.size ?: 0} stopped=${stopped.get()}")
+            RawLog.log("mic", "end ms=$micMs bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName} stopped=${stopped.get()}")
             recording.set(false)
             if (!stopped.get()) {
                 audioIO.playTone(AudioIO.Tone.LISTEN_END)
@@ -175,13 +179,14 @@ class MayaService : AccessibilityService() {
                 resumeWakeWordIfIdle()
                 return@Thread
             }
-            if (wav == null) {
+            if (audio == null) {
                 overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_000L)
                 mainHandler.post { Toast.makeText(this, "No audio captured", Toast.LENGTH_SHORT).show() }
                 speakBlocking(apiKey, "கேக்கல, திரும்ப சொல்லுங்க.", cacheKey = "no_audio_v2", fallbackTone = AudioIO.Tone.ERROR)
                 resumeWakeWordIfIdle()
                 return@Thread
             }
+            val wav = audio.wav
             overlay?.setMood(MascotMood.THINKING)
             val sttClient = SarvamClient(apiKey = apiKey, isCancelled = { stopped.get() })
             activeClient = sttClient
@@ -314,7 +319,7 @@ class MayaService : AccessibilityService() {
             val effectiveGoal = if (apiKey.isNotEmpty() && goal.any { it.code > 127 }) {
                 val trStart = System.currentTimeMillis()
                 val translated = runCatching {
-                    client.translate(goal, sourceLanguageCode = "ta-IN", targetLanguageCode = "en-IN")
+                    client.translate(goal, targetLanguageCode = "en-IN")
                 }.onSuccess {
                     RawLog.log("translate", "ok ms=${System.currentTimeMillis() - trStart} in=\"$goal\" out=\"$it\"")
                 }.onFailure { err ->
@@ -399,6 +404,8 @@ class MayaService : AccessibilityService() {
                             .put("package", tree.packageName)
                             .put("action", action.toString())
                             .put("label", target?.label.orEmpty())
+                            .put("viewId", target?.viewId.orEmpty())
+                            .put("role", target?.role.orEmpty())
                         val riskQuestion = JSONObject()
                             .put("type", "noul")
                             .put("instructions", "Is tapping this element risky, irreversible, or financially sensitive?")
@@ -533,7 +540,7 @@ class MayaService : AccessibilityService() {
     ): Boolean {
         val voiceGrace = allowAutoSend && wantsSpeech && apiKey.isNotEmpty() &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val cardPrompt = if (voiceGrace) "$prompt\n(Auto-sending in ~3s unless cancelled)" else prompt
+        val cardPrompt = if (voiceGrace) "$prompt\n(Tap Send to confirm, or say yes/no)" else prompt
         val spokenPrompt = if (allowAutoSend) {
             formatMessagePreviewSpeech(prompt)
         } else {
@@ -567,8 +574,8 @@ class MayaService : AccessibilityService() {
                     RawLog.log("confirm", "end source=manual_no_speech allowed=$tapped")
                     return tapped
                 }
-                val decided = waitCancelOrAutoSend(overlayCtrl, client)
-                RawLog.log("confirm", "end source=auto_send_grace allowed=$decided")
+                val (decided, source) = waitCancelOrAutoSend(overlayCtrl, client)
+                RawLog.log("confirm", "end source=$source allowed=$decided")
                 decided
             } else {
                 audioIO.playTone(AudioIO.Tone.CONFIRM)
@@ -589,43 +596,59 @@ class MayaService : AccessibilityService() {
         }
     }
 
-    private fun waitCancelOrAutoSend(overlayCtrl: OverlayController, client: SarvamClient): Boolean {
+    private fun waitCancelOrAutoSend(overlayCtrl: OverlayController, client: SarvamClient): Pair<Boolean, String> {
         RawLog.log("confirm_mic", "start maxMs=2800")
-        val wav = audioIO.recordWav(
+        val result = audioIO.recordWav(
             context = this,
             maxDurationMs = 2_800L,
             noSpeechTimeoutMs = 2_800L,
             isCancelled = { stopped.get() || !overlayCtrl.isConfirmPending() },
             onStats = { RawLog.log("confirm_mic_stats", it) },
         )
-        RawLog.log("confirm_mic", "end bytes=${wav?.size ?: 0} pending=${overlayCtrl.isConfirmPending()}")
+        RawLog.log("confirm_mic", "end bytes=${(result as? AudioIO.RecordResult.Audio)?.wav?.size ?: 0} result=${result.javaClass.simpleName} pending=${overlayCtrl.isConfirmPending()}")
         if (!overlayCtrl.isConfirmPending()) {
-            return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+            return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L) to "cancelled"
         }
         if (stopped.get()) {
             overlayCtrl.finishConfirmPrompt(false)
-            return overlayCtrl.awaitConfirmPrompt({ true }, timeoutMs = 1L)
+            return overlayCtrl.awaitConfirmPrompt({ true }, timeoutMs = 1L) to "cancelled"
         }
-        if (wav == null) {
-            overlayCtrl.finishConfirmPrompt(true)
-            return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+        val audio = result as? AudioIO.RecordResult.Audio
+        val capture = when (result) {
+            is AudioIO.RecordResult.Audio -> GraceCapture.SPEECH
+            AudioIO.RecordResult.NoSpeech -> GraceCapture.NO_SPEECH
+            AudioIO.RecordResult.Failed -> GraceCapture.FAILED
+            AudioIO.RecordResult.Cancelled -> GraceCapture.CANCELLED
         }
-        val reply = runCatching {
-            val raw = client.transcribe(wav, mode = "translate", keyterms = CONFIRM_KEYTERMS)
-            var parsed = VoiceConfirm.parse(raw)
-            var translated = ""
-            if (parsed == VoiceReply.UNKNOWN && raw.any { it.code > 127 }) {
-                translated = client.translate(raw, sourceLanguageCode = "ta-IN", targetLanguageCode = "en-IN")
-                parsed = VoiceConfirm.parse(translated)
+        val reply = audio?.let {
+            runCatching {
+                val raw = client.transcribe(it.wav, mode = "translate", keyterms = CONFIRM_KEYTERMS)
+                var parsed = VoiceConfirm.parse(raw)
+                var translated = ""
+                if (parsed == VoiceReply.UNKNOWN && raw.any { c -> c.code > 127 }) {
+                    translated = client.translate(raw, targetLanguageCode = "en-IN")
+                    parsed = VoiceConfirm.parse(translated)
+                }
+                RawLog.log("confirm_stt", "raw=\"$raw\" translated=\"$translated\" parsed=$parsed")
+                parsed
+            }.onFailure { err ->
+                RawLog.log("confirm_stt", "error type=${err.javaClass.simpleName}")
+            }.getOrDefault(VoiceReply.UNKNOWN)
+        }
+        return when (VoiceConfirm.graceDecision(capture, reply)) {
+            GraceDecision.SEND -> {
+                overlayCtrl.finishConfirmPrompt(true)
+                overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L) to "auto_send_grace"
             }
-            RawLog.log("confirm_stt", "raw=\"$raw\" translated=\"$translated\" parsed=$parsed")
-            parsed
-        }.onFailure { err ->
-            RawLog.log("confirm_stt", "error type=${err.javaClass.simpleName}")
-        }.getOrDefault(VoiceReply.UNKNOWN)
-        val accepted = reply == VoiceReply.ALLOW
-        overlayCtrl.finishConfirmPrompt(accepted)
-        return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+            GraceDecision.CANCEL -> {
+                overlayCtrl.finishConfirmPrompt(false)
+                overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L) to "voice_cancel"
+            }
+            GraceDecision.WAIT_FOR_TAP -> {
+                val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 30_000L)
+                tapped to "mic_failed_manual"
+            }
+        }
     }
 
     private fun formatMessagePreviewSpeech(prompt: String): String {
@@ -650,6 +673,7 @@ class MayaService : AccessibilityService() {
             s.equals("Cancelled", ignoreCase = true) -> "Cancel பண்ணிட்டேன்."
             s.equals("Stopped", ignoreCase = true) -> "நிறுத்தியாச்சு."
             s.equals("Paused on sensitive app", ignoreCase = true) -> "Sensitive app, pause பண்ணிட்டேன்."
+            s.equals("Paused on password field", ignoreCase = true) -> "Password field, pause பண்ணிட்டேன்."
             s.equals("Screen did not change", ignoreCase = true) -> "Screen மாறல."
             s.equals("Action failed", ignoreCase = true) -> "முடியல, error வந்துச்சு."
             s.equals("No internet connection", ignoreCase = true) -> "Internet இல்ல."
@@ -888,7 +912,9 @@ class MayaService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN &&
+            (running.get() || recording.get() || overlay?.isConfirmPending() == true || audioIO.isPlaying())
+        ) {
             stopTask()
         }
         return super.onKeyEvent(event)
