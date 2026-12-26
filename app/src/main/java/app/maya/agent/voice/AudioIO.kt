@@ -164,14 +164,17 @@ class AudioIO {
         val vad = context?.let { SileroVad.create(it) }
         val pcm = ByteArrayOutputStream()
         val chunk = ByteArray(bufferSize)
-        val startMs = System.currentTimeMillis()
-        val deadline = startMs + maxDurationMs
+        var startMs = System.currentTimeMillis()
+        var deadline = startMs + maxDurationMs
         var heardSpeech = false
         var lastSpeechMs = startMs
         var readFailed = false
         try {
             onReady?.invoke()
             if (isCancelled()) return RecordResult.Cancelled
+            startMs = System.currentTimeMillis()
+            deadline = startMs + maxDurationMs
+            lastSpeechMs = startMs
             recorder.startRecording()
             while (!stopFlag.get() && !isCancelled()) {
                 val now = System.currentTimeMillis()
