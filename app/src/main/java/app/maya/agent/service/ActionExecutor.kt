@@ -3,6 +3,7 @@ package app.maya.agent.service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ResolveInfo
 import android.graphics.Path
@@ -11,12 +12,15 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.view.accessibility.AccessibilityNodeInfo
+import app.maya.agent.MainActivity
 import app.maya.agent.core.Action
 import app.maya.agent.core.AppEntry
 import app.maya.agent.core.Bounds
 import app.maya.agent.core.ScreenNode
 import app.maya.agent.core.ScreenTree
 import app.maya.agent.core.SensitiveApps
+import app.maya.agent.core.remapByOldToNewId
+import app.maya.agent.core.selectScreenNodes
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -61,13 +65,20 @@ class ActionExecutor(
         }.getOrDefault(false)
     }
 
+    private fun extraSensitiveApps(): Set<String> {
+        val raw = service.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(MainActivity.KEY_EXTRA_SENSITIVE_APPS, "").orEmpty()
+        return SensitiveApps.parseExtra(raw)
+    }
+
     fun isForegroundSensitive(): Boolean {
+        val extra = extraSensitiveApps()
         val windows = runCatching { service.windows }.getOrNull()
         if (!windows.isNullOrEmpty()) {
             for (window in windows) {
                 val wRoot = window.root ?: continue
                 val wPkg = wRoot.packageName?.toString().orEmpty()
-                if (SensitiveApps.isSensitive(wPkg)) {
+                if (SensitiveApps.isSensitive(wPkg, extra)) {
                     recycleIfNeeded(wRoot)
                     return true
                 }
@@ -76,10 +87,11 @@ class ActionExecutor(
         }
         val root = service.rootInActiveWindow ?: return true
         val pkg = root.packageName?.toString().orEmpty()
-        return pkg.isEmpty() || SensitiveApps.isSensitive(pkg)
+        return pkg.isEmpty() || SensitiveApps.isSensitive(pkg, extra)
     }
 
     fun captureScreen(): CapturedScreen {
+        val extra = extraSensitiveApps()
         if (isForegroundSensitive()) {
             val pkg = runCatching { service.rootInActiveWindow?.packageName?.toString().orEmpty() }.getOrDefault("")
             return CapturedScreen(
@@ -92,7 +104,7 @@ class ActionExecutor(
             liveNodes = emptyMap(),
         )
         val pkg = root.packageName?.toString().orEmpty()
-        if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg)) {
+        if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg, extra)) {
             return CapturedScreen(
                 tree = ScreenTree(packageName = pkg, nodes = emptyList(), sensitiveMasked = true),
                 liveNodes = emptyMap(),
@@ -100,25 +112,21 @@ class ActionExecutor(
         }
         val activeContact = if (pkg == WHATSAPP_PACKAGE) findWhatsAppContact(root) else null
         val collected = ArrayList<WalkItem>()
-        walk(root, pkg, activeContact, collected, depth = 0)
-        val prioritized = collected
-            .sortedByDescending { it.snapshot.clickable || it.snapshot.editable || it.snapshot.scrollable }
-            .take(MAX_NODES)
-            .sortedBy { it.order }
-        val nodes = ArrayList<ScreenNode>(prioritized.size)
-        val live = HashMap<Int, AccessibilityNodeInfo>(prioritized.size)
-        for ((index, item) in prioritized.withIndex()) {
-            val id = index + 1
-            nodes.add(item.snapshot.copy(id = id))
-            live[id] = item.node
-        }
-        val keptSet = prioritized.map { it.node }.toSet()
+        val totalSeen = walk(root, pkg, activeContact, collected, depth = 0)
+        val rawNodes = collected.map { it.snapshot }
+        val rawLive = collected.associate { it.snapshot.id to it.node }
+        val selection = selectScreenNodes(rawNodes, MAX_NODES)
+        val keptIds = selection.oldToNewId.keys
         for (item in collected) {
-            if (item.node !in keptSet) recycleIfNeeded(item.node)
+            if (item.snapshot.id !in keptIds) recycleIfNeeded(item.node)
         }
         return CapturedScreen(
-            tree = ScreenTree(packageName = pkg, nodes = nodes),
-            liveNodes = live,
+            tree = ScreenTree(
+                packageName = pkg,
+                nodes = selection.nodes,
+                hiddenCount = (totalSeen - selection.nodes.size).coerceAtLeast(0),
+            ),
+            liveNodes = remapByOldToNewId(selection.oldToNewId, rawLive),
         )
     }
 
@@ -149,7 +157,7 @@ class ActionExecutor(
         }
     }
 
-    private class WalkItem(val order: Int, val snapshot: ScreenNode, val node: AccessibilityNodeInfo)
+    private class WalkItem(val snapshot: ScreenNode, val node: AccessibilityNodeInfo)
 
     private fun walk(
         node: AccessibilityNodeInfo,
@@ -157,19 +165,24 @@ class ActionExecutor(
         activeContact: String?,
         out: MutableList<WalkItem>,
         depth: Int,
-    ) {
-        if (depth > MAX_DEPTH || out.size >= MAX_COLLECT_NODES) return
-        if (!node.isVisibleToUser) return
+    ): Int {
+        if (depth > MAX_DEPTH || !node.isVisibleToUser) return 0
+        var seen = 0
         val (label, rolledUp) = extractLabelWithMeta(node)
         val interactive = node.isClickable || node.isEditable || node.isScrollable
         if (label.isNotEmpty() || interactive) {
-            out.add(WalkItem(out.size, snapshotOf(0, pkg, node, activeContact, label), node))
+            seen = 1
+            if (out.size < MAX_COLLECT_NODES) {
+                val id = out.size + 1
+                out.add(WalkItem(snapshotOf(id, pkg, node, activeContact, label), node))
+            }
         }
-        if (rolledUp && !hasInteractiveChild(node)) return
+        if (rolledUp && !hasInteractiveChild(node)) return seen
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            walk(child, pkg, activeContact, out, depth + 1)
+            seen += walk(child, pkg, activeContact, out, depth + 1)
         }
+        return seen
     }
 
     private fun hasInteractiveChild(node: AccessibilityNodeInfo, depth: Int = 0): Boolean {
@@ -215,6 +228,7 @@ class ActionExecutor(
             scrollable = node.isScrollable,
             enabled = node.isEnabled,
             activeContact = activeContact,
+            password = node.isPassword,
         )
     }
 
@@ -269,7 +283,7 @@ class ActionExecutor(
             RawLog.log("tap_abort", "reason=live_pkg_empty")
             return false
         }
-        if (SensitiveApps.isSensitive(pkg)) {
+        if (SensitiveApps.isSensitive(pkg, extraSensitiveApps())) {
             lastSensitiveAbort = true
             RawLog.log("tap_abort", "reason=live_pkg_sensitive")
             return false
@@ -372,14 +386,24 @@ class ActionExecutor(
             RawLog.log("type_abort", "reason=fg_sensitive")
             return false
         }
+        if (snapshot?.password == true) {
+            lastSensitiveAbort = true
+            RawLog.log("type_abort", "reason=password_snapshot")
+            return false
+        }
         val target = liveNode ?: service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         if (!target.refresh()) return false
+        if (target.isPassword) {
+            lastSensitiveAbort = true
+            RawLog.log("type_abort", "reason=password_live")
+            return false
+        }
         val pkg = target.packageName?.toString().orEmpty()
         if (pkg.isEmpty()) {
             RawLog.log("type_abort", "reason=live_pkg_empty")
             return false
         }
-        if (SensitiveApps.isSensitive(pkg)) {
+        if (SensitiveApps.isSensitive(pkg, extraSensitiveApps())) {
             lastSensitiveAbort = true
             RawLog.log("type_abort", "reason=live_pkg_sensitive")
             return false
@@ -435,7 +459,7 @@ class ActionExecutor(
             RawLog.log("scroll_abort", "reason=live_pkg_empty")
             return false
         }
-        if (SensitiveApps.isSensitive(pkg)) {
+        if (SensitiveApps.isSensitive(pkg, extraSensitiveApps())) {
             lastSensitiveAbort = true
             RawLog.log("scroll_abort", "reason=live_pkg_sensitive")
             return false
@@ -479,7 +503,8 @@ class ActionExecutor(
     fun isSensitiveAppQuery(appName: String): Boolean {
         val query = appName.trim().lowercase()
         if (query.isEmpty()) return false
-        if (SensitiveApps.isSensitive(query)) return true
+        val extra = extraSensitiveApps()
+        if (SensitiveApps.isSensitive(query, extra)) return true
         val pm = service.packageManager
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val matches = pm.queryIntentActivities(launcher, 0).filter { info ->
@@ -487,19 +512,20 @@ class ActionExecutor(
             val label = info.loadLabel(pm).toString().trim().lowercase()
             pkg == query || label == query
         }
-        if (matches.any { SensitiveApps.isSensitive(it.activityInfo.packageName) }) return true
+        if (matches.any { SensitiveApps.isSensitive(it.activityInfo.packageName, extra) }) return true
         val directPkg = pm.getLaunchIntentForPackage(query)?.component?.packageName
-        return directPkg != null && SensitiveApps.isSensitive(directPkg)
+        return directPkg != null && SensitiveApps.isSensitive(directPkg, extra)
     }
 
     private fun openApp(appName: String): Boolean {
         val query = appName.trim().lowercase()
-        if (query.isEmpty() || SensitiveApps.isSensitive(query)) return false
+        val extra = extraSensitiveApps()
+        if (query.isEmpty() || SensitiveApps.isSensitive(query, extra)) return false
         val pm = service.packageManager
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val candidates = pm.queryIntentActivities(launcher, 0).filter { info ->
             val pkg = info.activityInfo?.packageName?.lowercase().orEmpty()
-            pkg != service.packageName && !SensitiveApps.isSensitive(pkg)
+            pkg != service.packageName && !SensitiveApps.isSensitive(pkg, extra)
         }
         val match = candidates.firstOrNull { info ->
             val label = info.loadLabel(pm).toString().trim().lowercase()
@@ -509,7 +535,7 @@ class ActionExecutor(
         if (match != null && launchResolveInfo(match)) return true
         val direct = pm.getLaunchIntentForPackage(query) ?: return false
         val resolvedPkg = direct.component?.packageName ?: query
-        if (SensitiveApps.isSensitive(resolvedPkg)) return false
+        if (SensitiveApps.isSensitive(resolvedPkg, extra)) return false
         direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         return runCatching {
             service.startActivity(direct)
