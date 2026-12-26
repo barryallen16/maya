@@ -127,6 +127,15 @@ object Phrases {
                     else -> "Alarm set for $rest."
                 }
             }
+            s.startsWith("Reminder set for ", ignoreCase = true) -> {
+                val rest = s.removePrefix("Reminder set for ")
+                when (code) {
+                    TAMIL -> "$rest-க்கு reminder வச்சிட்டேன்."
+                    HINDI -> "$rest ka reminder laga diya."
+                    TELUGU -> "$rest ki reminder pettesa."
+                    else -> "Reminder set for $rest."
+                }
+            }
             s.startsWith("Opened ", ignoreCase = true) -> {
                 val rest = s.removePrefix("Opened ")
                 when (code) {

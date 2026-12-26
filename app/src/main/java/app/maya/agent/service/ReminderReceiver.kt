@@ -8,14 +8,21 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.widget.Toast
 import app.maya.agent.MainActivity
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val goal = intent.getStringExtra(MainActivity.EXTRA_REMINDER_GOAL)?.trim().orEmpty()
         if (goal.isEmpty()) return
+        val triggerAtMillis = intent.getLongExtra(EXTRA_TRIGGER_AT, 0L)
 
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!manager.areNotificationsEnabled()) {
+            RawLog.log("reminder", "notifications_disabled goal=\"$goal\"")
+            Toast.makeText(context, "Maya reminder: $goal", Toast.LENGTH_LONG).show()
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
                 NotificationChannel(
@@ -27,9 +34,10 @@ class ReminderReceiver : BroadcastReceiver() {
                 },
             )
         }
+        val requestCode = goal.hashCode() xor triggerAtMillis.hashCode()
         val contentIntent = PendingIntent.getActivity(
             context,
-            goal.hashCode(),
+            requestCode,
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra(MainActivity.EXTRA_REMINDER_GOAL, goal),
@@ -42,10 +50,11 @@ class ReminderReceiver : BroadcastReceiver() {
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
             .build()
-        manager.notify(goal.hashCode(), notification)
+        manager.notify(requestCode, notification)
     }
 
     companion object {
         const val CHANNEL_ID = "maya_reminders"
+        const val EXTRA_TRIGGER_AT = "extra_reminder_trigger_at"
     }
 }

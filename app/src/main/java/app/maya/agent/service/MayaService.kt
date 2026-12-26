@@ -270,7 +270,7 @@ class MayaService : AccessibilityService() {
                     return@post
                 }
                 Toast.makeText(this, transcript.take(60), Toast.LENGTH_SHORT).show()
-                runTask(transcript, speakOutcome = true, originalWords = originalWords)
+                runTask(transcript, speakOutcome = true, originalWords = originalWords, voiceInitiated = true)
             }
         }, "maya-voice-in").start()
     }
@@ -321,6 +321,7 @@ class MayaService : AccessibilityService() {
         speakOutcome: Boolean = false,
         originalWords: String? = null,
         followUpDepth: Int = 0,
+        voiceInitiated: Boolean = false,
         onFinished: ((LoopResult) -> Unit)? = null,
     ) {
         if (!running.compareAndSet(false, true)) {
@@ -335,21 +336,24 @@ class MayaService : AccessibilityService() {
             stopped.set(false)
             wakeDetector?.pause()
             Thread({
-                ReminderScheduler.schedule(this, reminder.goal, reminder.triggerAtMillis)
-                val triggerClock = ReminderCommand.clockTime(reminder.triggerAtMillis)
-                val result = LoopResult("done", 0, "Reminder set for $triggerClock")
-                RawLog.log("reminder", "status=done at=$triggerClock")
-                running.set(false)
-                mainHandler.post {
-                    overlay?.setMood(MascotMood.WINK, autoResetMs = 2_500L)
-                    Toast.makeText(this, "${result.status}: ${result.summary}", Toast.LENGTH_SHORT).show()
-                    onFinished?.invoke(result)
+                try {
+                    ReminderScheduler.schedule(this, reminder.goal, reminder.triggerAtMillis)
+                    val triggerClock = ReminderCommand.clockTime(reminder.triggerAtMillis)
+                    val result = LoopResult("done", 0, "Reminder set for $triggerClock")
+                    RawLog.log("reminder", "status=done at=$triggerClock")
+                    mainHandler.post {
+                        overlay?.setMood(MascotMood.WINK, autoResetMs = 2_500L)
+                        Toast.makeText(this, "${result.status}: ${result.summary}", Toast.LENGTH_SHORT).show()
+                        onFinished?.invoke(result)
+                    }
+                    if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
+                        speakBlocking(apiKey, Phrases.spoken(result.summary, lang))
+                    }
+                } finally {
+                    running.set(false)
+                    sttLanguageCode = null
+                    resumeWakeWordIfIdle()
                 }
-                if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
-                    speakBlocking(apiKey, Phrases.spoken(result.summary, lang))
-                }
-                sttLanguageCode = null
-                resumeWakeWordIfIdle()
             }, "maya-reminder").start()
             return
         }
@@ -419,7 +423,7 @@ class MayaService : AccessibilityService() {
                         speakBlocking(apiKey, Phrases.spoken(quickResult.summary, lang))
                     }
                     sttLanguageCode = null
-                    followUpAfterTask(quickResult.status, followUpDepth, apiKey)
+                    followUpAfterTask(quickResult.status, followUpDepth, apiKey, voiceInitiated)
                     return@Thread
                 }
             }
@@ -577,12 +581,14 @@ class MayaService : AccessibilityService() {
                 )
             }
             sttLanguageCode = null
-            followUpAfterTask(result.status, followUpDepth, apiKey)
+            followUpAfterTask(result.status, followUpDepth, apiKey, voiceInitiated)
         }, "maya-agent-loop").start()
     }
 
-    private fun followUpAfterTask(status: String, followUpDepth: Int, apiKey: String) {
+    private fun followUpAfterTask(status: String, followUpDepth: Int, apiKey: String, voiceInitiated: Boolean) {
         val canListen = FollowUp.shouldListen(status, followUpDepth, stopped.get()) &&
+            voiceInitiated &&
+            !running.get() &&
             apiKey.isNotEmpty() &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         if (!canListen || !recording.compareAndSet(false, true)) {
@@ -606,7 +612,9 @@ class MayaService : AccessibilityService() {
             val sttClient = SarvamClient(apiKey = apiKey, isCancelled = { stopped.get() })
             activeClient = sttClient
             try {
-                sttClient.transcribe(audio.wav, mode = "translate", keyterms = buildSttKeyterms())
+                sttClient.transcribe(audio.wav, mode = "translate", keyterms = buildSttKeyterms()).also {
+                    sttLanguageCode = sttClient.lastLanguageCode
+                }
             } catch (e: Exception) {
                 RawLog.log("followup_stt", "error type=${e.javaClass.simpleName} msg=${e.message.orEmpty().take(160)}")
                 null
@@ -619,17 +627,40 @@ class MayaService : AccessibilityService() {
         val action = FollowUp.afterListen(transcript, stopped.get())
         RawLog.log("followup", "end result=${result.javaClass.simpleName} action=$action chars=${transcript?.length ?: 0} text=\"${transcript.orEmpty()}\"")
         if (action == FollowUp.Action.RUN && transcript != null) {
-            sttLanguageCode = null
+            var codemixClient: SarvamClient? = null
+            val originalWords = try {
+                if (audio != null && MessageGoal.isMessageGoal(transcript, readTrustedContacts())) {
+                    val client = SarvamClient(apiKey = apiKey, isCancelled = { stopped.get() })
+                    codemixClient = client
+                    activeClient = client
+                    client.transcribe(audio.wav, mode = "codemix", keyterms = buildSttKeyterms())
+                        .takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+            } catch (e: Exception) {
+                RawLog.log("followup_stt", "codemix error type=${e.javaClass.simpleName} msg=${e.message.orEmpty().take(160)}")
+                null
+            } finally {
+                if (activeClient === codemixClient) activeClient = null
+            }
             mainHandler.post {
                 if (stopped.get()) {
                     resumeWakeWordIfIdle()
                     return@post
                 }
                 Toast.makeText(this, transcript.take(60), Toast.LENGTH_SHORT).show()
-                runTask(transcript, speakOutcome = true, followUpDepth = followUpDepth + 1)
+                runTask(
+                    transcript,
+                    speakOutcome = true,
+                    originalWords = originalWords,
+                    followUpDepth = followUpDepth + 1,
+                    voiceInitiated = true,
+                )
             }
             return
         }
+        sttLanguageCode = null
         overlay?.setMood(MascotMood.IDLE)
         resumeWakeWordIfIdle()
     }

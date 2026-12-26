@@ -12,6 +12,7 @@ object ReminderScheduler {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(context, ReminderReceiver::class.java)
             .putExtra(MainActivity.EXTRA_REMINDER_GOAL, goal)
+            .putExtra(ReminderReceiver.EXTRA_TRIGGER_AT, triggerAtMillis)
         val pendingIntent = PendingIntent.getBroadcast(
             context,
             goal.hashCode() xor triggerAtMillis.hashCode(),

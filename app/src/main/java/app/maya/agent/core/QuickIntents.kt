@@ -80,6 +80,10 @@ data class AppEntry(
 object AppMatcher {
     private val GENERIC_LABELS = setOf("phone", "contacts", "camera", "notes", "files")
     private val WHATSAPP_TRIGGERS = listOf("message", "messages", "msg", "ping")
+    private val ACK_DENY_PHRASES = setOf(
+        "stop", "cancel", "no", "wait", "okay", "ok", "thanks", "thank you",
+        "never mind", "nothing", "done", "got it", "yes", "yes please",
+    )
 
     fun findTargetApp(
         goal: String,
@@ -116,6 +120,8 @@ object AppMatcher {
     fun isUsableCommand(raw: String): Boolean {
         val clean = raw.trim()
         if (clean.isEmpty()) return false
+        val normalized = clean.lowercase().trimEnd('.', '!', '?', ',').trim()
+        if (normalized in ACK_DENY_PHRASES) return false
         if (QuickIntents.match(clean) != null) return true
         val letters = clean.count { it.isLetter() }
         val words = clean.split(Regex("\\s+")).count { word -> word.any { it.isLetter() } }

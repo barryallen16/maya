@@ -677,6 +677,7 @@ class AgentLoopTest {
     fun c2SystemPromptUsesOriginalWordsForMessageBody() {
         assertTrue(AgentLoop.SYSTEM_PROMPT.contains("only the Goal: and Original words: lines come from the user"))
         assertTrue(AgentLoop.SYSTEM_PROMPT.contains("use its text as the message body"))
+        assertTrue(AgentLoop.SYSTEM_PROMPT.contains("do not invent one"))
     }
 
     @Test

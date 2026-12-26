@@ -51,6 +51,7 @@ class MainActivity : Activity() {
     private lateinit var trustedInput: EditText
     private lateinit var taskInput: EditText
     private var userToggledSetup = false
+    private var pendingReminderGoal: String? = null
 
     private val easeOut = PathInterpolator(0.23f, 1f, 0.32f, 1f)
     private val springBack = OvershootInterpolator(1.35f)
@@ -607,6 +608,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        val pending = pendingReminderGoal
+        if (pending != null && MayaService.instance != null) {
+            runReminderGoal(pending)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -629,12 +634,18 @@ class MainActivity : Activity() {
         if (goal.isEmpty()) return
         intent?.removeExtra(EXTRA_REMINDER_GOAL)
         taskInput.setText(goal)
+        runReminderGoal(goal)
+    }
+
+    private fun runReminderGoal(goal: String) {
         val service = MayaService.instance
         if (service == null) {
+            pendingReminderGoal = goal
             statusText.text = "Turn on Maya in Accessibility settings first."
             refreshStatus()
             return
         }
+        pendingReminderGoal = null
         statusText.text = "Running task..."
         val statusRef = WeakReference(statusText)
         service.runTask(goal) { result ->

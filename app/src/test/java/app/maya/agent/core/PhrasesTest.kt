@@ -54,6 +54,7 @@ class PhrasesTest {
             "Stopped after 5 steps",
             "Timer set for 2 min",
             "Alarm set for 07:30",
+            "Reminder set for 21:00",
             "Opened WhatsApp",
             "Done",
             "Something unexpected",

@@ -14,7 +14,7 @@ object ReminderCommand {
     private val TIME_24H = Regex("^(.*?)\\s+at\\s+(\\d{1,2}):(\\d{2})$")
 
     fun parse(raw: String, nowMillis: Long): Reminder? {
-        val text = raw.trim()
+        val text = raw.trim().trimEnd('.', '!', '?').trim()
         if (text.isEmpty()) return null
         if (!REMIND_PREFIX.containsMatchIn(text) && QuickIntents.match(text) != null) return null
 

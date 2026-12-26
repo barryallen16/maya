@@ -66,6 +66,14 @@ class ReminderCommandTest {
     }
 
     @Test
+    fun stripsTrailingPunctuation() {
+        val now = localTime(2026, Calendar.MARCH, 15, 10, 0)
+        val reminder = ReminderCommand.parse("message Amma at 21:00.", now)
+        assertEquals("message Amma", reminder?.goal)
+        assertEquals(localTime(2026, Calendar.MARCH, 15, 21, 0), reminder?.triggerAtMillis)
+    }
+
+    @Test
     fun rejectsInvalidTimes() {
         val now = localTime(2026, Calendar.MARCH, 15, 10, 0)
         assertNull(ReminderCommand.parse("message Amma at 25:00", now))

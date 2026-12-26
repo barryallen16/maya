@@ -17,6 +17,13 @@ class FollowUpTest {
     }
 
     @Test
+    fun ackAndDenyPhrasesGoIdle() {
+        assertEquals(FollowUp.Action.IDLE, FollowUp.afterListen("cancel", stopped = false))
+        assertEquals(FollowUp.Action.IDLE, FollowUp.afterListen("never mind", stopped = false))
+        assertEquals(FollowUp.Action.IDLE, FollowUp.afterListen("thank you", stopped = false))
+    }
+
+    @Test
     fun silenceAndErrorGoIdle() {
         assertEquals(FollowUp.Action.IDLE, FollowUp.afterListen(null, stopped = false))
         assertEquals(FollowUp.Action.IDLE, FollowUp.afterListen("", stopped = false))
