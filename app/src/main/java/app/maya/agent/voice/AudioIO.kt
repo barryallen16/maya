@@ -120,6 +120,9 @@ class AudioIO {
         isCancelled: () -> Boolean = { false },
         onReady: (() -> Unit)? = null,
         onStats: ((String) -> Unit)? = null,
+        onPcm: ((ByteArray) -> Unit)? = null,
+        externalStop: () -> Boolean = { false },
+        silenceStopProvider: (() -> Long)? = null,
     ): RecordResult {
         stopFlag.set(false)
         if (isCancelled()) return RecordResult.Cancelled
@@ -186,7 +189,8 @@ class AudioIO {
             while (!stopFlag.get() && !isCancelled()) {
                 val now = System.currentTimeMillis()
                 if (now >= deadline) break
-                if (heardSpeech && now - lastSpeechMs >= silenceStopMs) break
+                if (heardSpeech && now - lastSpeechMs >= (silenceStopProvider?.invoke() ?: silenceStopMs)) break
+                if (externalStop()) break
                 if (!heardSpeech && now - startMs >= noSpeechTimeoutMs) {
                     onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech elapsedMs=${now - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null}")
                     return RecordResult.NoSpeech
@@ -194,6 +198,7 @@ class AudioIO {
                 val read = recorder.read(chunk, 0, chunk.size)
                 if (read > 0) {
                     rawCapturedBytes += read
+                    onPcm?.invoke(chunk.copyOf(read))
                     val isSpeech = if (vad != null) {
                         val stats = vad.updateBytesDetailed(chunk, read, VAD_SPEECH_THRESHOLD)
                         if (stats.maxProb > maxVadSeen) maxVadSeen = stats.maxProb
