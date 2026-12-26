@@ -229,10 +229,14 @@ object SensitiveApps {
         "healthconnect",
     )
 
-    fun isSensitive(packageName: String): Boolean {
+    fun isSensitive(packageName: String, extra: Set<String> = emptySet()): Boolean {
         val pkg = packageName.trim().lowercase()
         if (pkg.isEmpty()) return false
         if (pkg in EXACT_PACKAGES) return true
+        if (extra.any { it.trim().lowercase() == pkg }) return true
         return PACKAGE_TOKENS.any { pkg.contains(it) }
     }
+
+    fun parseExtra(raw: String): Set<String> =
+        raw.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
 }

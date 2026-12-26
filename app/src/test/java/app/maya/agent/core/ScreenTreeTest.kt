@@ -108,6 +108,52 @@ class ScreenTreeTest {
     }
 
     @Test
+    fun A5cT1_masksExtraSensitiveAppsExactly() {
+        val extra = setOf("com.foo.bar")
+        assertTrue(SensitiveApps.isSensitive("com.foo.bar", extra))
+        assertFalse(SensitiveApps.isSensitive("com.foo.bar.settings", extra))
+        assertFalse(SensitiveApps.isSensitive("com.foo.baz", extra))
+        assertFalse(SensitiveApps.isSensitive("com.whatsapp", extra))
+    }
+
+    @Test
+    fun A5cT2_ignoresBlankAndWhitespaceEntries() {
+        val extra = setOf("", "   ", " com.foo.bar ", "com.baz.qux")
+        assertTrue(SensitiveApps.isSensitive("com.foo.bar", extra))
+        assertTrue(SensitiveApps.isSensitive("com.baz.qux", extra))
+        assertFalse(SensitiveApps.isSensitive("com.whatsapp", extra))
+        assertFalse(SensitiveApps.isSensitive("", extra))
+        assertFalse(SensitiveApps.isSensitive("   ", extra))
+    }
+
+    @Test
+    fun A5cT3_defaultBehaviourUnchangedWithEmptyExtra() {
+        val empty = emptySet<String>()
+        assertTrue(SensitiveApps.isSensitive("net.one97.paytm", empty))
+        assertTrue(SensitiveApps.isSensitive("com.example.mobilebanking", empty))
+        assertFalse(SensitiveApps.isSensitive("com.whatsapp", empty))
+        assertFalse(SensitiveApps.isSensitive("com.example.compass", empty))
+    }
+
+    @Test
+    fun A5cX1_matchesExtraSensitiveAppsCaseInsensitively() {
+        assertTrue(SensitiveApps.isSensitive("COM.Foo.Bar", setOf("com.foo.bar")))
+        assertTrue(SensitiveApps.isSensitive("com.foo.bar", setOf("COM.FOO.BAR")))
+        assertTrue(SensitiveApps.isSensitive("  Com.Foo.Bar  ", setOf(" com.foo.bar ")))
+        assertFalse(SensitiveApps.isSensitive("com.foo.bar", setOf("com.foo.baz")))
+    }
+
+    @Test
+    fun A5cX2_parseExtraSplitsTrimsDropsBlanksAndLowercases() {
+        assertEquals(
+            setOf("com.foo.bar", "com.baz.qux"),
+            SensitiveApps.parseExtra(" com.foo.bar, , COM.BAZ.qux ,"),
+        )
+        assertEquals(emptySet<String>(), SensitiveApps.parseExtra(""))
+        assertEquals(emptySet<String>(), SensitiveApps.parseExtra(" ,  , "))
+    }
+
+    @Test
     fun findsSmallestClickableNodeAtPoint() {
         val outer = ScreenNode(
             id = 1,

@@ -3,6 +3,7 @@ package app.maya.agent.service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ResolveInfo
 import android.graphics.Path
@@ -10,6 +11,7 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
+import app.maya.agent.MainActivity
 import app.maya.agent.core.Action
 import app.maya.agent.core.AppEntry
 import app.maya.agent.core.Bounds
@@ -56,10 +58,16 @@ class ActionExecutor(
         }.getOrDefault(false)
     }
 
+    private fun extraSensitiveApps(): Set<String> {
+        val raw = service.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(MainActivity.KEY_EXTRA_SENSITIVE_APPS, "").orEmpty()
+        return SensitiveApps.parseExtra(raw)
+    }
+
     fun isForegroundSensitive(): Boolean {
         val root = service.rootInActiveWindow ?: return true
         val pkg = root.packageName?.toString().orEmpty()
-        return pkg.isEmpty() || SensitiveApps.isSensitive(pkg)
+        return pkg.isEmpty() || SensitiveApps.isSensitive(pkg, extraSensitiveApps())
     }
 
     fun captureScreen(): CapturedScreen {
@@ -68,7 +76,7 @@ class ActionExecutor(
             liveNodes = emptyMap(),
         )
         val pkg = root.packageName?.toString().orEmpty()
-        if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg)) {
+        if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg, extraSensitiveApps())) {
             return CapturedScreen(
                 tree = ScreenTree(packageName = pkg, nodes = emptyList(), sensitiveMasked = true),
                 liveNodes = emptyMap(),
@@ -274,7 +282,7 @@ class ActionExecutor(
         if (!target.refresh()) return false
         if (target.isPassword) return false
         val pkg = target.packageName?.toString().orEmpty()
-        if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg)) return false
+        if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg, extraSensitiveApps())) return false
         if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) {
             return false
         }
@@ -314,7 +322,7 @@ class ActionExecutor(
         val target = liveNode ?: findBestScrollable(service.rootInActiveWindow) ?: return false
         if (!target.refresh()) return false
         val pkg = target.packageName?.toString().orEmpty()
-        if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg)) return false
+        if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg, extraSensitiveApps())) return false
         if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) {
             return false
         }

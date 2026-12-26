@@ -277,6 +277,12 @@ class MayaService : AccessibilityService() {
             .toSet()
     }
 
+    private fun readExtraSensitiveApps(): Set<String> =
+        SensitiveApps.parseExtra(
+            getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(MainActivity.KEY_EXTRA_SENSITIVE_APPS, "").orEmpty(),
+        )
+
     fun runTask(
         goal: String,
         speakOutcome: Boolean = false,
@@ -514,7 +520,7 @@ class MayaService : AccessibilityService() {
     private fun preOpenTargetApp(goal: String, currentExecutor: ActionExecutor) {
         if (stopped.get()) return
         val target = AppMatcher.findTargetApp(goal, currentExecutor.listLaunchableApps(), readTrustedContacts()) ?: return
-        if (SensitiveApps.isSensitive(target.packageName)) return
+        if (SensitiveApps.isSensitive(target.packageName, readExtraSensitiveApps())) return
         if (currentExecutor.currentPackageName() == target.packageName) return
         RawLog.log("preopen", "pkg=${target.packageName} label=\"${target.label}\"")
         if (!currentExecutor.openPackageComponent(target.packageName, target.activityName)) return

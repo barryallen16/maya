@@ -463,16 +463,45 @@ class MainActivity : Activity() {
             },
         )
 
+        val extraSensitiveCard = tonalCard(surface, radiusDp = 28, padH = 20, padV = 18, bottomMargin = 14)
+        extraSensitiveCard.addView(sectionHeading("Extra sensitive apps", cream))
+        val extraSensitiveHelp = TextView(this).apply {
+            text = "Apps Maya must never read or tap. Use exact package names separated by commas."
+            textSize = 13f
+            typeface = fontBody
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setTextColor(muted)
+            setPadding(0, 0, 0, dp(12))
+        }
+        val extraSensitiveInput = styledInput(
+            hintText = "com.example.app, com.example.bank",
+            initial = prefs.getString(KEY_EXTRA_SENSITIVE_APPS, "").orEmpty(),
+            bgColor = surfaceHi,
+            textColor = cream,
+            hintColor = muted,
+            password = false,
+        )
+        extraSensitiveCard.addView(extraSensitiveHelp)
+        extraSensitiveCard.addView(extraSensitiveInput)
+        extraSensitiveCard.addView(
+            styledPillButton("Save extra sensitive apps", surfaceHi, cream, rippleColor = cream, topMargin = 10) {
+                prefs.edit().putString(KEY_EXTRA_SENSITIVE_APPS, extraSensitiveInput.text.toString().trim()).apply()
+                Toast.makeText(this@MainActivity, "Extra sensitive apps saved", Toast.LENGTH_SHORT).show()
+            },
+        )
+
         if (isReadyNow) {
             root.addView(runCard)
             root.addView(prefsCard)
             root.addView(trustedCard)
+            root.addView(extraSensitiveCard)
             root.addView(setupCard)
         } else {
             root.addView(setupCard)
             root.addView(runCard)
             root.addView(prefsCard)
             root.addView(trustedCard)
+            root.addView(extraSensitiveCard)
         }
 
         val footer = TextView(this).apply {
@@ -764,5 +793,6 @@ class MainActivity : Activity() {
         const val KEY_TRUSTED_CONTACTS = "trusted_contacts"
         const val KEY_MASCOT_BORDERLESS = "mascot_borderless"
         const val KEY_WAKE_WORD = "wake_word_enabled"
+        const val KEY_EXTRA_SENSITIVE_APPS = "extra_sensitive_apps"
     }
 }
