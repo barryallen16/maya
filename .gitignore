@@ -11,5 +11,6 @@ local.properties
 *.iml
 .kotlin/
 .codegraph/
+.e2e-out/
 .DS_Store
 Thumbs.db
