@@ -37,6 +37,10 @@ class ActionExecutor(
     @Volatile
     var lastSensitiveAbort: Boolean = false
         private set
+
+    @Volatile
+    var lastAbortReason: String? = null
+        private set
     fun currentPackageName(): String {
         return service.rootInActiveWindow?.packageName?.toString().orEmpty()
     }
@@ -142,6 +146,7 @@ class ActionExecutor(
         screenHeight: Int,
     ): Boolean {
         lastSensitiveAbort = false
+        lastAbortReason = null
         if (isStopped()) return false
         return when (action) {
             is Action.Tap -> clickWithGuard(snapshot, liveNode, longPress = false)
@@ -266,34 +271,41 @@ class ActionExecutor(
         longPress: Boolean,
     ): Boolean {
         if (snapshot == null || liveNode == null) {
+            lastAbortReason = "NULL_TARGET"
             RawLog.log("tap_abort", "reason=null_target")
             return false
         }
         if (isForegroundSensitive()) {
             lastSensitiveAbort = true
+            lastAbortReason = "SENSITIVE"
             RawLog.log("tap_abort", "reason=fg_sensitive")
             return false
         }
         if (!liveNode.refresh()) {
+            lastAbortReason = "STALE"
             RawLog.log("tap_abort", "reason=refresh_failed")
             return false
         }
         val pkg = liveNode.packageName?.toString().orEmpty()
         if (pkg.isEmpty()) {
+            lastAbortReason = "STALE"
             RawLog.log("tap_abort", "reason=live_pkg_empty")
             return false
         }
         if (SensitiveApps.isSensitive(pkg, extraSensitiveApps())) {
             lastSensitiveAbort = true
+            lastAbortReason = "SENSITIVE"
             RawLog.log("tap_abort", "reason=live_pkg_sensitive")
             return false
         }
         val current = snapshotOf(snapshot.id, pkg, liveNode)
-        if (!snapshot.matchesSnapshot(current)) {
+        if (!matchesTapTarget(snapshot, current)) {
+            lastAbortReason = if (snapshot.label != current.label) "STALE" else "MOVED"
             RawLog.log("tap_abort", "reason=mismatch labelChanged=${snapshot.label != current.label} boundsChanged=${snapshot.bounds != current.bounds}")
             return false
         }
         if (hasWhatsAppContactChanged(snapshot)) {
+            lastAbortReason = "CONTACT_CHANGED"
             RawLog.log("tap_abort", "reason=contact_changed")
             return false
         }
@@ -305,6 +317,7 @@ class ActionExecutor(
         val allowed = if (longPress) liveNode.isLongClickable else liveNode.isClickable
         if (allowed && liveNode.performAction(verb)) return true
         if (current.bounds.width <= 0 || current.bounds.height <= 0) {
+            lastAbortReason = "EMPTY_BOUNDS"
             RawLog.log("tap_abort", "reason=empty_bounds")
             return false
         }
@@ -312,8 +325,27 @@ class ActionExecutor(
         val duration = if (longPress) 600L else 60L
         val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
         val ok = dispatchGestureAndWait(GestureDescription.Builder().addStroke(stroke).build())
-        if (!ok) RawLog.log("tap_abort", "reason=dispatch_false")
+        if (!ok) {
+            lastAbortReason = "DISPATCH_FALSE"
+            RawLog.log("tap_abort", "reason=dispatch_false")
+        }
         return ok
+    }
+
+    private fun matchesTapTarget(snapshot: ScreenNode, current: ScreenNode): Boolean {
+        if (snapshot.matchesSnapshot(current)) return true
+        if (snapshot.packageName != current.packageName ||
+            snapshot.label != current.label ||
+            snapshot.role != current.role ||
+            snapshot.viewId != current.viewId
+        ) {
+            return false
+        }
+        val dx = kotlin.math.abs(snapshot.bounds.centerX - current.bounds.centerX)
+        val dy = kotlin.math.abs(snapshot.bounds.centerY - current.bounds.centerY)
+        val dw = kotlin.math.abs(snapshot.bounds.width - current.bounds.width)
+        val dh = kotlin.math.abs(snapshot.bounds.height - current.bounds.height)
+        return dx <= MAX_TAP_DRIFT_PX && dy <= MAX_TAP_DRIFT_PX && dw <= MAX_TAP_DRIFT_PX && dh <= MAX_TAP_DRIFT_PX
     }
 
     private fun tapPoint(
@@ -568,6 +600,7 @@ class ActionExecutor(
         private const val MAX_DEPTH = 24
         private const val MAX_NODES = 120
         private const val MAX_COLLECT_NODES = 360
+        private const val MAX_TAP_DRIFT_PX = 24
         private const val WHATSAPP_PACKAGE = "com.whatsapp"
         private const val WHATSAPP_CONTACT_ID = "com.whatsapp:id/conversation_contact_name"
     }

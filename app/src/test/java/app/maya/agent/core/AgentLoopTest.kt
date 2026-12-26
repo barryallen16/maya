@@ -979,4 +979,68 @@ class AgentLoopTest {
         assertTrue(runtime.lastUserPrompt.contains("Closest saved contact name: Vikram"))
         assertTrue(runtime.lastUserPrompt.contains("Emit open whatsapp immediately"))
     }
+
+    @Test
+    fun stopsTapPingPongEvenWhenScreenTextDriftsAndWarnsOnSecondTap() {
+        val s1 = ScreenTree(
+            "com.instagram.android",
+            listOf(
+                ScreenNode(1, "com.instagram.android", "Home", "View", null, Bounds(0, 0, 200, 100), true, false, false),
+                ScreenNode(2, "com.instagram.android", "Messages", "View", null, Bounds(200, 0, 400, 100), true, false, false),
+                ScreenNode(3, "com.instagram.android", "12:01", "TextView", null, Bounds(0, 100, 200, 200), false, false, false),
+            ),
+        )
+        val s2 = s1.copy(nodes = s1.nodes.dropLast(1) + ScreenNode(3, "com.instagram.android", "12:02", "TextView", null, Bounds(0, 100, 200, 200), false, false, false))
+        val s3 = s1.copy(nodes = s1.nodes.dropLast(1) + ScreenNode(3, "com.instagram.android", "12:03", "TextView", null, Bounds(0, 100, 200, 200), false, false, false))
+        val s4 = s1.copy(nodes = s1.nodes.dropLast(1) + ScreenNode(3, "com.instagram.android", "12:04", "TextView", null, Bounds(0, 100, 200, 200), false, false, false))
+        val s5 = s1.copy(nodes = s1.nodes.dropLast(1) + ScreenNode(3, "com.instagram.android", "12:05", "TextView", null, Bounds(0, 100, 200, 200), false, false, false))
+        val prompts = mutableListOf<String>()
+        val runtime = object : AgentRuntime {
+            private val trees = ArrayDeque(listOf(s1, s2, s3, s4, s5))
+            private val replies = ArrayDeque(listOf("tap 1", "tap 2", "tap 1", "tap 2", "tap 1"))
+            override fun captureTree() = if (trees.size > 1) trees.removeFirst() else trees.first()
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                prompts.add(userPrompt)
+                return replies.removeFirst()
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        val result = AgentLoop(runtime, maxSteps = 10).run("check dms")
+        assertEquals("stuck", result.status)
+        assertEquals(5, result.steps)
+        assertTrue(prompts[3].contains("already ran Tap(1)"))
+    }
+
+    @Test
+    fun stopsScrollOscillationAndSurfacesStaleAbortAndVerboseWarning() {
+        val scrollRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree("com.whatsapp", "List"))),
+            modelReplies = ArrayDeque(listOf("scroll down", "scroll up", "scroll down")),
+        )
+        assertEquals("stuck", AgentLoop(scrollRuntime, maxSteps = 5).run("find").status)
+
+        val staleRuntime = object : AgentRuntime {
+            private var n = 0
+            override fun captureTree() = sampleTree("com.whatsapp", "Chat")
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                n++
+                return if (n == 1) "Sure!\ntap 1" else {
+                    assertTrue(userPrompt.contains("(STALE)"))
+                    assertTrue(userPrompt.contains("ONLY one short plain action line"))
+                    "back"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = action !is Action.Tap
+            override fun lastAbortReason() = "STALE"
+            override fun isStopped() = false
+        }
+        assertEquals("max_steps", AgentLoop(staleRuntime, maxSteps = 2).run("open chat").status)
+    }
 }

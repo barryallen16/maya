@@ -413,9 +413,9 @@ class MayaService : AccessibilityService() {
             contentResolver.query(
                 ContactsContract.Contacts.CONTENT_URI,
                 arrayOf(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY),
+                "${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} IS NOT NULL AND ${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} != ''",
                 null,
-                null,
-                null,
+                "${ContactsContract.Contacts.STARRED} DESC, ${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} ASC",
             )?.use { cursor ->
                 val idx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
                 if (idx >= 0) {
@@ -641,7 +641,10 @@ class MayaService : AccessibilityService() {
                         screenHeight = metrics.heightPixels,
                     )
                     if (action !is Action.Wait) {
-                        RawLog.log("execute", "action=${action.javaClass.simpleName} pkg=$pkg hasContact=${!snapshot?.activeContact.isNullOrBlank()} ok=$ok")
+                        RawLog.log(
+                            "execute",
+                            "action=${action.javaClass.simpleName} pkg=$pkg role=${snapshot?.role.orEmpty()} click=${snapshot?.clickable} edit=${snapshot?.editable} hasId=${!snapshot?.viewId.isNullOrBlank()} hasContact=${!snapshot?.activeContact.isNullOrBlank()} ok=$ok abort=${currentExecutor.lastAbortReason.orEmpty()}",
+                        )
                     }
                     return ok
                 }
@@ -649,6 +652,8 @@ class MayaService : AccessibilityService() {
                 override fun isSensitiveApp(appName: String): Boolean = currentExecutor.isSensitiveAppQuery(appName)
 
                 override fun wasSensitiveAbort(): Boolean = currentExecutor.lastSensitiveAbort
+
+                override fun lastAbortReason(): String? = currentExecutor.lastAbortReason
 
                 override fun isStopped(): Boolean = stopped.get()
             }
@@ -1206,7 +1211,7 @@ class MayaService : AccessibilityService() {
     companion object {
         private const val TAG = "Maya"
         private const val RISK_QUESTION = "risky"
-        private const val ACTION_MAX_TOKENS = 256
+        private const val ACTION_MAX_TOKENS = 64
         private const val CONFIRM_TTS_PACE = 1.2
         private const val WAKE_CUE_KEY = "wake_ack_v1"
         private const val WAKE_CUE_TEXT = "சொல்லுங்க?"
@@ -1214,7 +1219,7 @@ class MayaService : AccessibilityService() {
         private const val MIC_NOTIFICATION_ID = 1001
         private const val VISION_MAX_WIDTH = 720
         private const val VISION_JPEG_QUALITY = 75
-        private const val MAX_DEVICE_CONTACTS = 1000
+        private const val MAX_DEVICE_CONTACTS = 5000
         private val STT_KEYTERMS = listOf(
             "YouTube", "WhatsApp", "Instagram", "Rapido", "Spotify",
             "Messages", "Chrome", "Play Store", "Maya", "Settings", "Wi-Fi",

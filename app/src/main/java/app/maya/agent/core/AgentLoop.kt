@@ -19,6 +19,7 @@ interface AgentRuntime {
     fun execute(action: Action, snapshot: ScreenNode?): Boolean
     fun isSensitiveApp(appName: String): Boolean = SensitiveApps.isSensitive(appName)
     fun wasSensitiveAbort(): Boolean = false
+    fun lastAbortReason(): String? = null
     fun isStopped(): Boolean
 }
 
@@ -39,7 +40,11 @@ class AgentLoop(
         }
         val history = ArrayDeque<String>()
         val unchangedActionCounts = HashMap<String, Int>()
+        val tapRepeatCounts = HashMap<String, Int>()
+        val scrollDirs = ArrayDeque<Pair<String, String>>()
         var lastTypedText: String? = null
+        var lastReplyVerbose = false
+        var lastRepeatWarning: String? = null
         var parseRetryCount = 0
         var truncateRetryCount = 0
         for (step in 1..maxSteps) {
@@ -63,7 +68,9 @@ class AgentLoop(
             if (tree.sensitiveMasked) {
                 return LoopResult("masked", step - 1, "Paused on sensitive app")
             }
-            val userPrompt = buildUserPrompt(cleanGoal, step, history, tree)
+            val userPrompt = buildUserPrompt(cleanGoal, step, history, tree, lastReplyVerbose, lastRepeatWarning)
+            lastReplyVerbose = false
+            lastRepeatWarning = null
             val raw = try {
                 if (tree.isEmpty) {
                     runtime.askVision(SYSTEM_PROMPT, userPrompt)
@@ -76,7 +83,7 @@ class AgentLoop(
                     truncateRetryCount++
                     onEvent("step=$step truncate_retry")
                     history.addLast("TRUNCATED_REPLY")
-                    if (history.size > 4) history.removeFirst()
+                    if (history.size > MAX_HISTORY) history.removeFirst()
                     continue
                 }
                 return if (e.statusCode == 499 || runtime.isStopped()) {
@@ -94,6 +101,9 @@ class AgentLoop(
                 }
             }
             var action = parseFirstAction(raw, tree)?.let { normalizeAction(raw, it, tree, history) }
+            if (raw.lineSequence().count { it.isNotBlank() } > 1 || raw.length > 96) {
+                lastReplyVerbose = true
+            }
             if (action is Action.Look) {
                 onEvent("step=$step vision_fallback=look")
                 val visionRaw = try {
@@ -131,7 +141,7 @@ class AgentLoop(
                     parseRetryCount++
                     onEvent("step=$step parse_retry len=${raw.length}")
                     history.addLast("PARSE_ERROR")
-                    if (history.size > 4) history.removeFirst()
+                    if (history.size > MAX_HISTORY) history.removeFirst()
                     continue
                 }
                 onEvent("step=$step parse_error len=${raw.length}")
@@ -162,7 +172,7 @@ class AgentLoop(
                 val validMax = tree.nodes.maxOfOrNull { it.id } ?: 0
                 onEvent("step=$step invalid_id=${describeAction(action)} maxId=$validMax")
                 history.addLast("${describeAction(action)}@${tree.packageName}(INVALID_ID max=$validMax)")
-                if (history.size > 4) history.removeFirst()
+                if (history.size > MAX_HISTORY) history.removeFirst()
                 continue
             }
             if (action is Action.Tap && tree.packageName == "com.android.launcher" && snapshot != null && runtime.isSensitiveApp(snapshot.label)) {
@@ -216,16 +226,19 @@ class AgentLoop(
                 .orEmpty()
             val entry = "${describeAction(action)}$labelTag@${tree.packageName}"
             val actionDesc = describeAction(action)
-            val stuckKey = "$actionDesc|${tree.format()}"
+            val labelKey = snapshot?.label?.let { redactOtpLabel(it).trim().take(32) }.orEmpty()
+            val stuckKey = "$actionDesc|${tree.packageName}|$labelKey"
             if (!ok) {
+                val abortReason = runtime.lastAbortReason()
                 val failCount = (unchangedActionCounts[stuckKey] ?: 0) + 1
                 unchangedActionCounts[stuckKey] = failCount
                 if (failCount >= 3) {
                     return LoopResult("stuck", step, "Screen did not change")
                 }
                 if (action is Action.Scroll || action is Action.Tap || action is Action.Open || action is Action.Type) {
-                    history.addLast("$entry(FAILED)")
-                    if (history.size > 4) history.removeFirst()
+                    val tag = if (abortReason == "STALE" || abortReason == "MOVED") abortReason else "FAILED"
+                    history.addLast("$entry($tag)")
+                    if (history.size > MAX_HISTORY) history.removeFirst()
                     if (settleMs > 0L && step < maxSteps) runtime.execute(Action.Wait(settleMs), null)
                     continue
                 }
@@ -233,6 +246,31 @@ class AgentLoop(
             }
             if (action is Action.Tap && SafetyGate.isMessageSend(snapshot?.toTargetInfo())) {
                 return LoopResult("done", step, "Message sent")
+            }
+            val isScrollAction = action is Action.Scroll
+            if (isScrollAction) {
+                scrollDirs.addLast(tree.packageName to action.direction)
+                if (scrollDirs.size > 3) scrollDirs.removeFirst()
+                if (scrollDirs.size == 3 && scrollDirs.all { it.first == tree.packageName }) {
+                    val dirs = scrollDirs.map { it.second }
+                    val oscillating = (dirs[0] == "down" && dirs[1] == "up" && dirs[2] == "down") ||
+                        (dirs[0] == "up" && dirs[1] == "down" && dirs[2] == "up")
+                    if (oscillating) {
+                        return LoopResult("stuck", step, "Screen did not change")
+                    }
+                }
+            } else if (action is Action.Tap || action is Action.LongPress || action is Action.Open || action is Action.Type) {
+                scrollDirs.clear()
+            }
+            if (action is Action.Tap || action is Action.LongPress || action is Action.Open) {
+                val repeatCount = (tapRepeatCounts[stuckKey] ?: 0) + 1
+                tapRepeatCounts[stuckKey] = repeatCount
+                if (repeatCount >= 3) {
+                    return LoopResult("stuck", step, "Screen did not change")
+                }
+                if (repeatCount == 2) {
+                    lastRepeatWarning = "Note: You already ran $actionDesc$labelTag on ${tree.packageName} earlier without finishing. Do NOT repeat or ping-pong it - try a different element, emit back, or reply done."
+                }
             }
             val isSearchTransition = (action is Action.Type && isSearchNode(snapshot)) ||
                 (action is Action.Tap && isSuggestionRow(snapshot))
@@ -260,15 +298,28 @@ class AgentLoop(
                 else -> "(NO_CHANGE)"
             }
             history.addLast("$entry$historySuffix")
-            if (history.size > 4) history.removeFirst()
+            if (history.size > MAX_HISTORY) history.removeFirst()
         }
         return LoopResult("max_steps", maxSteps, "Stopped after $maxSteps steps")
     }
 
-    private fun buildUserPrompt(goal: String, step: Int, history: Collection<String>, tree: ScreenTree): String {
+    private fun buildUserPrompt(
+        goal: String,
+        step: Int,
+        history: Collection<String>,
+        tree: ScreenTree,
+        previousReplyVerbose: Boolean = false,
+        repeatWarning: String? = null,
+    ): String {
         val recent = if (history.isEmpty()) "none" else history.joinToString(" -> ")
         val last = history.lastOrNull()
         val notes = mutableListOf<String>()
+        if (previousReplyVerbose) {
+            notes.add("Note: Reply with ONLY one short plain action line and no extra commentary.")
+        }
+        if (repeatWarning != null) {
+            notes.add(repeatWarning)
+        }
         if (matchedContacts.isNotEmpty()) {
             notes.add("Note: Closest saved contact name: ${matchedContacts.joinToString(", ")}.")
         }
@@ -319,6 +370,10 @@ class AgentLoop(
             notes.add("Note: $repeated did not change the screen. Pick a different element, scroll, open the target app, or reply done.")
         } else if (last?.contains("(INVALID_ID") == true) {
             notes.add("Note: That element id does not exist on this screen. Pick an id shown in brackets above, or emit open <app> / done.")
+        } else if (last?.startsWith("Tap(") == true && last.endsWith("(STALE)")) {
+            notes.add("Note: That element disappeared or went stale. Pick a different current element id, emit back, or scroll.")
+        } else if (last?.startsWith("Tap(") == true && last.endsWith("(MOVED)")) {
+            notes.add("Note: That element moved while tapping. Pick from the fresh list above or emit back.")
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous tap failed because the screen changed. Pick from the current element IDs or reply done.")
         }
@@ -563,6 +618,7 @@ class AgentLoop(
     companion object {
         const val DEFAULT_MAX_STEPS = 10
         const val OPEN_SETTLE_MS = 1_200L
+        private const val MAX_HISTORY = 8
         private const val SETTLE_POLL_MS = 150L
         private const val SETTLE_MAX_POLLS = 3
 
@@ -577,14 +633,14 @@ class AgentLoop(
         private val APP_RULES = mapOf(
             "android" to "App tip: This is a system app chooser. Tap the matching app row (avoid Clone unless asked); never emit open here.",
             "com.android.settings" to "App tip: If the goal screen is already open, reply done immediately; otherwise scroll down once or tap Search.",
-            "com.whatsapp" to "App tip: Tap the chat row or Search by plain numeric id to open a chat (never the profile photo). Inside the chat, use type <id> <message> directly on the Message field (do not tap it first), then tap Send, and reply done.",
-            "com.instagram.android" to "App tip: If Messages, Requests, or a DM chat list is already visible and the goal is to view messages, reply done immediately. Otherwise tap Search or Direct Messages once; never repeat the same tab tap or scroll.",
+            "com.whatsapp" to "App tip: Tap the chat row or Search by plain numeric id to open a chat (never the profile photo). Inside the chat, use type <id> <message> directly on the Message field (do not tap it first), then tap Send, and reply done. If two taps or actions fail or loop on a sub-screen or popup, emit back immediately.",
+            "com.instagram.android" to "App tip: If Messages, Requests, or a DM chat list is already visible and the goal is to view messages, reply done immediately. Otherwise tap Search or Direct Messages once; never repeat the same tab tap or scroll. If two taps bounce back and forth without progress, emit back or done.",
             "com.google.android.youtube" to YOUTUBE_RULE,
             "app.morphe.android.youtube" to YOUTUBE_RULE,
         )
 
         const val SYSTEM_PROMPT = "You are Maya, an Android screen agent. " +
-            "Reply with exactly one action line and no explanation. " +
+            "Reply with exactly one short action line and never output commentary, reasoning, or multiple lines. " +
             "Valid actions: tap <id>, longpress <id>, point <0-1000> <0-1000>, " +
             "type <id> <text>, scroll <down|up>, open <app>, look, back, home, " +
             "wait <ms>, done <short summary>. " +
