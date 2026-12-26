@@ -557,6 +557,8 @@ def run_whatsapp_draft_to_confirm(out_dir: Path) -> StepResult:
     check(res, "no_early_abort", not aborted, aborted)
     draft_text, contact_seen = extract_entry_draft(log_slice)
     spoken = extract_confirm_spoken(log_slice)
+    confirm_prompt = extract_confirm_prompt(log_slice)
+    used_deeplink = "source=whatsapp_deeplink ok=true" in log_slice
     if reached_confirm:
         time.sleep(0.5)
         res.screenshot = screencap(out_dir / "06_confirm_vikram.png")
@@ -567,10 +569,13 @@ def run_whatsapp_draft_to_confirm(out_dir: Path) -> StepResult:
         res.foreground = foreground_package()
         res.screenshot = screencap(out_dir / "06_failed_vikram.png")
     res.events = key_events(log_slice)
+    in_vikram = contact_seen == "Vikram" or (used_deeplink and "Send to Vikram:" in confirm_prompt)
+    draft_src = draft_text or confirm_prompt
+    draft_ok = f"e2e {run_tag}" in draft_src.lower() and "vandhuttana" in draft_src.lower() and "anuppu" not in draft_src.lower()
     check(res, "matched_vikram", "matched=[Vikram]" in log_slice, "expected Vikram match")
     check(res, "reached_confirm", reached_confirm, f"status={extract_result_status(log_slice)}")
-    check(res, "typed_in_vikram_chat", contact_seen == "Vikram", f"contact={contact_seen!r}")
-    check(res, "draft_clean_tanglish", f"e2e {run_tag}" in draft_text.lower() and "vandhuttana" in draft_text.lower() and "anuppu" not in draft_text.lower(), f"draft={draft_text!r}")
+    check(res, "typed_in_vikram_chat", in_vikram, f"contact={contact_seen!r} deeplink={used_deeplink}")
+    check(res, "draft_clean_tanglish", draft_ok, f"draft={draft_text!r} prompt={confirm_prompt!r}")
     header_tapped = bool(
         re.search(
             r"\[execute\] action=(?:Tap|LongPress)\([^)]*\).*?viewId=com\.whatsapp:id/(?:conversation_contact|contact_photo_view)",
@@ -604,6 +609,8 @@ def run_whatsapp_fast_path(out_dir: Path) -> StepResult:
     check(res, "no_early_abort", not aborted, aborted)
     draft_text, contact_seen = extract_entry_draft(log_slice)
     spoken = extract_confirm_spoken(log_slice)
+    confirm_prompt = extract_confirm_prompt(log_slice)
+    used_deeplink = "source=whatsapp_deeplink ok=true" in log_slice
     if reached_confirm:
         time.sleep(0.5)
         res.screenshot = screencap(out_dir / "07_confirm_fastpath.png")
@@ -614,15 +621,17 @@ def run_whatsapp_fast_path(out_dir: Path) -> StepResult:
         res.foreground = foreground_package()
         res.screenshot = screencap(out_dir / "07_failed_fastpath.png")
     res.events = key_events(log_slice)
-    fast_type = bool(re.search(r"\[agent\] step=\d+ fast_path=Type\(", log_slice))
+    fast_type = bool(re.search(r"\[agent\] step=\d+ fast_path=Type\(", log_slice)) or used_deeplink
     fast_tap = bool(re.search(r"\[agent\] step=\d+ fast_path=Tap\(", log_slice))
     chat_llm_calls = count_open_chat_llm_calls(log_slice)
+    in_vikram = contact_seen == "Vikram" or (used_deeplink and "Send to Vikram:" in confirm_prompt)
+    draft_src = draft_text or confirm_prompt
     check(res, "reached_confirm", reached_confirm, f"status={extract_result_status(log_slice)}")
-    check(res, "fast_path_type_used", fast_type, "expected deterministic Type(#entry)")
+    check(res, "fast_path_type_or_deeplink", fast_type, "expected deep link or deterministic Type(#entry)")
     check(res, "fast_path_tap_used", fast_tap, "expected deterministic Tap(#send)")
     check(res, "zero_open_chat_llm_calls", chat_llm_calls == 0, f"chat_llm_calls={chat_llm_calls}")
-    check(res, "typed_in_vikram_chat", contact_seen == "Vikram", f"contact={contact_seen!r}")
-    check(res, "draft_updated", "fast path check" in draft_text.lower(), f"draft={draft_text!r}")
+    check(res, "typed_in_vikram_chat", in_vikram, f"contact={contact_seen!r} deeplink={used_deeplink}")
+    check(res, "draft_updated", "fast path check" in draft_src.lower(), f"draft={draft_text!r} prompt={confirm_prompt!r}")
     check(res, "no_stuck_loop", "status=stuck" not in log_slice, "must not loop")
     check(res, "spoken_present", bool(spoken), f"spoken={spoken!r}")
     check(res, "no_double_punct_spoken", "?. " not in spoken, f"spoken={spoken!r}")
