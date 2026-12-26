@@ -2,12 +2,14 @@ package app.maya.agent.service
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.util.Log
@@ -394,6 +396,10 @@ class MayaService : AccessibilityService() {
             }
 
             val quick = directQuick ?: translatedForQuick.takeIf { it.isNotBlank() }?.let { QuickIntents.match(it) }
+            if (quick is QuickCommand.OpenSettings && !ensureUnlocked()) {
+                finishLocked(client, currentOverlay, wantsSpeech, apiKey, onFinished)
+                return@Thread
+            }
             if (quick != null) {
                 val quickResult = executeQuickIntent(quick)
                 if (quickResult != null) {
@@ -417,6 +423,11 @@ class MayaService : AccessibilityService() {
             if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
                 speechSeq.incrementAndGet()
                 speakAsync(apiKey, "சரி, பண்றேன்.", cacheKey = "on_it_v2")
+            }
+
+            if (!ensureUnlocked()) {
+                finishLocked(client, currentOverlay, wantsSpeech, apiKey, onFinished)
+                return@Thread
             }
 
             val deviceContacts = readDeviceContacts()
@@ -594,6 +605,48 @@ class MayaService : AccessibilityService() {
         return true
     }
 
+    private fun ensureUnlocked(): Boolean {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return true
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val screenOff = pm != null && !pm.isInteractive
+        if (!km.isKeyguardLocked && !screenOff) return true
+        if (km.isKeyguardSecure) {
+            RawLog.log("unlock", "blocked reason=secure_keyguard")
+            return false
+        }
+        RawLog.log("unlock", "start locked=${km.isKeyguardLocked} screenOff=$screenOff")
+        val ok = UnlockActivity.requestUnlock(this, timeoutMs = 2_500L)
+        RawLog.log("unlock", "end ok=$ok locked=${km.isKeyguardLocked} interactive=${pm?.isInteractive}")
+        return ok && !km.isKeyguardLocked
+    }
+
+    private fun finishLocked(
+        client: SarvamClient,
+        currentOverlay: OverlayController?,
+        wantsSpeech: Boolean,
+        apiKey: String,
+        onFinished: ((LoopResult) -> Unit)?,
+    ) {
+        if (activeClient === client) activeClient = null
+        running.set(false)
+        val result = LoopResult("locked", 0, "Unlock your phone first")
+        RawLog.log("result", "status=locked steps=0")
+        mainHandler.post {
+            currentOverlay?.setMood(MascotMood.GUARD, autoResetMs = 2_500L)
+            Toast.makeText(this, result.summary, Toast.LENGTH_SHORT).show()
+            onFinished?.invoke(result)
+        }
+        if (wantsSpeech && !stopped.get()) {
+            speakBlocking(
+                apiKey = apiKey,
+                text = toTanglish(result.summary),
+                fallbackTone = AudioIO.Tone.ERROR,
+                pace = CONFIRM_TTS_PACE,
+            )
+        }
+        resumeWakeWordIfIdle()
+    }
+
     private fun preOpenTargetApp(
         goal: String,
         currentExecutor: ActionExecutor,
@@ -760,6 +813,7 @@ class MayaService : AccessibilityService() {
             s.equals("Stopped", ignoreCase = true) -> "நிறுத்தியாச்சு."
             s.equals("Paused on sensitive app", ignoreCase = true) -> "Sensitive app, pause பண்ணிட்டேன்."
             s.equals("Paused on password field", ignoreCase = true) -> "Password field, pause பண்ணிட்டேன்."
+            s.equals("Unlock your phone first", ignoreCase = true) -> "Phone lock-ல இருக்கு, unlock பண்ணுங்க."
             s.equals("Screen did not change", ignoreCase = true) -> "Screen மாறல."
             s.equals("Action failed", ignoreCase = true) -> "முடியல, error வந்துச்சு."
             s.equals("No internet connection", ignoreCase = true) -> "Internet இல்ல."
