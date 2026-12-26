@@ -93,6 +93,7 @@ Measured on a OnePlus 7T (Android 12, API 31):
 Your Sarvam API key, trusted contact names, and private transcripts stay in local Android `SharedPreferences` (`maya_prefs`).
 Maya has no analytics, no telemetry, no backend relay, and no committed secrets.
 Audio and compact screen trees are sent only to Sarvam AI endpoints when you trigger a command.
+Debug builds write a local `maya_raw.log` (2 MB, rotated to `maya_raw.prev.log`) containing transcripts and goals only; screen content, element labels, contact names, and typed text are never logged. Release builds write no file log.
 
 ## Requirements
 
@@ -108,7 +109,9 @@ If Maya misreads a screen or fails on a device, open an issue with your phone mo
 adb logcat -d -s Maya
 ```
 
-Privacy warning: `Maya` logs can contain transcripts, goals, screen labels, and contact names. Review and redact them before posting. Persistent log redaction is not implemented yet (blocked on the log-policy decision).
+Debug builds write `files/maya_raw.log` (2 MB, rotated to `maya_raw.prev.log`) with transcripts and goals only; screen content, element labels, contact names, and typed text are never logged. Release builds write no file log, only logcat output.
+
+Privacy warning: logs and `adb logcat` output can still contain spoken transcripts, goals, and spoken replies. Review and redact them before posting publicly.
 
 ## License
 

@@ -1,6 +1,7 @@
 package app.maya.agent.service
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.util.Log
 import java.io.File
 import java.text.SimpleDateFormat
@@ -20,8 +21,9 @@ object RawLog {
     private var logFile: File? = null
 
     fun init(context: Context) {
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         synchronized(lock) {
-            logFile = File(context.filesDir, FILE_NAME)
+            logFile = if (debuggable) File(context.filesDir, FILE_NAME) else null
         }
     }
 
