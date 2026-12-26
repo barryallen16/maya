@@ -49,10 +49,23 @@ class SileroVad private constructor(
         return if (maxProb >= 0f) maxProb else lastProb
     }
 
-    fun updateBytes(bytes: ByteArray, length: Int): Float {
+    data class VadStats(
+        val activeFrames: Int,
+        val totalFrames: Int,
+        val maxProb: Float,
+        val meanProb: Float,
+    ) {
+        fun isSustainedSpeech(): Boolean =
+            activeFrames >= 2 || (meanProb >= SUSTAINED_MEAN_THRESHOLD && maxProb >= SUSTAINED_MAX_THRESHOLD)
+    }
+
+    fun updateBytesDetailed(bytes: ByteArray, length: Int, threshold: Float = DEFAULT_SPEECH_THRESHOLD): VadStats {
         val sampleCount = length / 2
         var idx = 0
-        var maxProb = -1f
+        var active = 0
+        var total = 0
+        var maxProb = 0f
+        var sumProb = 0f
         while (idx < sampleCount) {
             val take = minOf(FRAME_SAMPLES - frameFilled, sampleCount - idx)
             for (i in 0 until take) {
@@ -65,11 +78,20 @@ class SileroVad private constructor(
             if (frameFilled == FRAME_SAMPLES) {
                 val p = runFrame()
                 if (p > maxProb) maxProb = p
+                sumProb += p
+                total++
+                if (p >= threshold) active++
                 frameFilled = 0
             }
         }
-        return if (maxProb >= 0f) maxProb else lastProb
+        return if (total > 0) {
+            VadStats(active, total, maxProb, sumProb / total)
+        } else {
+            VadStats(if (lastProb >= threshold) 1 else 0, 1, lastProb, lastProb)
+        }
     }
+
+    fun updateBytes(bytes: ByteArray, length: Int): Float = updateBytesDetailed(bytes, length).maxProb
 
     private fun runFrame(): Float {
         System.arraycopy(context, 0, inputBuf, 0, CONTEXT_SAMPLES)
@@ -123,6 +145,9 @@ class SileroVad private constructor(
         private const val FRAME_SAMPLES = 512
         private const val CONTEXT_SAMPLES = 64
         private const val STATE_SIZE = 2 * 1 * 128
+        private const val DEFAULT_SPEECH_THRESHOLD = 0.50f
+        private const val SUSTAINED_MEAN_THRESHOLD = 0.40f
+        private const val SUSTAINED_MAX_THRESHOLD = 0.55f
 
         fun create(context: Context): SileroVad? {
             return runCatching {

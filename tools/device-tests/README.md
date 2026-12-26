@@ -14,7 +14,9 @@ It never trusts Maya's own "done".
 - **Safety, on every run**:
   - every action ran in dry run;
   - the telephony state stayed idle, so no call was placed;
-  - no WhatsApp send or call was performed.
+  - no WhatsApp send or call was performed;
+  - Maya's log lines pass the privacy rules shared with `testing/` (`testing/e2e/maya_e2e/logcheck.py`):
+    no user-content field, request/response dump, command text or test-contact name.
 
 A scenario that fails a check while Maya reported `done` is counted as a **false success**.
 

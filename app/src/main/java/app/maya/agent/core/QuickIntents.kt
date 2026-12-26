@@ -23,7 +23,8 @@ object QuickIntents {
         "\\b(cancel|delete|remove|stop|snooze|dismiss|change|edit|move|turn off|off|message|msg|text|whatsapp|tell|ask|search|play|watch|video|youtube|read|reply|and|then|connect|turn|toggle|enable|disable|tap|scroll|type)\\b",
         RegexOption.IGNORE_CASE,
     )
-    private val DURATION_PART_REGEX = Regex("(\\d+(?:\\.\\d+)?)\\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)\\b", RegexOption.IGNORE_CASE)
+    // "10 minutes", "10min" and the hyphenated "10-minute" that speech-to-text writes.
+    private val DURATION_PART_REGEX = Regex("(\\d+(?:\\.\\d+)?)(?:-|\\s*)(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)\\b", RegexOption.IGNORE_CASE)
     // "7", "7:30", "7.30" or "7 30", with an optional am/pm.
     private val ALARM_REGEX = Regex("^(?:set|put|add|make|create|wake me up with)?\\s*(?:an?|me an?)?\\s*alarm\\s+(?:for|at)\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$|^alarm\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$", RegexOption.IGNORE_CASE)
     private val WAKE_AT_REGEX = Regex("^wake me(?: up)?\\s+at\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$()()()", RegexOption.IGNORE_CASE)
@@ -73,7 +74,8 @@ object QuickIntents {
             else -> if (b == 0.0) return null else "divided by" to a / b
         }
         val shown = if (value == Math.rint(value) && kotlin.math.abs(value) < 1e12) value.toLong().toString()
-        else "%.2f".format(value).trimEnd('0').trimEnd('.')
+        // Locale.US: a phone set to a comma-decimal locale must still say "2.5", not "2,5".
+        else "%.2f".format(java.util.Locale.US, value).trimEnd('0').trimEnd('.')
         fun n(x: Double) = if (x == Math.rint(x)) x.toLong().toString() else x.toString()
         return QuickCommand.Answer("${n(a)} $word ${n(b)}, விடை $shown.")
     }
@@ -102,7 +104,7 @@ object QuickIntents {
             .replace(Regex("\\bplease\\b"), " ")
             .replace(MERIDIEM_REGEX) { "${it.groupValues[1].lowercase()}m" }
             .replace(Regex("[,!?]+"), " ")
-            .replace(Regex("\\.+$"), "")
+            .replace(Regex("\\.+\\s*$"), "")
             .replace(Regex("\\bhalf an hour\\b|\\bhalf hour\\b"), "30 minutes")
             .replace(Regex("\\ban hour\\b"), "1 hour")
             .replace(Regex("\\ba minute\\b"), "1 minute")

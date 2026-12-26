@@ -23,4 +23,5 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;36.0.0'
 
-      - run: chmod +x gradlew && ./gradlew testDebugUnitTest --no-daemon
+      # The JVM tests plus the harness self-tests (privacy rules over the app's log templates).
+      - run: chmod +x gradlew && python3 -I testing/run_tests.py unit

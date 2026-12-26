@@ -80,6 +80,36 @@ class SarvamEndpointTest {
     }
 
     @Test
+    fun jsonModeRetryStaysOnTheMockWithThePlaceholderKey() {
+        // The planner's JSON-mode call retries without response_format on HTTP 400; a retry that
+        // escaped to the public API would spend real credits and send the saved key from a test run.
+        SarvamEndpoint.configure("http://10.0.2.2:8787")
+        val seen = mutableListOf<Request>()
+        val http = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                seen.add(chain.request())
+                val first = seen.size == 1
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(if (first) 400 else 200)
+                    .message(if (first) "Bad Request" else "OK")
+                    .body(
+                        (if (first) """{"error":"unsupported response_format"}""" else """{"choices":[{"finish_reason":"stop","message":{"content":"{}"}}]}""")
+                            .toResponseBody("application/json".toMediaType()),
+                    )
+                    .build()
+            }
+            .build()
+        SarvamClient(apiKey = SarvamEndpoint.keyFor("saved-key"), http = http).chat("sys", "usr", jsonMode = true)
+        assertEquals(2, seen.size)
+        for (request in seen) {
+            assertEquals("http://10.0.2.2:8787/v2/chat/completions", request.url.toString())
+            assertEquals(SarvamEndpoint.MOCK_KEY, request.header("api-subscription-key"))
+        }
+    }
+
+    @Test
     fun clearingTheOverrideRestoresThePublicApiForNewClients() {
         SarvamEndpoint.configure("http://10.0.2.2:8787")
         SarvamEndpoint.configure(null)

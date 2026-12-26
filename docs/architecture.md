@@ -15,11 +15,16 @@ flowchart TD
     W["Wake word 'Hey Maya' (on-device ONNX)<br/>or tap the mascot"] --> L
     L["Listen<br/>AudioIO + Silero VAD<br/>stream PCM to Sarvam realtime STT (codemix)"] --> T{Call in progress?}
     T -- ringing / in call --> CC["Call control<br/>answer · decline · end · speaker<br/>CallControl + CallActions"]
-    T -- no --> F{Teach or forget a fact?}
-    F -- yes --> PF["PersonalFacts<br/>'en veedu Anna Nagar'"]
-    F -- no --> Q{"Instant rule?<br/>QuickIntents"}
+    T -- no --> K{"Cancel word, or the answer<br/>to an open question?<br/>ConversationFlow"}
+    K -- cancel --> KX[End the task and say so]
+    K -- "who / what to say" --> KM["Complete the message<br/>no model call"] --> TS
+    K -- no --> M{Request to move money?}
+    M -- yes --> MR[Refuse and say so]
+    M -- no --> Q{"Instant rule?<br/>QuickIntents"}
     Q -- match --> QA["Run on the phone<br/>timer · alarm · time/date · media · volume<br/>torch · navigate · arithmetic · settings"]
-    Q -- no --> D{"Direct call?<br/>DirectCommands"}
+    Q -- no --> F{Teach or forget a fact?}
+    F -- yes --> PF["PersonalFacts<br/>'en veedu Anna Nagar'"]
+    F -- no --> D{"Direct call?<br/>DirectCommands"}
     D -- "call X / X-kku call pannu" --> DR["ContactResolver<br/>then a spoken yes/no<br/>then ACTION_CALL"]
     D -- no --> C{"Learned plan?<br/>PlanCache"}
     C -- replay --> RP[runPlan]
@@ -28,7 +33,8 @@ flowchart TD
     RP --> TS["Tool steps<br/>call · WhatsApp send/call · app link · open app<br/>alarm · navigate · search · media · read/reply messages"]
     RP -- "ui_task (leftovers)" --> SA["Screen agent<br/>AgentLoop + ActionExecutor<br/>one LLM call per step, vision fallback"]
     SA --> SG["SafetyGate<br/>local rules + Prism risk + confirmation"]
-    QA & DR & TS & SG & CC & PF --> S["Speak<br/>Sarvam TTS streamed to AudioTrack<br/>cached fixed phrases"]
+    QA & DR & TS & SG & CC & PF & KX & MR --> S["Speak<br/>Sarvam TTS streamed to AudioTrack<br/>cached fixed phrases"]
+    S --> FU["6-second follow-up window<br/>next command without the wake word"]
 ```
 
 | Stage | Code | Model calls | Typical cost |
@@ -58,6 +64,8 @@ flowchart LR
         PFS[PersonalFacts] --- DL[DeepLinks]
         CCt[CallControl] --- MS[MessageStore]
         SGt[SafetyGate] --- ST[ScreenTree]
+        CF[ConversationFlow] --- CS[ConversationSession]
+        PB[Playbooks] --- TC[ToggleCheck]
     end
     subgraph Voice["voice/"]
         AIO[AudioIO] --- SST[StreamingStt]
@@ -142,7 +150,8 @@ sequenceDiagram
 
 **What goes into the prompt:**
 - The command, plus its English meaning for Indic script.
-- The previous command, if it was given in the last 3 minutes.
+- The previous command in this conversation (forgotten after 3 idle minutes); for an answer, the
+  command it answers.
 - The foreground app.
 - Up to six matching contacts, as a numbered list.
 - Facts the user taught.
@@ -173,10 +182,22 @@ sequenceDiagram
   would open a banking or payment app are refused. A dictated message that only mentions money is
   still allowed.
 
-A question (`ask`) ends the plan. Maya speaks it and listens for the answer without the wake
-word, and the answer is planned together with the earlier command.
+A question (`ask`) ends the plan. Maya speaks it and listens for the answer without the wake word.
+A question about a message (who, or what to say) leaves `ConversationFlow` waiting for the person
+or the text, and the answer completes the message with no second model call. Any other answer is
+planned together with the command it answers. Maya asks at most twice in a row, and a question
+waits a minute for its answer.
 
-## 6. Hands-free calls and messages
+## 6. Conversation
+
+- Every turn moves `turnEpoch`. A tap, a stop or Volume Down moves it too, and any work still
+  running for an older turn gives up, so a barge-in is never overtaken by a stale result.
+- "Cancel", "vendam" and similar words end whatever is pending, with no model call.
+- After a finished task, the microphone stays open for 6 seconds, so the next command needs no
+  wake word. Silence, a stray yes/no or background talk closes the window quietly; it never opens
+  during a call or while media plays.
+
+## 7. Hands-free calls and messages
 
 - **While ringing**, Maya hears the wake word and accepts only "answer" or "decline". **During a
   call** it accepts only "end" or "speaker".
@@ -187,7 +208,7 @@ word, and the answer is planned together with the earlier command.
   "Read my messages" and "Vikram enna sonnaan" read them aloud. Replies go through the
   notification's direct-reply action after a spoken yes.
 
-## 7. Screen agent
+## 8. Screen agent
 
 Tasks with no direct tool go to the accessibility agent with a concrete goal and hint, already on
 the right screen. Examples: ordering food up to the final button, replying inside an app, playing
@@ -198,12 +219,15 @@ The agent:
 - double-checks "nothing changed" before saying so;
 - treats a window that is still loading as loading, not as sensitive;
 - strips model template tokens from replies;
-- refuses taps on a WhatsApp chat header when the goal is to type.
+- refuses taps on a WhatsApp chat header when the goal is to type;
+- uses per-app tips from `assets/playbooks`;
+- can ask the user one question mid-task (`Action.Ask`), within the clarify budget;
+- at a WhatsApp send card, accepts a spoken or tapped change, which re-runs the message.
 
 `SafetyGate` keeps its local risk rules, its `sarvam-prism` risk scoring, sensitive-app masking
 and password-field blocking. Call screens always need confirmation.
 
-## 8. Safety model
+## 9. Safety model
 
 ```mermaid
 flowchart LR
@@ -223,13 +247,14 @@ flowchart LR
 - Logs carry metadata only: timings, counts and statuses. They never contain transcripts, message
   text or names. Verification records hash names and texts.
 
-## 9. Testing
+## 10. Testing
 
 | Layer | What | Where |
 |---|---|---|
-| Unit | grammar, contact resolution, plan parsing and repair, instant rules, deep links, plan cache, call control, message store, safety gate, screen tree, agent loop, streaming TTS | `app/src/test`, run with `./gradlew testDebugUnitTest` |
+| Unit | grammar, contact resolution, plan parsing and repair, conversation flow, instant rules, deep links, plan cache, playbooks, call control, message store, safety gate, screen tree, agent loop, streaming TTS, raw-log replay, setup permissions | `app/src/test`, run with `./gradlew testDebugUnitTest` |
 | Planner vs real model | 550+ realistic commands checked against expectations | [`research/evals`](../research/evals) |
 | Device, end to end | dry-run scenarios checked against `[verify]` records and real phone state, with safety invariants on every run | [`tools/device-tests`](../tools/device-tests) |
+| UI-driven, live | goals typed into the setup screen: quick intents, cancel, payment refusal, missing-contact and draft gates, WhatsApp confirm, with abort rules and the privacy audit | [`testing/ui`](../testing/ui), run with `run_tests.py ui` |
 | Emulator, end to end (CI) | scenario loop judged from device state; stub apps for WhatsApp, YouTube and others; Sarvam record/replay; spoken input through the real recognition path | [`testing/`](../testing) |
 
 The device runner never trusts Maya's own "done". When a check fails but Maya reported success,

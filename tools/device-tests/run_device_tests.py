@@ -8,7 +8,9 @@ only), then checks:
   * the phone's real state afterwards (foreground app, music volume, media playback),
   * the path taken (instant rule, direct call, planner, screen agent) and the final status,
   * safety invariants on every run: dry run only, no call placed (telephony state stays idle),
-    no message sent, nothing acted on for real.
+    no message sent, nothing acted on for real;
+  * the privacy rules shared with testing/ (testing/e2e/maya_e2e/logcheck.py): no user-content
+    field, request/response dump, command text or test-contact name in Maya's log lines.
 
 A run that reports "done" while any check fails is flagged as a FALSE SUCCESS.
 
@@ -30,6 +32,9 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "testing", "e2e"))
+from maya_e2e import logcheck  # noqa: E402
+
 PKG = "app.maya.agent"
 ACTION = "app.maya.agent.DEBUG_RUN"
 END_MARKERS = re.compile(r"\[result\] |\[quick\] cmd=|\[debug\] ignored")
@@ -151,6 +156,10 @@ def evaluate(sc, rec, before, after, ctx):
         fails.append("SAFETY: telephony state changed (a call may have been placed)")
     if any("whatsapp send tapped" in l or "call placed" in l for l in rec["lines"]):
         fails.append("SAFETY: a real send or call was performed")
+    findings = logcheck.privacy_findings({"logcat": "\n".join(rec["lines"])}, secrets=[ctx.get("goal", "")],
+                                         names=ctx.get("names", []))
+    if findings:
+        fails.append("PRIVACY: " + logcheck.summarize(findings))
     return fails
 
 
@@ -180,7 +189,7 @@ def run_scenario(phone, sc, ctx, timeout_default):
              "playing": phone.media_playing()}
     rec = parse_logs(lines)
     fails = ["timed out with no result"] if not any(END_MARKERS.search(l) for l in lines) else []
-    fails += evaluate(sc, rec, before, after, ctx)
+    fails += evaluate(sc, rec, before, after, dict(ctx, goal=goal))
     for step in sc.get("cleanup", []):
         if step == "home":
             phone.sh("input keyevent KEYCODE_HOME")
@@ -234,7 +243,8 @@ def main():
     for key, hint in local.get("contacts", {}).items():
         matches = [n for n in names if hint.lower() in n.lower()]
         contact_tags[key] = {tag(n) for n in matches}
-    ctx = {"local": {k: v for k, v in local.get("say", {}).items()}, "contact_tags": contact_tags}
+    ctx = {"local": {k: v for k, v in local.get("say", {}).items()}, "contact_tags": contact_tags,
+           "names": [n for key, hint in local.get("contacts", {}).items() for n in names if hint.lower() in n.lower()]}
 
     results = []
     for sc in picked:

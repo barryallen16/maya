@@ -13,6 +13,13 @@ class QuickIntentsTest {
         assertEquals(QuickCommand.SetTimer(30), QuickIntents.match("30 sec timer"))
         assertEquals(QuickCommand.SetTimer(3600), QuickIntents.match("set a timer for 1 hour"))
         assertEquals(QuickCommand.SetTimer(5400), QuickIntents.match("set a timer for 1 hour 30 minutes"))
+        assertEquals(QuickCommand.SetTimer(1500), QuickIntents.match("Set timer for 25 minutes."))
+        assertEquals(QuickCommand.SetTimer(1500), QuickIntents.match("Set timer for 25 minutes"))
+        assertEquals(QuickCommand.SetTimer(1500), QuickIntents.match("25 minute timer"))
+        assertEquals(QuickCommand.SetTimer(1500), QuickIntents.match("25-minute timer"))
+        assertEquals(QuickCommand.SetTimer(1500), QuickIntents.match("set a 25 min timer"))
+        assertEquals(QuickCommand.SetTimer(1500), QuickIntents.match("timer for 25 minutes"))
+        assertEquals(QuickCommand.SetTimer(300), QuickIntents.match("5-min timer"))
         assertNull(QuickIntents.match("cancel the 10 minute timer"))
     }
 
@@ -22,6 +29,7 @@ class QuickIntentsTest {
         assertEquals(QuickCommand.SetAlarm(18, 0), QuickIntents.match("alarm at 6 pm"))
         assertNull(QuickIntents.match("cancel the alarm at 7 am"))
         assertEquals(QuickCommand.SetAlarmIn(300), QuickIntents.match("set an alarm in 5 minutes"))
+        assertEquals(QuickCommand.SetAlarmIn(300), QuickIntents.match("set an alarm in 5-minutes"))
         assertNull(QuickIntents.match("message Ravi that the alarm went off at 3"))
     }
 
@@ -250,5 +258,26 @@ class QuickIntentsTest {
         assertEquals("android.settings.BLUETOOTH_SETTINGS", (QuickIntents.match("bluetooth settings open pannu") as QuickCommand.OpenSettings).action)
         assertEquals("android.settings.WIFI_SETTINGS", (QuickIntents.match("wifi settings kaattu") as QuickCommand.OpenSettings).action)
         assertNull(QuickIntents.match("bluetooth settings open panni headset connect pannu"))
+    }
+
+    @Test
+    fun matchesRelativeAlarmWithinBounds() {
+        assertEquals(QuickCommand.SetAlarmIn(1800), QuickIntents.match("alarm in 30 minutes"))
+        assertEquals(QuickCommand.SetAlarmIn(1800), QuickIntents.match("wake me up in half an hour"))
+        assertEquals(QuickCommand.SetAlarmIn(3600), QuickIntents.match("alarm in an hour"))
+        assertEquals(QuickCommand.SetAlarmIn(60), QuickIntents.match("alarm in 1 minute"))
+        assertEquals(QuickCommand.SetAlarmIn(86400), QuickIntents.match("alarm in 24 hours"))
+        assertNull(QuickIntents.match("alarm in 30 seconds"))
+        assertNull(QuickIntents.match("alarm in 59 seconds"))
+        assertNull(QuickIntents.match("alarm in 25 hours"))
+        assertNull(QuickIntents.match("alarm in 86401 seconds"))
+    }
+
+    @Test
+    fun matchesNavigateAndRejectsBlockedVerbInPlace() {
+        assertEquals(QuickCommand.Navigate("marina beach"), QuickIntents.match("navigate to Marina Beach"))
+        assertEquals(QuickCommand.Navigate("t nagar"), QuickIntents.match("T Nagar-ku vazhi kaattu"))
+        assertNull(QuickIntents.match("navigate to search mall"))
+        assertNull(QuickIntents.match("navigate to Marina Beach and play music"))
     }
 }

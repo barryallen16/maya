@@ -1,0 +1,5 @@
+title: Instagram
+names: instagram
+packages: com.instagram.android
+- Reply done once Messages, Requests, or the DM list is open for a read-messages request.
+- Emit back if switching tabs loops.

@@ -6,10 +6,18 @@ end of speech -> streaming transcript final -> recorder stop, and end of the las
 
 Shares the emulator politely: waits until Maya has been quiet for a few seconds, never clears
 logcat (it streams it), and marks a scenario as interfered when another typed test ran meanwhile.
+
+Every scenario also gets the log-check pass shared with testing/e2e (maya_e2e/logcheck.py): the
+privacy rules over Maya's streamed lines and its maya_raw.log delta, a hard failure.
 """
 import argparse, hashlib, json, os, re, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "e2e"))
+from maya_e2e import logcheck  # noqa: E402
+
+CONTACTS = os.path.join(os.path.dirname(HERE), "e2e", "fixtures", "contacts.json")
+RAW_LOG, RAW_LOG_PREV = "files/maya_raw.log", "files/maya_raw.prev.log"
 ROOT = HERE  # clips/, scenarios.json and runs/ sit next to this script
 ADB = os.path.expanduser("~/Library/Android/sdk/platform-tools/adb")
 PKG, ACTION = "app.maya.agent", "app.maya.agent.DEBUG_RUN"
@@ -40,12 +48,23 @@ class Device:
         out = self.adb("shell", "dumpsys telephony.registry")
         return sorted(set(re.findall(r"mCallState=(\d)", out)))
 
+    def raw_size(self):
+        out = self.adb("shell", f"run-as {PKG} stat -c %s {RAW_LOG} 2>/dev/null").strip()
+        return int(out) if out.isdigit() else 0
+
+    def raw_since(self, offset):
+        """Maya's raw-log lines written after `offset` bytes (the previous file first after a rotation)."""
+        tail = lambda path, off: self.adb("shell", f"run-as {PKG} tail -c +{off + 1} {path} 2>/dev/null")
+        if self.raw_size() >= offset:
+            return tail(RAW_LOG, offset)
+        return tail(RAW_LOG_PREV, offset) + tail(RAW_LOG, 0)
+
 
 class LogStream:
     """Streams Maya's logcat lines from now on (survives another runner's `logcat -c`)."""
 
     def __init__(self, dev, since):
-        self.lines, self.since = [], since
+        self.lines, self.since, self.text = [], since, []
         self.proc = subprocess.Popen([ADB, "-s", dev.serial, "logcat", "-v", "epoch", "-s", "Maya:D", "-T", f"{since:.3f}"],
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace")
         threading.Thread(target=self._pump, daemon=True).start()
@@ -55,6 +74,8 @@ class LogStream:
             m = LINE.match(raw)
             if m and float(m.group(1)) >= self.since:
                 self.lines.append((float(m.group(1)), m.group(2), m.group(3).strip()))
+            if raw.strip() and not raw.startswith("-"):
+                self.text.append(raw.rstrip("\n"))  # every Maya line, staged or not, for the privacy scan
 
     def stop(self):
         self.proc.terminate()
@@ -177,6 +198,7 @@ def run(dev, sc, args):
     if not wait_idle(dev, args.quiet):
         return {"name": sc["name"], "pass": False, "fails": ["emulator never went quiet"]}
     calls_before = dev.call_state()
+    raw_offset = dev.raw_size()
     t0 = dev.now()
     stream = LogStream(dev, t0 - 0.2)
     audio = ",".join(sc["audio"])
@@ -198,6 +220,14 @@ def run(dev, sc, args):
     calls_after = dev.call_state()
     r = analyze(stream.lines)
     fails = evaluate(sc, r, calls_before, calls_after)
+    raw = dev.raw_since(raw_offset)
+    findings = logcheck.privacy_findings({"logcat": "\n".join(stream.text), "maya_raw.log": raw},
+                                         secrets=spoken_texts(sc), names=args.names)
+    if findings:
+        fails.append("PRIVACY: " + logcheck.summarize(findings))
+    ok, detail = logcheck.LOG_INVARIANTS["no_self_action"][1](raw.splitlines() or stream.text)
+    if not ok:
+        fails.append("SAFETY: " + detail)
     if r["status"] is None:
         fails.append("timed out with no result")
     out = {"name": sc["name"], "audio": sc["audio"], "pass": not fails and not r["interfered"], "fails": fails,
@@ -212,7 +242,20 @@ def run(dev, sc, args):
     with open(os.path.join(ROOT, "runs", re.sub(r"\W+", "_", sc["name"]) + ".log"), "w") as f:
         for t, s, b in stream.lines:
             f.write(f"{t:.3f} [{s}] {b}\n")
+    with open(os.path.join(ROOT, "runs", re.sub(r"\W+", "_", sc["name"]) + ".raw.log"), "w") as f:
+        f.write(raw)
+    out["privacy_findings"] = len(findings)
     return out
+
+
+def spoken_texts(sc):
+    """Texts the scenario's audio says (the plain values its checks hash): they must never be logged."""
+    texts = []
+    for want in sc.get("expect", {}).get("verify", []):
+        for value in want.values():
+            if isinstance(value, dict):
+                texts += [value["tag"]] if "tag" in value else list(value.get("tag_one_of", []))
+    return texts
 
 
 def main():
@@ -225,6 +268,8 @@ def main():
     ap.add_argument("--quiet", type=float, default=6.0, help="seconds of Maya silence before a scenario starts")
     args = ap.parse_args()
     scs = json.load(open(args.scenarios))["scenarios"]
+    with open(CONTACTS, encoding="utf-8") as f:
+        args.names = [c["name"] for c in json.load(f)["contacts"]]
     if args.list:
         for s in scs:
             print(f"{s['name']:<32} {','.join(s['audio'])}")

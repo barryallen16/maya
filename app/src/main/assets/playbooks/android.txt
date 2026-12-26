@@ -1,0 +1,4 @@
+title: App chooser
+packages: android
+- Tap the matching app row. Avoid Clone unless the user asked for it.
+- Never emit open while the chooser is on screen.

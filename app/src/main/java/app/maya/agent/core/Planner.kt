@@ -35,7 +35,12 @@ sealed class PlanStep {
     data class UiTask(val goal: String, val app: String?, val hint: String?) : PlanStep()
 }
 
-data class Plan(val say: String, val steps: List<PlanStep>) {
+/**
+ * [awaiting] is set when the plan is one question about a message (the person or the text is
+ * missing). The answer then goes to [ConversationFlow] in that state and becomes the message
+ * itself, without another planner call that could reword it.
+ */
+data class Plan(val say: String, val steps: List<PlanStep>, val awaiting: FlowState? = null) {
     /** Steps that change something for someone else and need the user's spoken yes first. */
     val needsConfirmation: Boolean get() = steps.any {
         it is PlanStep.Call || it is PlanStep.CallNumber || it is PlanStep.WhatsAppMessage || it is PlanStep.WhatsAppCall ||
@@ -71,8 +76,30 @@ object Planner {
     private val SEARCH_WORDS = Regex("\\b(search|google|thedu|theduu|look up|find)\\b", RegexOption.IGNORE_CASE)
     const val PAYMENT_REFUSAL = "மன்னிக்கவும், payment Maya பண்ணாது."
 
-    /** Payment wording; such commands always go to the planner, whose parse refuses them. */
+    /** Payment wording anywhere; such commands are never replayed from the plan cache. */
     fun mentionsPayment(transcript: String): Boolean = PAYMENT_REQUEST.containsMatchIn(transcript)
+
+    // "... and pay the bill", "message Rahul, then recharge": a payment beside another request.
+    private val COMPOUND_PAYMENT = Regex(
+        "\\b(?:and|then|also|aur|phir)\\s+(?:pay|recharge|transfer|send\\s+\\d|bill)|,\\s*(?:pay|recharge|transfer)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val BALANCE_QUERY = Regex("\\b(?:tell|show|check)\\s+(?:me\\s+)?(?:my\\s+)?(?:bank\\s+)?balance\\b", RegexOption.IGNORE_CASE)
+    // A Tamil quote ending ("... nu Vikram-kku anuppu"): what comes before it is a message.
+    private val QUOTED_MESSAGE = Regex("[\\s-](?:nu|appadinnu|ன்னு|னு)\\s+\\S.*\\b(?:anuppu|sollu|kelu|bhejo|அனுப்பு|சொல்லு)\\b", RegexOption.IGNORE_CASE)
+
+    /**
+     * A request to move money, checked before any model call so it is refused even offline. Only
+     * clear cases count: when the payment words could be the text of a message ("message pannu
+     * GPay la panam anuppitten", "I'll pay you tomorrow nu anuppu"), the planner decides and
+     * [parse] still refuses anything that is not a plain message.
+     */
+    fun isPaymentRequest(transcript: String): Boolean {
+        val text = transcript.trim()
+        if (text.isEmpty() || !PAYMENT_REQUEST.containsMatchIn(text)) return false
+        if (BALANCE_QUERY.containsMatchIn(text) || COMPOUND_PAYMENT.containsMatchIn(text)) return true
+        return !MESSAGE_VERB.containsMatchIn(text) && !QUOTED_MESSAGE.containsMatchIn(text)
+    }
     private val GLOBALS = setOf("back", "home", "recents", "notifications", "quick_settings", "screenshot", "lock", "power")
 
     val SYSTEM_PROMPT = """
@@ -201,12 +228,25 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         // A call or message the model could not complete (no person, no text) becomes a question
         // instead of a blind hand-off to the screen agent.
         var missing: PlanStep.Ask? = null
+        // The message state behind each question asked about a message, by identity.
+        val awaiting = java.util.IdentityHashMap<PlanStep, FlowState>()
+        fun askFor(question: String, contact: Int?, text: String?): PlanStep.Ask =
+            PlanStep.Ask(question).also { awaiting[it] = FlowState.DraftingMessage(contact = contact?.let(contactNames::getOrNull)?.takeIf { n -> n.isNotBlank() }, draft = text) }
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             var step = parseStep(o, contactNames, appPackages)
             if (step == null) {
-                missing = missing ?: missingDetail(o, contactNames)
+                if (missing == null) {
+                    missing = missingDetail(o, contactNames)?.let { ask ->
+                        // Text that was really spoken is kept, so only the person is asked for.
+                        val text = o.optString("text").trim().takeIf { t -> t.isNotEmpty() && transcript != null && textCameFrom(t, transcript) }
+                        if (o.optString("tool").trim().lowercase() == "whatsapp_message") askFor(ask.question, null, text?.let(::stripQuoteMarker)) else ask
+                    }
+                }
                 continue
+            }
+            if (step is PlanStep.Ask && o.optString("tool").trim().lowercase() == "whatsapp_message") {
+                step = askFor(step.question, contactIndexOf(o, contactNames), null)
             }
             val pending = linkFallback
             linkFallback = null
@@ -238,14 +278,14 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 step = step.copy(text = stripQuoteMarker(step.text))
             }
             if (step is PlanStep.WhatsAppMessage && transcript != null && isWholeCommand(step.text, transcript)) {
-                step = PlanStep.Ask("என்ன message அனுப்பணும்?")
+                step = askFor("என்ன message அனுப்பணும்?", step.contactIndex, null)
             }
             // The text must be what the user just said. Only an explicit correction ("illa, Akka-kku
             // anuppu") may reuse the previous command's text; anything else would send old words.
             if (step is PlanStep.WhatsAppMessage && transcript != null && !textCameFrom(step.text, transcript) &&
                 !(previous != null && CORRECTION.containsMatchIn(transcript) && textCameFrom(step.text, previous))
             ) {
-                step = PlanStep.Ask("என்ன message அனுப்பணும்?")
+                step = askFor("என்ன message அனுப்பணும்?", step.contactIndex, null)
             }
             if (step is PlanStep.ReplyMessage) step = step.copy(text = stripQuoteMarker(step.text))
             if (step is PlanStep.ReplyMessage && transcript != null && isWholeCommand(step.text, transcript)) {
@@ -286,7 +326,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             steps.none { it is PlanStep.OpenApp && it.packageName != "com.whatsapp" } &&
             steps.none { it is PlanStep.AppLink }
         ) {
-            return Plan("", listOf(PlanStep.Ask("யாருக்கு அனுப்பணும்?")))
+            return Plan("", listOf(PlanStep.Ask("யாருக்கு அனுப்பணும்?")), FlowState.DraftingMessage(contact = null, draft = null))
         }
         // whatsapp_message and whatsapp_call open the chat themselves; a WhatsApp launch before them is a stray step.
         if (steps.any { it is PlanStep.WhatsAppMessage || it is PlanStep.WhatsAppCall }) {
@@ -296,14 +336,22 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         if (steps.any { it is PlanStep.Say } && (transcript == null || !SEARCH_WORDS.containsMatchIn(transcript))) {
             steps.removeAll { it is PlanStep.WebSearch }
         }
-        if (steps.isEmpty()) return missing?.let { Plan("", listOf(it)) }
+        if (steps.isEmpty()) return missing?.let { Plan("", listOf(it), awaiting[it]) }
         // A question ends the plan: nothing after it can be right before the user answers.
         val askAt = steps.indexOfFirst { it is PlanStep.Ask }
-        val kept = if (askAt >= 0) listOf(steps[askAt]) else steps
-        return Plan(say, kept.take(MAX_STEPS))
+        if (askAt >= 0) return Plan(say, listOf(steps[askAt]), awaiting[steps[askAt]])
+        return Plan(say, steps.take(MAX_STEPS))
     }
 
     private val PERSON_TOOLS = setOf("call", "whatsapp_message", "whatsapp_call", "reply_message")
+
+    /** The offered contact a raw step points at, by number or by a clear name match, or null. */
+    private fun contactIndexOf(o: JSONObject, contactNames: List<String>): Int? {
+        val c = o.opt("contact")?.toString()?.trim() ?: return null
+        Regex("^(\\d+)").find(c)?.groupValues?.get(1)?.toIntOrNull()?.let { n -> return (n - 1).takeIf { n in 1..contactNames.size } }
+        val best = contactNames.withIndex().filter { it.value.isNotBlank() }.maxByOrNull { ContactResolver.score(c, it.value) } ?: return null
+        return best.index.takeIf { ContactResolver.score(c, best.value) >= 0.9 }
+    }
 
     /** The question to ask when a step for a person was dropped for a missing detail, or null. */
     private fun missingDetail(o: JSONObject, contactNames: List<String>): PlanStep.Ask? {
@@ -322,7 +370,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
     }
 
     /** Tamil quotes end with "nu"/"appadinnu" ("saapadu ready nu anuppu"); it is not part of the message. */
-    private fun stripQuoteMarker(text: String): String =
+    fun stripQuoteMarker(text: String): String =
         text.replace(Regex("[\\s-]+(?:nu|appadinnu|apdinnu|apdinu|ன்னு|னு)[.!]?$", RegexOption.IGNORE_CASE), "").trim()
 
     private fun PlanStep.opensScreen(): Boolean = this is PlanStep.OpenApp || this is PlanStep.SettingsPanel || this is PlanStep.AppLink ||

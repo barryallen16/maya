@@ -27,7 +27,12 @@ import java.io.IOException
 class StreamingTts(
     private val apiKey: String,
     private val http: OkHttpClient = SarvamClient.sharedHttpClient,
+    /** The API origin; only debug builds can point it at the local Sarvam mock ([SarvamEndpoint]). */
     private val baseUrl: String = SarvamEndpoint.baseUrl,
+    /**
+     * Metadata-only lines without a source prefix: the caller logs them under its own tag, and the
+     * latency tools match `[tts_stream] first_audio ms=`.
+     */
     private val onLog: ((String) -> Unit)? = null,
 ) {
     /**
@@ -51,8 +56,9 @@ class StreamingTts(
     fun stop() {
         stopped = true
         call?.cancel()
-        // AudioTrack.stop interrupts a blocked write, so the speaking thread notices without delay.
-        synchronized(lock) { track?.let { runCatching { it.pause(); it.stop() } } }
+        // AudioTrack.stop interrupts a blocked write, so the speaking thread notices without delay;
+        // flush first so the audio already queued in the track is dropped, not played out.
+        synchronized(lock) { track?.let { runCatching { it.pause(); it.flush(); it.stop() } } }
     }
 
     fun speak(
@@ -78,8 +84,12 @@ class StreamingTts(
         val response = try {
             c.execute()
         } catch (e: IOException) {
-            onLog?.invoke("stream_tts connect_failed type=${e.javaClass.simpleName} ms=${System.currentTimeMillis() - start}")
+            call = null
+            onLog?.invoke("connect_failed type=${e.javaClass.simpleName} ms=${System.currentTimeMillis() - start}")
             return result(null, SAMPLE_RATE, false, -1)
+        } catch (t: Throwable) {
+            call = null
+            throw t
         }
         val assembler = PcmStreamAssembler()
         val whole = ByteArrayOutputStream()
@@ -91,7 +101,7 @@ class StreamingTts(
             response.use { resp ->
                 if (!resp.isSuccessful) {
                     // Metadata only: the error body can echo the spoken text.
-                    onLog?.invoke("stream_tts http=${resp.code} ms=${System.currentTimeMillis() - start}")
+                    onLog?.invoke("http=${resp.code} ms=${System.currentTimeMillis() - start}")
                     return result(null, rate, false, -1)
                 }
                 val input = resp.body?.byteStream() ?: return result(null, rate, false, -1)
@@ -108,11 +118,19 @@ class StreamingTts(
                         beforeFirstAudio()
                         if (aborted()) return result(null, rate, false, -1)
                         val opened = openTrack(rate) ?: return result(null, rate, false, -1)
-                        audioTrack = opened
-                        synchronized(lock) { track = opened }
-                        opened.play()
+                        // Publish and start the track under the lock stop() takes, so a stop that
+                        // lands while the track opens either sees it or prevents it from playing.
+                        synchronized(lock) {
+                            if (aborted()) {
+                                runCatching { opened.release() }
+                                return result(null, rate, false, -1)
+                            }
+                            audioTrack = opened
+                            track = opened
+                            opened.play()
+                        }
                         firstAudioMs = System.currentTimeMillis() - start
-                        onLog?.invoke("stream_tts first_audio ms=$firstAudioMs rate=$rate")
+                        onLog?.invoke("first_audio ms=$firstAudioMs rate=$rate")
                         opened
                     }
                     if (!writeFully(t, pcm, ::aborted)) return result(null, rate, true, firstAudioMs)
@@ -123,16 +141,23 @@ class StreamingTts(
             // A streaming track only starts once its buffer is full; trailing silence guarantees that
             // for short phrases and lets the real audio drain past the play head before we stop.
             writeFully(t, ByteArray(t.bufferSizeInFrames * 2), ::aborted)
-            val deadline = System.currentTimeMillis() + framesWritten * 1000L / rate + DRAIN_MARGIN_MS
+            // Blocking writes keep at most one buffer ahead of the play head, so draining normally
+            // takes well under a second; the cap stops a stalled track from holding the turn.
+            val deadline = System.currentTimeMillis() + minOf(framesWritten * 1000L / rate + DRAIN_MARGIN_MS, MAX_DRAIN_WAIT_MS)
             while (!aborted() && System.currentTimeMillis() < deadline) {
                 if (isDrained(t.playbackHeadPosition.toLong() and 0xFFFFFFFFL, framesWritten)) break
-                Thread.sleep(DRAIN_POLL_MS)
+                try {
+                    Thread.sleep(DRAIN_POLL_MS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
             }
             val complete = !aborted()
-            onLog?.invoke("stream_tts done ms=${System.currentTimeMillis() - start} frames=$framesWritten complete=$complete")
+            onLog?.invoke("done ms=${System.currentTimeMillis() - start} frames=$framesWritten complete=$complete")
             return result(if (complete) whole.toByteArray() else null, rate, true, firstAudioMs)
         } catch (e: IOException) {
-            onLog?.invoke("stream_tts read_failed type=${e.javaClass.simpleName} started=${audioTrack != null}")
+            onLog?.invoke("read_failed type=${e.javaClass.simpleName} started=${audioTrack != null}")
             return result(null, rate, audioTrack != null, firstAudioMs)
         } finally {
             // Every exit, early or not, releases the track so no half-played clip keeps sounding.
@@ -148,6 +173,8 @@ class StreamingTts(
 
     private fun openTrack(sampleRate: Int): AudioTrack? = runCatching {
         val minBuf = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        // A negative size is an error code for a rate this device cannot play.
+        if (minBuf <= 0) return null
         val bufferBytes = maxOf(minBuf, sampleRate * 2 * TRACK_BUFFER_MS / 1000)
         val t = AudioTrack.Builder()
             .setAudioAttributes(
@@ -195,6 +222,7 @@ class StreamingTts(
         private const val TRACK_BUFFER_MS = 300
         private const val START_THRESHOLD_MS = 80
         private const val DRAIN_MARGIN_MS = 1_500L
+        private const val MAX_DRAIN_WAIT_MS = 4_000L
         private const val DRAIN_POLL_MS = 20L
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
@@ -282,8 +310,12 @@ class PcmStreamAssembler {
             if (startsWith(b, pos, "data")) return body
             if (startsWith(b, pos, "fmt ") && size >= 8) {
                 if (body + 8 > b.size) return null
-                sampleRate = le32(b, body + 4).toInt()
+                // A corrupt header must not open the track at a rate no voice uses.
+                val parsed = le32(b, body + 4).toInt()
+                if (parsed in 8_000..48_000) sampleRate = parsed
             }
+            // A chunk this large cannot end within the header limit, so no data chunk follows it there.
+            if (size >= MAX_HEADER_BYTES.toLong()) return null
             val next = body + size + (size and 1L)
             if (next > MAX_HEADER_BYTES) return null
             pos = next.toInt()

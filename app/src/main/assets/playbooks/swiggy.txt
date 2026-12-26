@@ -1,0 +1,6 @@
+title: Swiggy
+names: swiggy, instamart
+packages: in.swiggy.android
+- Use the search bar at the top, open the restaurant, and tap "ADD" on the requested item.
+- If a customization sheet opens, pick the requested options and tap "Add item" or "Continue".
+- Stop at the cart or payment screen and confirm with the user before placing an order.

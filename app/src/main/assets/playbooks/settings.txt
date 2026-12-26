@@ -1,0 +1,7 @@
+title: Settings
+names: settings, setting
+words: wifi, wi fi, bluetooth, display, brightness, battery, hotspot, airplane mode
+packages: com.android.settings, com.oplus.wirelesssettings
+- Reply done if the requested settings screen is already open.
+- Never toggle Wi-Fi or Bluetooth off unless the user asked to turn it off.
+- Use "Search settings" for pages not on the first screen, and prefer the exact title match.

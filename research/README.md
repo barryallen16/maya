@@ -25,6 +25,7 @@ citations are in [references.md](references.md).
 | [17](17-on-device-planner.md) | Can a small local model replace the cloud planner? | 5 models × 340 cases, phone estimate |
 | [18](18-direction.md) | **The chosen direction**, with expected gains | Synthesis of 13–17 |
 | [19](19-real-apps-and-hardware.md) | Covering real apps and real hardware, and spending Sarvam credits only where needed | Test tiers, from hermetic emulator to a test phone |
+| [20](20-planner-designs.md) | One planner: direct tool steps or reply/ask/run decisions | 128 commands, both designs, real model |
 
 Runnable evaluations are in [`evals/`](evals/). They need `SARVAM_API_KEY` and run requests one
 at a time, because API keys are rate-limited. Raw device logs are kept out of this repository

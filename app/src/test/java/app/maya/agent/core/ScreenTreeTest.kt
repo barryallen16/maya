@@ -139,6 +139,19 @@ class ScreenTreeTest {
     }
 
     @Test
+    fun matchesContentTreatsFlippedSwitchAsChange() {
+        val off = ScreenTree(
+            packageName = "com.android.settings",
+            nodes = listOf(
+                ScreenNode(1, "com.android.settings", "Wi-Fi", "Switch", "android:id/switch_widget", Bounds(0, 0, 500, 80), true, false, false, checkable = true, checked = false),
+            ),
+        )
+        val on = off.copy(nodes = off.nodes.map { it.copy(checked = true) })
+        assertFalse(off.matchesContent(on))
+        assertTrue(on.matchesContent(on.copy()))
+    }
+
+    @Test
     fun extractsTypedDraftIgnoringHintText() {
         val withHint = ScreenTree(
             packageName = "com.whatsapp",

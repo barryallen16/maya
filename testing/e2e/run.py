@@ -6,8 +6,10 @@
   python3 testing/e2e/run.py --offline             # only scenarios that need no Sarvam request
   python3 testing/e2e/run.py --list
 
-Writes artifacts/<run-id>/{summary.json, junit.xml, report.md, <scenario>/...} and exits 1 when
-any scenario fails or errors (2 when the device is not usable), so CI can gate on it.
+Every scenario also gets the log-check pass (maya_e2e/logcheck.py): the privacy rules over the
+logcat lines from Maya's process and its maya_raw.log delta (a hard failure, never retried), and
+the log invariants. Writes artifacts/<run-id>/{summary.json, junit.xml, report.md, <scenario>/...}
+and exits 1 when any scenario fails or errors (2 when the device is not usable), so CI can gate on it.
 """
 import argparse
 import tempfile
@@ -93,15 +95,17 @@ def main():
             "started": int(time.time()), "selection": len(picked)}
     print(f"[e2e] run {run_id}: {len(picked)} scenario(s) on {args.serial}; capabilities: "
           + ", ".join(k for k, v in caps.items() if v), flush=True)
+    with open(os.path.join(HERE, "fixtures", "contacts.json"), encoding="utf-8") as f:
+        names = [c["name"] for c in json.load(f)["contacts"]]
     run = R.Runner(dev, out_dir, caps, ledger, redact=[setup.read_key()], pace=args.pace,
-                   log=lambda m: print(m, flush=True))
+                   log=lambda m: print(m, flush=True), names=names)
 
     results = []
     for rep in range(args.repeat):
         for sc in picked:
             res = run.run(sc)
             tries = 1
-            while res["verdict"] in ("fail", "error") and tries <= args.retries:
+            while res["verdict"] in ("fail", "error") and not res.get("hard_fail") and tries <= args.retries:
                 tries += 1
                 print(f"  retry {sc['id']} ({res['verdict']}: {'; '.join(res['reasons'])[:120]})", flush=True)
                 first = res

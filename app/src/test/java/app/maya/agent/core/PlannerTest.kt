@@ -332,4 +332,35 @@ class PlannerPlainOpenTest {
         assertNull(Planner.plainOpenTarget("YouTube la anirudh songs podu"))
         assertNull(Planner.plainOpenTarget("open the door and call amma"))
     }
+
+    @Test
+    fun paymentGateRefusesClearPaymentsBeforeAnyModelCall() {
+        listOf(
+            "Amma-ku 500 rupees GPay pannu", "electricity bill pay pannu", "pay 200 rs to ram", "tell me my bank balance",
+            "send message to Rahul and pay electricity bill", "current bill kattu", "Vikram-kku 500 rupees anuppu",
+        ).forEach { assertTrue(it, Planner.isPaymentRequest(it)) }
+        // Payment words that may be the text of a message go to the planner; parse decides.
+        listOf(
+            "Vikram-ku message pannu GPay la panam anuppitten", "I'll pay you tomorrow nu Vikram-kku anuppu",
+            "Vikram-kku message pannu naalaikku 500 rupees tharen", "open youtube and search tamil songs",
+        ).forEach { assertFalse(it, Planner.isPaymentRequest(it)) }
+    }
+
+    @Test
+    fun aQuestionAboutAMessageCarriesTheDraftingState() {
+        val names = listOf("Vikram", "Amma")
+        val noText = Planner.parse("""{"say":"","steps":[{"tool":"whatsapp_message","contact":1}]}""", names, emptySet(), "Vikram-kku message pannu")!!
+        assertTrue(noText.steps.single() is PlanStep.Ask)
+        assertEquals(FlowState.DraftingMessage(contact = "Vikram", draft = null), noText.awaiting)
+
+        val echoed = Planner.parse("""{"say":"","steps":[{"tool":"whatsapp_message","contact":2,"text":"Amma-kku message pannu"}]}""", names, emptySet(), "Amma-kku message pannu")!!
+        assertEquals(FlowState.DraftingMessage(contact = "Amma", draft = null), echoed.awaiting)
+
+        val nobody = Planner.parse("""{"say":"","steps":[{"tool":"whatsapp_message","contact":9,"text":"naan late-aa varen"}]}""", names, emptySet(), "Karthik-kku message pannu naan late-aa varen nu")!!
+        assertEquals(FlowState.DraftingMessage(contact = null, draft = "naan late-aa varen"), nobody.awaiting)
+
+        val timer = Planner.parse("""{"say":"","steps":[{"tool":"set_timer","seconds":0}]}""", names, emptySet(), "timer vai")!!
+        assertTrue(timer.steps.single() is PlanStep.Ask)
+        assertEquals(null, timer.awaiting)
+    }
 }

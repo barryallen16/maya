@@ -20,6 +20,7 @@ def summarize(results):
         **{k: counts.get(k, 0) for k in ORDER},
         "flaky_passes": flaky,
         "requests": sum(r.get("requests", 0) for r in results),
+        "privacy_failures": [r["id"] for r in results if r.get("hard_fail")],
         "seconds": round(sum(r.get("seconds", 0) for r in results), 1),
         "top_reasons": reasons.most_common(8),
     }
@@ -70,8 +71,11 @@ def write_markdown(path, results, s, meta):
     lines = [f"# Maya E2E run {meta['run_id']}", "",
              f"{s['pass']} passed, {s['fail']} failed, {s['error']} errors, {s['skip']} skipped "
              f"(of {s['total']}) in {s['seconds']}s; {s['requests']} Sarvam requests.", "",
-             f"Device `{meta['serial']}` ({meta.get('device', '')}), APK sha256 `{meta.get('apk_sha256', '')[:12]}`, "
-             f"verdicts from emulator state only (first pass).", ""]
+             f"Device `{meta['serial']}` ({meta.get('device', '')}), APK sha256 `{meta.get('apk_sha256', '')[:12]}`. "
+             f"Behaviour verdicts come from emulator state; the log-check pass adds the privacy rules (hard "
+             f"failures) and the log invariants.", ""]
+    if s.get("privacy_failures"):
+        lines += ["**Privacy failures (Maya logged user content):** " + ", ".join(s["privacy_failures"]), ""]
     if s["flaky_passes"]:
         lines += ["Passed only on retry (flaky): " + ", ".join(s["flaky_passes"]), ""]
     if s["top_reasons"]:
@@ -80,7 +84,7 @@ def write_markdown(path, results, s, meta):
     if weak:
         lines += ["## Weak passes", "",
                   "These passed on state alone, but state cannot see their main outcome (dry-run sends, spoken answers); "
-                  "the log-check phase must cover them: " + ", ".join(weak), ""]
+                  "a `[verify]`-record judge still has to cover them: " + ", ".join(weak), ""]
     lines += ["## Scenarios", "", "| Result | Id | Category | Command | Seconds | Requests | Reasons |", "|---|---|---|---|---|---|---|"]
     for r in results:
         mark = r["verdict"].upper() if r["verdict"] in ("fail", "error") else r["verdict"]

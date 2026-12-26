@@ -35,22 +35,28 @@ import app.maya.agent.core.AppEntry
 import app.maya.agent.core.AppMatcher
 import app.maya.agent.core.CallControl
 import app.maya.agent.core.CallPhase
+import app.maya.agent.core.ConfirmOutcome
 import app.maya.agent.core.MessageStore
 import app.maya.agent.core.ContactEntry
 import app.maya.agent.core.ContactMatch
 import app.maya.agent.core.ContactMatcher
 import app.maya.agent.core.ContactResolution
 import app.maya.agent.core.ContactResolver
+import app.maya.agent.core.ConversationFlow
+import app.maya.agent.core.ConversationSession
 import app.maya.agent.core.DeepLinks
 import app.maya.agent.core.IntentSpec
 import app.maya.agent.core.DirectCommand
 import app.maya.agent.core.DirectCommands
 import app.maya.agent.core.FactCommand
+import app.maya.agent.core.FlowAction
+import app.maya.agent.core.FlowState
 import app.maya.agent.core.PersonalFacts
 import app.maya.agent.core.PlanCache
 import app.maya.agent.core.Plan
 import app.maya.agent.core.PlanStep
 import app.maya.agent.core.Planner
+import app.maya.agent.core.Playbooks
 import app.maya.agent.core.LoopResult
 import app.maya.agent.core.QuickCommand
 import app.maya.agent.core.QuickIntents
@@ -102,12 +108,62 @@ class MayaService : AccessibilityService() {
     @Volatile
     private var activeStreamTts: StreamingTts? = null
 
+    @Volatile
+    private var activeStreamStt: StreamingStt? = null
+
+    /** The follow-up window is recording; a new command, a tap or a stop closes it. */
+    private val followUpOpen = AtomicBoolean(false)
+    private val followUpCancelled = AtomicBoolean(false)
+
+    @Volatile
+    private var followUpClient: SarvamClient? = null
+
+    /** Counts stops, so a start that was scheduled before a stop does not run after it. */
+    private val stopCount = AtomicLong(0L)
+
+    /**
+     * The conversation so far: recent turns, the current contact and draft, the clarify budget and
+     * the turn epoch. A barge-in or stop moves the epoch, so stale work gives up.
+     */
+    private val session = ConversationSession(idleTimeoutMs = SESSION_IDLE_MS)
+
+    /** What Maya is waiting for between turns: a message's person or text, an edit, or an answer. */
+    @Volatile
+    private var flowState: FlowState = FlowState.Idle
+        set(value) {
+            field = value
+            flowSinceMs = System.currentTimeMillis()
+        }
+
+    @Volatile
+    private var flowSinceMs = 0L
+
+    /** The contacts the last question was about, so a one-word answer maps to the right number. */
+    @Volatile
+    private var flowCandidates: List<ContactMatch> = emptyList()
+
+    @Volatile
+    private var cachedDeviceContacts: List<String> = emptyList()
+
+    @Volatile
+    private var cachedContactIndex: ContactMatcher.ContactIndex? = null
+
+    @Volatile
+    private var cachedIndexSavedKey: String = ""
+
+    @Volatile
+    private var deviceContactsCachedAtMs: Long = 0L
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         RawLog.init(this)
         RawLog.log("service", "connected")
-        executor = ActionExecutor(this) { stopped.get() }
+        executor = ActionExecutor(
+            service = this,
+            isStopped = { stopped.get() },
+            ownUiHidden = { hidden -> overlay?.setOverlayHiddenForGesture(hidden) },
+        )
         val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
         val borderless = prefs.getBoolean(MainActivity.KEY_MASCOT_BORDERLESS, false)
         overlay = OverlayController(this).also { ctrl ->
@@ -234,7 +290,7 @@ class MayaService : AccessibilityService() {
                 // call commands, so the caller's voice on the speaker cannot drive the phone.
                 val phase = CallControl.phaseOf(audioMode())
                 if (phase != CallPhase.IDLE) RawLog.log("wake", "call_phase=${phase.name}")
-                if (!running.get() && !recording.get()) {
+                if (!running.get() && !recording.get() && !transcribing.get()) {
                     onMascotTapped()
                 } else {
                     resumeWakeWordIfIdle()
@@ -271,6 +327,10 @@ class MayaService : AccessibilityService() {
      * running task. Used by the debug voice test hook.
      */
     internal fun listenIfIdle(): Boolean {
+        if (cancelFollowUp()) {
+            whenIdle { onMascotTapped() }
+            return true
+        }
         if (running.get() || recording.get() || transcribing.get()) return false
         onMascotTapped()
         return true
@@ -282,9 +342,15 @@ class MayaService : AccessibilityService() {
             return
         }
         if (recording.get()) {
-            audioIO.stopRecording()
+            // A tap while the follow-up window is open means "I want to speak": listen properly.
+            if (cancelFollowUp()) whenIdle { startListening() } else audioIO.stopRecording()
             return
         }
+        startListening()
+    }
+
+    /** Records one spoken command and runs it. */
+    private fun startListening() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             audioIO.playTone(AudioIO.Tone.ERROR)
             Toast.makeText(this, "Grant mic permission in Maya", Toast.LENGTH_SHORT).show()
@@ -305,6 +371,8 @@ class MayaService : AccessibilityService() {
         SarvamClient.prewarm()
         startMicForeground()
         wakeDetector?.pause()
+        // A new turn: anything still running for the previous one gives up.
+        session.bumpEpoch()
         stopped.set(false)
         resetModelTrace()
         speechSeq.incrementAndGet()
@@ -329,130 +397,234 @@ class MayaService : AccessibilityService() {
                 keyterms = sttKeyterms,
                 onPartial = { latestPartial.set(it) },
                 onLog = { RawLog.log("stt_stream", it) },
-            ).also { it.start() }
-            playWakeCue(apiKey)
-            wakeDetector?.pauseAndWait(timeoutMs = 1_500L, isCancelled = { stopped.get() })
-            if (stopped.get()) {
-                stream.close()
-                recording.set(false)
-                resumeWakeWordIfIdle()
-                return@Thread
-            }
-            RawLog.log("mic", "start maxMs=10000 keyterms=${sttKeyterms.size}")
-            val micStartMs = System.currentTimeMillis()
-            val result = audioIO.recordWav(
-                context = this,
-                maxDurationMs = 10_000L,
-                isCancelled = { stopped.get() },
-                onReady = { vibrateWake(durationMs = 20L, amplitude = 120) },
-                onStats = { RawLog.log("mic_stats", it) },
-                onPcm = { stream.sendAudio(it) },
-                // Stop as soon as the server has the whole command, but not on a pause mid-command.
-                externalStop = { stream.hasFinal() && !DirectCommands.looksUnfinished(stream.currentText()) },
-                silenceStopMs = LOCAL_SILENCE_STOP_MS,
-                silenceStopProvider = {
-                    // Once every sentence is final the last partial is stale; before that it is the
-                    // sentence still being spoken.
-                    val heard = if (stream.hasFinal()) stream.currentText() else "${stream.currentText()} ${latestPartial.get()}".trim()
-                    if (heard.isNotEmpty() && DirectCommands.looksUnfinished(heard)) UNFINISHED_SILENCE_STOP_MS
-                    else LOCAL_SILENCE_STOP_MS
-                },
             )
-            val audio = result as? AudioIO.RecordResult.Audio
-            val micMs = System.currentTimeMillis() - micStartMs
-            RawLog.log("mic", "end ms=$micMs bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName} stopped=${stopped.get()}")
-            if ((audio != null || stream.hasFinal()) && !stopped.get()) {
-                transcribing.set(true)
-            }
-            recording.set(false)
-            if (!stopped.get()) {
-                audioIO.playTone(AudioIO.Tone.LISTEN_END)
-            }
-            if (stopped.get()) {
-                transcribing.set(false)
-                stream.close()
-                resumeWakeWordIfIdle()
-                return@Thread
-            }
-            if (audio == null && !stream.hasFinal()) {
-                stream.close()
-                transcribing.set(false)
-                overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_000L)
-                mainHandler.post { Toast.makeText(this, "No audio captured", Toast.LENGTH_SHORT).show() }
-                speakBlocking(apiKey, "கேக்கல, திரும்ப சொல்லுங்க.", cacheKey = "no_audio", fallbackTone = AudioIO.Tone.ERROR)
-                resumeWakeWordIfIdle()
-                return@Thread
-            }
-            overlay?.setMood(MascotMood.THINKING)
-            val sttClient = SarvamClient(apiKey = apiKey, isCancelled = { stopped.get() })
-            activeClient = sttClient
-            val sttStartMs = System.currentTimeMillis()
-            val streamed = stream.awaitFinal(timeoutMs = STREAM_FINAL_WAIT_MS)
-            RawLog.log("stt_stream", "result waitMs=${System.currentTimeMillis() - sttStartMs} ok=${streamed != null} lang=${streamed?.language}")
-            val transcript = if (streamed != null) streamed.text else try {
-                val wav = audio?.wav ?: throw SarvamException(204, "no audio")
-                sttClient.transcribe(wav, mode = STT_MODE, keyterms = sttKeyterms)
-            } catch (e: SarvamException) {
-                transcribing.set(false)
-                if (e.statusCode == 499 || stopped.get()) {
-                    RawLog.log("stt", "cancelled status=${e.statusCode}")
-                    resumeWakeWordIfIdle()
-                    return@Thread
-                }
-                RawLog.log("stt", "error status=${e.statusCode}")
-                overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_500L)
-                mainHandler.post { Toast.makeText(this, "STT error ${e.statusCode}", Toast.LENGTH_SHORT).show() }
-                speakBlocking(apiKey, "Voice error வந்துச்சு.", cacheKey = "stt_err", fallbackTone = AudioIO.Tone.ERROR)
-                resumeWakeWordIfIdle()
-                return@Thread
-            } catch (e: Exception) {
-                transcribing.set(false)
+            activeStreamStt = stream
+            try {
+                stream.start()
+                playWakeCue(apiKey)
+                wakeDetector?.pauseAndWait(timeoutMs = 1_500L, isCancelled = { stopped.get() })
                 if (stopped.get()) {
-                    RawLog.log("stt", "cancelled type=${e.javaClass.simpleName}")
+                    recording.set(false)
                     resumeWakeWordIfIdle()
                     return@Thread
                 }
-                RawLog.log("stt", "error type=${e.javaClass.simpleName}")
-                overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_500L)
-                mainHandler.post { Toast.makeText(this, "No internet or mic error", Toast.LENGTH_SHORT).show() }
-                val errKey = if (e is UnknownHostException) "" else apiKey
-                speakBlocking(errKey, "Internet இல்ல, இல்ல mic error.", cacheKey = "offline_mic", fallbackTone = AudioIO.Tone.ERROR)
-                resumeWakeWordIfIdle()
-                return@Thread
-            } finally {
-                if (activeClient === sttClient) activeClient = null
-            }
-            val sttMs = System.currentTimeMillis() - sttStartMs
-            pushModelTrace("saaras:v4 ${sttMs}ms")
-            RawLog.log("stt", "ok mode=$STT_MODE streamed=${streamed != null} keyterms=${sttKeyterms.size} ms=$sttMs chars=${transcript.length}")
-            if (stopped.get()) {
-                transcribing.set(false)
-                resumeWakeWordIfIdle()
-                return@Thread
-            }
-            // An answer to Maya's own question can be one short word ("yes", "Akka").
-            val answeringQuestion = pendingQuestion && transcript.any { it.isLetter() }
-            if (!answeringQuestion && !AppMatcher.isUsableCommand(transcript)) {
-                transcribing.set(false)
-                RawLog.log("stt", "rejected chars=${transcript.length}")
-                overlay?.setMood(MascotMood.CONFUSED, autoResetMs = 2_000L)
-                mainHandler.post { Toast.makeText(this, "Could not hear command", Toast.LENGTH_SHORT).show() }
-                speakBlocking(apiKey, "புரியல, திரும்ப சொல்லுங்க.", cacheKey = "no_hear", fallbackTone = AudioIO.Tone.ERROR)
-                resumeWakeWordIfIdle()
-                return@Thread
-            }
-            Log.d(TAG, "stt_ok chars=${transcript.length}")
-            mainHandler.post {
+                RawLog.log("mic", "start maxMs=10000 keyterms=${sttKeyterms.size}")
+                val micStartMs = System.currentTimeMillis()
+                val result = audioIO.recordWav(
+                    context = this,
+                    maxDurationMs = 10_000L,
+                    silenceStopMs = LOCAL_SILENCE_STOP_MS,
+                    isCancelled = { stopped.get() },
+                    onReady = { vibrateWake(durationMs = 20L, amplitude = 120) },
+                    onStats = { RawLog.log("mic_stats", it) },
+                    onPcm = { stream.sendAudio(it) },
+                    // Stop as soon as the server has the whole command, but not on a pause mid-command.
+                    externalStop = {
+                        stream.hasFinal() && stream.currentText().isNotBlank() &&
+                            !DirectCommands.looksUnfinished(stream.currentText())
+                    },
+                    silenceStopProvider = {
+                        // Once every sentence is final the last partial is stale; before that it is the
+                        // sentence still being spoken.
+                        val heard = if (stream.hasFinal()) stream.currentText() else "${stream.currentText()} ${latestPartial.get()}".trim()
+                        if (heard.isNotEmpty() && DirectCommands.looksUnfinished(heard)) UNFINISHED_SILENCE_STOP_MS
+                        else LOCAL_SILENCE_STOP_MS
+                    },
+                )
+                val audio = result as? AudioIO.RecordResult.Audio
+                val micMs = System.currentTimeMillis() - micStartMs
+                RawLog.log("mic", "end ms=$micMs bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName} stopped=${stopped.get()}")
+                val heardSomething = audio != null || stream.hasFinal()
+                if (heardSomething && !stopped.get()) transcribing.set(true)
+                recording.set(false)
                 if (stopped.get()) {
                     transcribing.set(false)
                     resumeWakeWordIfIdle()
-                    return@post
+                    return@Thread
                 }
-                Toast.makeText(this, transcript.take(60), Toast.LENGTH_SHORT).show()
-                runTask(transcript, speakOutcome = true)
-                transcribing.set(false)
+                if (!heardSomething) {
+                    transcribing.set(false)
+                    audioIO.playTone(AudioIO.Tone.LISTEN_END)
+                    overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_000L)
+                    mainHandler.post { Toast.makeText(this, "No audio captured", Toast.LENGTH_SHORT).show() }
+                    speakBlocking(apiKey, "கேக்கல, திரும்ப சொல்லுங்க.", cacheKey = "no_audio", fallbackTone = AudioIO.Tone.ERROR)
+                    resumeWakeWordIfIdle()
+                    return@Thread
+                }
+                audioIO.playTone(AudioIO.Tone.LISTEN_END)
+                overlay?.setMood(MascotMood.THINKING)
+                val sttStartMs = System.currentTimeMillis()
+                val streamed = stream.awaitFinal(timeoutMs = STREAM_FINAL_WAIT_MS)
+                RawLog.log("stt_stream", "result waitMs=${System.currentTimeMillis() - sttStartMs} ok=${streamed != null} lang=${streamed?.language}")
+                val sttClient = SarvamClient(apiKey = apiKey, isCancelled = { stopped.get() })
+                activeClient = sttClient
+                val transcript = if (streamed != null) streamed.text else try {
+                    val wav = audio?.wav ?: throw SarvamException(204, "no audio")
+                    sttClient.transcribe(wav, mode = STT_MODE, keyterms = sttKeyterms)
+                } catch (e: SarvamException) {
+                    transcribing.set(false)
+                    if (e.statusCode == 499 || stopped.get()) {
+                        RawLog.log("stt", "cancelled status=${e.statusCode}")
+                        resumeWakeWordIfIdle()
+                        return@Thread
+                    }
+                    RawLog.log("stt", "error status=${e.statusCode}")
+                    overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_500L)
+                    mainHandler.post { Toast.makeText(this, "STT error ${e.statusCode}", Toast.LENGTH_SHORT).show() }
+                    speakBlocking(apiKey, "Voice error வந்துச்சு.", cacheKey = "stt_err", fallbackTone = AudioIO.Tone.ERROR)
+                    resumeWakeWordIfIdle()
+                    return@Thread
+                } catch (e: Exception) {
+                    transcribing.set(false)
+                    if (stopped.get()) {
+                        RawLog.log("stt", "cancelled type=${e.javaClass.simpleName}")
+                        resumeWakeWordIfIdle()
+                        return@Thread
+                    }
+                    RawLog.log("stt", "error type=${e.javaClass.simpleName}")
+                    overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_500L)
+                    mainHandler.post { Toast.makeText(this, "No internet or mic error", Toast.LENGTH_SHORT).show() }
+                    val errKey = if (e is UnknownHostException) "" else apiKey
+                    speakBlocking(errKey, "Internet இல்ல, இல்ல mic error.", cacheKey = "offline_mic", fallbackTone = AudioIO.Tone.ERROR)
+                    resumeWakeWordIfIdle()
+                    return@Thread
+                } finally {
+                    if (activeClient === sttClient) activeClient = null
+                }
+                val sttMs = System.currentTimeMillis() - sttStartMs
+                pushModelTrace(if (streamed != null) "saaras:v4-stream ${sttMs}ms" else "saaras:v4 ${sttMs}ms")
+                RawLog.log("stt", "ok mode=$STT_MODE stream=${streamed != null} keyterms=${sttKeyterms.size} ms=$sttMs chars=${transcript.length}")
+                if (stopped.get()) {
+                    transcribing.set(false)
+                    resumeWakeWordIfIdle()
+                    return@Thread
+                }
+                // An answer to Maya's own question can be one short word ("yes", "Akka").
+                val answeringQuestion = flowPending() && transcript.any { it.isLetter() }
+                if (!answeringQuestion && !AppMatcher.isUsableCommand(transcript)) {
+                    transcribing.set(false)
+                    RawLog.log("stt", "rejected chars=${transcript.length}")
+                    overlay?.setMood(MascotMood.CONFUSED, autoResetMs = 2_000L)
+                    mainHandler.post { Toast.makeText(this, "Could not hear command", Toast.LENGTH_SHORT).show() }
+                    speakBlocking(apiKey, "புரியல, திரும்ப சொல்லுங்க.", cacheKey = "no_hear", fallbackTone = AudioIO.Tone.ERROR)
+                    resumeWakeWordIfIdle()
+                    return@Thread
+                }
+                Log.d(TAG, "stt_ok chars=${transcript.length}")
+                mainHandler.post {
+                    if (stopped.get()) {
+                        transcribing.set(false)
+                        resumeWakeWordIfIdle()
+                        return@post
+                    }
+                    Toast.makeText(this, transcript.take(60), Toast.LENGTH_SHORT).show()
+                    runTask(transcript, speakOutcome = true)
+                    transcribing.set(false)
+                }
+            } finally {
+                stream.close()
+                if (activeStreamStt === stream) activeStreamStt = null
             }
         }, "maya-voice-in").start()
+    }
+
+    /** A follow-up must be a real command: not silence, a cancel word or a stray yes/no. */
+    private fun isFollowUpCommand(text: String): Boolean {
+        val clean = text.trim()
+        if (!AppMatcher.isUsableCommand(clean) || ConversationFlow.isCancelOrStop(clean)) return false
+        val words = clean.split(Regex("\\s+")).count { word -> word.any { it.isLetter() } }
+        return !(words <= 2 && VoiceConfirm.parse(clean) != VoiceReply.UNKNOWN)
+    }
+
+    /**
+     * After a finished task, listens up to [FOLLOW_UP_WINDOW_MS] for the next command, with no
+     * wake word. Audio goes to Sarvam only after the phone's own VAD heard speech, so a silent
+     * window costs nothing.
+     */
+    private fun openFollowUpWindow() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            resumeWakeWordIfIdle()
+            return
+        }
+        val apiKey = readApiKey()
+        if (apiKey.isEmpty() || !recording.compareAndSet(false, true)) {
+            resumeWakeWordIfIdle()
+            return
+        }
+        followUpCancelled.set(false)
+        followUpOpen.set(true)
+        startMicForeground()
+        wakeDetector?.pause()
+        overlay?.setMood(MascotMood.LISTENING)
+        val isCancelled = { stopped.get() || followUpCancelled.get() }
+        val client = SarvamClient(apiKey = apiKey, isCancelled = isCancelled)
+        followUpClient = client
+        Thread({
+            var heard: String? = null
+            var command: String? = null
+            try {
+                wakeDetector?.pauseAndWait(timeoutMs = 1_500L, isCancelled = isCancelled)
+                activeClient = client
+                heard = captureAndTranscribe(
+                    client = client,
+                    savedContacts = readTrustedContacts(),
+                    maxDurationMs = 10_000L,
+                    noSpeechTimeoutMs = FOLLOW_UP_WINDOW_MS,
+                    silenceStopMs = LOCAL_SILENCE_STOP_MS,
+                    includeAppKeyterms = true,
+                    isCancelled = isCancelled,
+                    logPrefix = "followup",
+                )
+                command = heard?.takeIf { !isCancelled() && isFollowUpCommand(it) }
+            } finally {
+                if (activeClient === client) activeClient = null
+                if (followUpClient === client) followUpClient = null
+                // A heard command keeps Maya busy until it runs, so a tap in between cannot start a second turn.
+                if (command != null) transcribing.set(true)
+                followUpOpen.set(false)
+                recording.set(false)
+            }
+            if (command == null) {
+                // Silence, a stray yes/no, a cancel word, background talk, or a newer command.
+                RawLog.log("followup", "closed heard=${heard != null} preempted=${followUpCancelled.get()}")
+                if (!running.get() && !followUpCancelled.get()) overlay?.setMood(MascotMood.IDLE)
+                resumeWakeWordIfIdle()
+                return@Thread
+            }
+            RawLog.log("followup", "command chars=${command.length}")
+            mainHandler.post {
+                transcribing.set(false)
+                if (stopped.get() || !runTask(command, speakOutcome = true)) resumeWakeWordIfIdle()
+            }
+        }, "maya-follow-up").start()
+    }
+
+    /** Closes the follow-up window if it is open; true when it was. */
+    private fun cancelFollowUp(): Boolean {
+        if (!followUpOpen.get()) return false
+        followUpCancelled.set(true)
+        // A transcription already on the way is cut off too, not waited for.
+        followUpClient?.cancel()
+        RawLog.log("followup", "preempt")
+        return true
+    }
+
+    /**
+     * Runs [action] on the main thread once nothing is recording, transcribing or running. A stop
+     * in the meantime cancels it.
+     */
+    private fun whenIdle(attempt: Int = 0, stopsAtStart: Long = stopCount.get(), action: () -> Unit) {
+        if (stopCount.get() != stopsAtStart) return
+        if (!recording.get() && !transcribing.get() && !running.get()) {
+            action()
+            return
+        }
+        if (attempt >= IDLE_WAIT_TRIES) {
+            RawLog.log("followup", "preempt_timeout")
+            if (!running.get()) overlay?.setMood(MascotMood.IDLE)
+            return
+        }
+        mainHandler.postDelayed({ whenIdle(attempt + 1, stopsAtStart, action) }, IDLE_WAIT_STEP_MS)
     }
 
     private fun playWakeCue(apiKey: String) {
@@ -538,9 +710,14 @@ class MayaService : AccessibilityService() {
             .putString(KEY_RECENT_PEOPLE, list.joinToString("\n")).apply()
     }
 
+    /** Contact names for matching misheard names in the command; cached for a minute. */
     private fun readDeviceContacts(): List<String> {
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             return emptyList()
+        }
+        val now = System.currentTimeMillis()
+        if (cachedDeviceContacts.isNotEmpty() && now - deviceContactsCachedAtMs < DEVICE_NAMES_TTL_MS) {
+            return cachedDeviceContacts
         }
         val names = LinkedHashSet<String>()
         runCatching {
@@ -560,7 +737,22 @@ class MayaService : AccessibilityService() {
                 }
             }
         }
-        return names.toList()
+        val list = names.toList()
+        cachedDeviceContacts = list
+        cachedContactIndex = null
+        deviceContactsCachedAtMs = now
+        return list
+    }
+
+    /** The phonetic index over trusted and device contacts, rebuilt only when either list changes. */
+    private fun readContactIndex(savedContacts: Set<String>, deviceContacts: List<String>): ContactMatcher.ContactIndex {
+        val savedKey = savedContacts.sortedBy { it.lowercase() }.joinToString("|")
+        val existing = cachedContactIndex
+        if (existing != null && cachedIndexSavedKey == savedKey) return existing
+        val built = ContactMatcher.buildIndex(savedContacts.toList() + deviceContacts)
+        cachedContactIndex = built
+        cachedIndexSavedKey = savedKey
+        return built
     }
 
     private fun readExtraSensitiveApps(): Set<String> =
@@ -569,18 +761,49 @@ class MayaService : AccessibilityService() {
                 .getString(MainActivity.KEY_EXTRA_SENSITIVE_APPS, "").orEmpty(),
         )
 
+    /** What every stage of one command needs; built once per [runTask]. */
+    private class TurnContext(
+        val client: SarvamClient,
+        val apiKey: String,
+        val wantsSpeech: Boolean,
+        val overlay: OverlayController?,
+        val exec: ActionExecutor,
+        val savedContacts: Set<String>,
+        val screenWidth: Int,
+        val screenHeight: Int,
+    )
+
+    /**
+     * How one turn ended. [spoken]: the outcome was already said. [reenter]: the user's new words
+     * to run straight away (a change asked for at the send card). [followUp]: a short listening
+     * window may open afterwards. [logResult]: false when the stage already wrote its end line.
+     */
+    private class Turn(
+        val result: LoopResult,
+        val path: String,
+        val spoken: Boolean,
+        val reenter: String? = null,
+        val followUp: Boolean = false,
+        val logResult: Boolean = true,
+    )
+
     fun runTask(
         goal: String,
         speakOutcome: Boolean = false,
         onFinished: ((LoopResult) -> Unit)? = null,
     ): Boolean {
+        // A command typed or sent while the follow-up window listens replaces that window.
+        cancelFollowUp()
         if (!running.compareAndSet(false, true)) {
             Toast.makeText(this, "Maya is already running", Toast.LENGTH_SHORT).show()
             return false
         }
         val wantsSpeech = speakOutcome || isTouchExplorationEnabled()
         val apiKey = readApiKey()
-        if (apiKey.isEmpty() && QuickIntents.match(goal) == null) {
+        // Instant rules, cancel words and payment refusals need no key.
+        if (apiKey.isEmpty() && QuickIntents.match(goal) == null && !ConversationFlow.isCancelOrStop(goal) &&
+            !Planner.isPaymentRequest(goal)
+        ) {
             running.set(false)
             val result = LoopResult("parse_error", 0, "Missing Sarvam API key")
             Toast.makeText(this, result.summary, Toast.LENGTH_SHORT).show()
@@ -603,7 +826,11 @@ class MayaService : AccessibilityService() {
         }
         if (!speakOutcome) resetModelTrace()
         wakeDetector?.pause()
-        val currentExecutor = executor ?: ActionExecutor(this) { stopped.get() }.also { executor = it }
+        val currentExecutor = executor ?: ActionExecutor(
+            service = this,
+            isStopped = { stopped.get() },
+            ownUiHidden = { hidden -> overlay?.setOverlayHiddenForGesture(hidden) },
+        ).also { executor = it }
         val currentOverlay = overlay
         currentOverlay?.setMood(MascotMood.THINKING)
         val client = SarvamClient(
@@ -614,336 +841,502 @@ class MayaService : AccessibilityService() {
         activeClient = client
         val metrics = resources.displayMetrics
         val savedContacts = readTrustedContacts()
-        RawLog.log("task", "start chars=${goal.length} wantsSpeech=$wantsSpeech trustedCount=${savedContacts.size}")
+        val ctx = TurnContext(client, apiKey, wantsSpeech, currentOverlay, currentExecutor, savedContacts, metrics.widthPixels, metrics.heightPixels)
+        var epoch = session.bumpEpoch()
+        expireStaleFlow()
+        session.recordUser(goal)
+        RawLog.log("task", "start chars=${goal.length} wantsSpeech=$wantsSpeech trustedCount=${savedContacts.size} flow=${flowState.javaClass.simpleName}")
 
         Thread({
-            val directQuick = QuickIntents.match(goal)
-            val translatedForQuick = if (directQuick == null && apiKey.isNotEmpty() && QuickIntents.needsIndicTranslation(goal)) {
-                val trStart = System.currentTimeMillis()
-                runCatching {
-                    client.translate(goal, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
-                }.onSuccess {
-                    val trMs = System.currentTimeMillis() - trStart
-                    pushModelTrace("mayura:v1 ${trMs}ms")
-                    RawLog.log("translate", "ok ms=$trMs inChars=${goal.length} outChars=${it.length}")
-                }.onFailure { err ->
-                    RawLog.log("translate", "error type=${err.javaClass.simpleName}")
-                }.getOrDefault("")
-            } else {
-                ""
+            var utterance = goal
+            var revisions = 0
+            while (true) {
+                val turn = runCatching { runTurn(utterance, epoch, ctx) }.getOrElse { err ->
+                    RawLog.log("task", "error type=${err.javaClass.simpleName}")
+                    resetFlow()
+                    if (stopped.get()) Turn(LoopResult("stopped", 0, "Stopped"), "task", spoken = false)
+                    else Turn(LoopResult("execute_failed", 0, "Action failed"), "task", spoken = false)
+                }
+                val next = turn.reenter
+                if (next != null && revisions < MAX_REVISE_LOOPS && !stopped.get() && session.isCurrentEpoch(epoch)) {
+                    // The user changed the message at the send card: run their words as the next turn.
+                    revisions++
+                    epoch = session.bumpEpoch()
+                    session.recordUser(next)
+                    utterance = next
+                    activeClient = client
+                    currentOverlay?.setMood(MascotMood.THINKING)
+                    RawLog.log("task", "reenter n=$revisions chars=${next.length} flow=${flowState.javaClass.simpleName}")
+                    continue
+                }
+                val finalTurn = if (next == null) turn else {
+                    resetFlow()
+                    if (stopped.get()) Turn(LoopResult("stopped", turn.result.steps, "Stopped"), turn.path, spoken = false)
+                    else Turn(LoopResult("denied", turn.result.steps, "Cancelled"), turn.path, spoken = false)
+                }
+                finishTurn(finalTurn, ctx, onFinished)
+                break
+            }
+        }, "maya-agent-loop").start()
+        return true
+    }
+
+    /**
+     * One command through the pipeline, cheapest first: cancel words, the pending conversation,
+     * the payment refusal, instant rules, taught facts, direct calls, plain opens, one planner call,
+     * and only then the screen agent.
+     */
+    private fun runTurn(utterance: String, epoch: Long, ctx: TurnContext): Turn {
+        val client = ctx.client
+        val apiKey = ctx.apiKey
+        val wantsSpeech = ctx.wantsSpeech
+        val currentOverlay = ctx.overlay
+        val currentExecutor = ctx.exec
+        val savedContacts = ctx.savedContacts
+
+        // Cancel words end whatever is pending, without a model call. With nothing pending, only a
+        // bare "cancel" is one: "niruthu" pauses the music and "wifi band" turns Wi-Fi off.
+        if (ConversationFlow.isCancelOrStop(utterance) &&
+            (flowPending() || (ConversationFlow.isBareCancel(utterance) && QuickIntents.match(utterance) == null))
+        ) {
+            return cancelTurn(apiKey)
+        }
+
+        // A message being drafted or edited: the answer is the person or the text, no model needed.
+        val pending = flowState
+        if (pending is FlowState.DraftingMessage || pending is FlowState.EditingDraft) {
+            val names = if (ConversationFlow.needsContactMatch(pending, utterance)) flowNames(utterance, ctx) else emptyList()
+            if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+                return Turn(LoopResult("stopped", 0, "Stopped"), "flow", spoken = false)
+            }
+            when (val action = ConversationFlow.reduce(pending, utterance, names)) {
+                FlowAction.CancelAndReset -> return cancelTurn(apiKey)
+                is FlowAction.Ask -> return askFlowQuestion(action, apiKey)
+                is FlowAction.NeedsInput -> {
+                    resetFlow()
+                    RawLog.log("flow", "needs_input state=${pending.javaClass.simpleName}")
+                    return Turn(LoopResult("needs_input", 0, action.question), "flow", spoken = false)
+                }
+                is FlowAction.RunMessage -> return runFlowMessage(action, ctx)
+                is FlowAction.Plan -> Unit
+            }
+        }
+
+        val directQuick = QuickIntents.match(utterance)
+        val english = if (directQuick == null && apiKey.isNotEmpty() && QuickIntents.needsIndicTranslation(utterance)) {
+            val trStart = System.currentTimeMillis()
+            runCatching {
+                client.translate(utterance, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
+            }.onSuccess {
+                val trMs = System.currentTimeMillis() - trStart
+                pushModelTrace("mayura:v1 ${trMs}ms")
+                RawLog.log("translate", "ok ms=$trMs inChars=${utterance.length} outChars=${it.length}")
+            }.onFailure { err ->
+                RawLog.log("translate", "error type=${err.javaClass.simpleName}")
+            }.getOrDefault("")
+        } else {
+            ""
+        }
+        if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+            return Turn(LoopResult("stopped", 0, "Stopped"), "plan", spoken = false)
+        }
+
+        // Moving money is refused before any model call, so it holds offline too.
+        if (Planner.isPaymentRequest(utterance) || (english.isNotBlank() && Planner.isPaymentRequest(english))) {
+            resetFlow()
+            verify("refuse", "reason" to "payment")
+            RawLog.log("plan", "refused reason=payment stage=pre_model")
+            speakBlocking(apiKey, Planner.PAYMENT_REFUSAL)
+            return Turn(LoopResult("denied", 0, "Payment refused"), "safety", spoken = true)
+        }
+
+        val quick = directQuick ?: english.takeIf { it.isNotBlank() }?.let { QuickIntents.match(it) }
+        if ((quick is QuickCommand.OpenSettings || quick is QuickCommand.Navigate) && !ensureUnlocked()) return lockedTurn()
+        if (quick != null) {
+            val quickResult = executeQuickIntent(quick)
+            if (quickResult != null) {
+                RawLog.log("quick", "cmd=${quick.javaClass.simpleName} status=${quickResult.status}")
+                pushModelTrace("quick intent")
+                endClarifying()
+                session.updateContext(outcome = quickResult.summary)
+                return Turn(quickResult, "quick", spoken = false, followUp = true, logResult = false)
+            }
+        }
+
+        if (!ensureUnlocked()) return lockedTurn()
+
+        // Teaching and forgetting facts never needs a model.
+        val factCmd = PersonalFacts.parseCommand(utterance) ?: english.takeIf { it.isNotBlank() }?.let { PersonalFacts.parseCommand(it) }
+        if (factCmd != null && !stopped.get()) {
+            pushModelTrace("fact")
+            endClarifying()
+            return Turn(runFactCommand(factCmd, client, apiKey, currentOverlay), "facts", spoken = true, followUp = true)
+        }
+
+        // Calls: resolve the contact on the phone and place the call directly (no model call).
+        val englishForRouting = english.ifBlank { utterance }
+        val direct = (DirectCommands.parse(utterance) ?: DirectCommands.parse(englishForRouting))
+            ?.takeIf { it is DirectCommand.Call }
+        if (direct != null && !stopped.get()) {
+            val directResult = runCatching { executeDirect(direct, client, apiKey, currentOverlay) }
+                .onFailure { RawLog.log("direct", "error type=${it.javaClass.simpleName}") }
+                .getOrNull()
+            if (directResult != null) {
+                pushModelTrace("direct call")
+                endClarifying()
+                return Turn(directResult, "direct", spoken = true)
+            }
+        }
+
+        // Plain "open X" for an installed app needs no model.
+        Planner.plainOpenTarget(utterance)?.let { name ->
+            val app = findInstalledApp(name, currentExecutor)
+            if (app != null && !SensitiveApps.isSensitive(app.packageName, readExtraSensitiveApps()) &&
+                performDeviceStep(PlanStep.OpenApp(app.packageName))
+            ) {
+                pushModelTrace("instant open")
+                endClarifying()
+                session.updateContext(app = app.packageName, outcome = "Opened ${app.label}")
+                if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) speakBlocking(apiKey, toTanglish("Opened ${app.label}"))
+                return Turn(LoopResult("done", 1, "Opened ${app.label}"), "quick", spoken = true, followUp = true)
+            }
+        }
+
+        // Everything else: one planner call turns the command into tool steps that run directly.
+        var agentGoal = utterance
+        var plannerPreparedScreen = false
+        if (!stopped.get()) {
+            val outcome = runCatching { planAndRun(utterance, english, client, apiKey, currentOverlay, currentExecutor) }
+                .onFailure { RawLog.log("plan", "error type=${it.javaClass.simpleName}") }
+                .getOrNull()
+            val planResult = outcome?.result
+            if (planResult != null) {
+                return Turn(planResult, "plan", spoken = planResult.status != "needs_input", followUp = !outcome.placedCall)
+            }
+            outcome?.uiGoal?.let {
+                agentGoal = it
+                plannerPreparedScreen = true
+            }
+        }
+        if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+            return Turn(LoopResult("stopped", 0, "Stopped"), "plan", spoken = false)
+        }
+        return runScreenAgent(utterance, agentGoal, plannerPreparedScreen, epoch, ctx)
+    }
+
+    /** Only what no tool covers reaches the screen agent. */
+    private fun runScreenAgent(
+        utterance: String,
+        agentGoal: String,
+        plannerPreparedScreen: Boolean,
+        epoch: Long,
+        ctx: TurnContext,
+    ): Turn {
+        val client = ctx.client
+        val apiKey = ctx.apiKey
+        val wantsSpeech = ctx.wantsSpeech
+        val currentOverlay = ctx.overlay
+        val currentExecutor = ctx.exec
+        val savedContacts = ctx.savedContacts
+        if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
+            speechSeq.incrementAndGet()
+            speakAsync(apiKey, "சரி, பண்றேன்.", cacheKey = "on_it")
+        }
+
+        val deviceContacts = readDeviceContacts()
+        val contactMatch = if (deviceContacts.isNotEmpty() || savedContacts.isNotEmpty()) {
+            ContactMatcher.match(agentGoal, readContactIndex(savedContacts, deviceContacts))
+        } else {
+            ContactMatcher.match(agentGoal, emptyList())
+        }
+        val effectiveGoal = contactMatch.correctedText
+        if (deviceContacts.isNotEmpty() || contactMatch.matchedNames.isNotEmpty()) {
+            RawLog.log("contacts", "localCount=${deviceContacts.size} matched=${contactMatch.matchedNames.size}")
+        }
+        val routingContacts = savedContacts + contactMatch.matchedNames
+        // The person the task is about, for the WhatsApp chat guards. Only for person tasks: a
+        // song named like a contact must not make the agent look for a chat.
+        val expectedContact = contactMatch.matchedNames.singleOrNull()?.takeIf { PERSON_TASK.containsMatchIn(effectiveGoal) }
+        // A WhatsApp call: the user already said yes, and the window afterwards must stay shut.
+        val callTask = callPreApproved
+
+        // The planner already put the right screen in front; guessing an app from the goal's
+        // words ("home", "search") would only move away from it.
+        if (!plannerPreparedScreen) preOpenTargetApp(effectiveGoal, currentExecutor, routingContacts)
+
+        var liveNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
+        val runtime = object : AgentRuntime {
+            override fun captureTree(): ScreenTree {
+                val prev = liveNodes.values.toList()
+                val captured = currentExecutor.captureScreen()
+                liveNodes = captured.liveNodes
+                currentExecutor.recycleLiveNodes(prev)
+                return captured.tree
             }
 
-            if (stopped.get()) {
-                if (activeClient === client) activeClient = null
-                running.set(false)
-                resumeWakeWordIfIdle()
-                return@Thread
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                val llmStart = System.currentTimeMillis()
+                RawLog.log("llm_req", "chars=${userPrompt.length}")
+                val reply = client.chat(
+                    systemPrompt,
+                    userPrompt,
+                    model = SarvamClient.MODEL_CONVERSATIONS,
+                    maxTokens = ACTION_MAX_TOKENS,
+                    disableReasoning = true,
+                )
+                val llmMs = System.currentTimeMillis() - llmStart
+                pushModelTrace("105b-conv ${llmMs}ms")
+                RawLog.log("llm_res", "ms=$llmMs chars=${reply.length}")
+                return reply
             }
 
-            val quick = directQuick ?: translatedForQuick.takeIf { it.isNotBlank() }?.let { QuickIntents.match(it) }
-            if ((quick is QuickCommand.OpenSettings || quick is QuickCommand.Navigate) && !ensureUnlocked()) {
-                finishLocked(client, currentOverlay, wantsSpeech, apiKey, onFinished)
-                return@Thread
+            override fun askVision(systemPrompt: String, userPrompt: String): String? {
+                if (currentExecutor.isForegroundSensitive()) {
+                    RawLog.log("vision", "skip reason=sensitive")
+                    return null
+                }
+                val imageBytes = captureScreenshotJpeg() ?: return null
+                val vStart = System.currentTimeMillis()
+                RawLog.log("vision_req", "bytes=${imageBytes.size} chars=${userPrompt.length}")
+                val reply = client.chatWithScreenshot(systemPrompt, userPrompt, imageBytes)
+                val vMs = System.currentTimeMillis() - vStart
+                pushModelTrace("qwen38-27b ${vMs}ms")
+                RawLog.log("vision_res", "ms=$vMs chars=${reply.length}")
+                return reply
             }
-            if (quick != null) {
-                val quickResult = executeQuickIntent(quick)
-                if (quickResult != null) {
-                    if (activeClient === client) activeClient = null
-                    running.set(false)
-                    RawLog.log("quick", "cmd=${quick.javaClass.simpleName} status=${quickResult.status}")
-                    pushModelTrace("quick intent")
-                    mainHandler.post {
-                        currentOverlay?.setMood(MascotMood.WINK, autoResetMs = 2_500L)
-                        Toast.makeText(this, "${quickResult.status}: ${quickResult.summary}", Toast.LENGTH_SHORT).show()
-                        onFinished?.invoke(quickResult)
+
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? {
+                return try {
+                    val state = JSONObject()
+                        .put("package", tree.packageName)
+                        .put("action", action.toString())
+                        .put("label", target?.label.orEmpty())
+                        .put("viewId", target?.viewId.orEmpty())
+                        .put("role", target?.role.orEmpty())
+                    val riskQuestion = JSONObject()
+                        .put("type", "noul")
+                        .put("instructions", "Is tapping this element risky, irreversible, or financially sensitive?")
+                    val questions = JSONObject()
+                        .put(RISK_QUESTION, riskQuestion)
+                    val pStart = System.currentTimeMillis()
+                    val decision = client.decide(state, questions)
+                    val score = decision.probabilityYes(RISK_QUESTION)
+                    val pMs = System.currentTimeMillis() - pStart
+                    val scoreLabel = score?.let { "%.2f".format(it) } ?: "null"
+                    pushModelTrace("prism $scoreLabel ${pMs}ms")
+                    RawLog.log("prism", "ms=$pMs score=$score pkg=${tree.packageName}")
+                    if (score == null) {
+                        val obj = decision.answers[RISK_QUESTION]
+                        val sub = obj?.keys()?.asSequence()?.joinToString(",").orEmpty()
+                        val probs = obj?.optJSONObject("probabilities")?.keys()?.asSequence()?.joinToString(",").orEmpty()
+                        RawLog.log("prism", "null keys=${decision.answers.keys.joinToString(",")} sub=$sub probs=$probs")
                     }
-                    if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
-                        speakBlocking(apiKey, toTanglish(quickResult.summary))
-                    }
+                    score
+                } catch (e: SarvamException) {
+                    RawLog.log("prism", "error status=${e.statusCode}")
+                    null
+                } catch (e: Exception) {
+                    RawLog.log("prism", "error type=${e.javaClass.simpleName}")
+                    null
+                }
+            }
+
+            override fun confirm(prompt: String): Boolean =
+                confirmAction(prompt, allowAutoSend = false, allowRevise = false) == ConfirmOutcome.Approve
+
+            override fun confirm(prompt: String, allowAutoSend: Boolean): Boolean =
+                confirmAction(prompt, allowAutoSend = allowAutoSend, allowRevise = false) == ConfirmOutcome.Approve
+
+            override fun confirmAction(prompt: String, allowAutoSend: Boolean, allowRevise: Boolean): ConfirmOutcome {
+                if (debugDryRun) {
+                    // Automated tests must never send, call or pay through the screen agent.
+                    RawLog.log("confirm", "DRYRUN denied autoSend=$allowAutoSend")
+                    return ConfirmOutcome.Deny
+                }
+                // The user already said yes to this WhatsApp call; do not ask again at its button.
+                if (callPreApproved && prompt.contains("call", ignoreCase = true)) {
+                    callPreApproved = false
+                    RawLog.log("confirm", "pre_approved kind=whatsapp_call")
+                    return ConfirmOutcome.Approve
+                }
+                // Debug builds on an emulator: the test hook answers screen-agent confirmations too.
+                debugConfirm?.let { answer ->
+                    RawLog.log("confirm", "debug answer=$answer")
+                    return if (answer) ConfirmOutcome.Approve else ConfirmOutcome.Deny
+                }
+                val overlayCtrl = currentOverlay ?: return ConfirmOutcome.Deny
+                return runConfirmInteraction(
+                    overlayCtrl = overlayCtrl,
+                    client = client,
+                    apiKey = apiKey,
+                    prompt = prompt,
+                    allowAutoSend = allowAutoSend,
+                    allowRevise = allowRevise,
+                    wantsSpeech = wantsSpeech,
+                    savedContacts = savedContacts,
+                    epoch = epoch,
+                )
+            }
+
+            override fun askUser(question: String): String? {
+                // Test runs answer by text commands, never through the microphone.
+                if (debugConfirm != null) return null
+                if (!session.nextClarify()) return null
+                session.recordMaya(question)
+                val answer = promptAndListenUser(
+                    overlayCtrl = currentOverlay,
+                    client = client,
+                    apiKey = apiKey,
+                    cardText = question,
+                    spokenText = question,
+                    savedContacts = savedContacts,
+                    epoch = epoch,
+                    wantsSpeech = wantsSpeech,
+                )
+                if (!answer.isNullOrBlank()) session.recordUser(answer)
+                return answer
+            }
+
+            override fun isEpochCurrent(): Boolean = session.isCurrentEpoch(epoch)
+
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                val pkg = snapshot?.packageName.orEmpty()
+                val live = snapshot?.let { liveNodes[it.id] }
+                val ok = currentExecutor.execute(
+                    action = action,
+                    snapshot = snapshot,
+                    liveNode = live,
+                    screenWidth = ctx.screenWidth,
+                    screenHeight = ctx.screenHeight,
+                )
+                if (action !is Action.Wait) {
+                    RawLog.log(
+                        "execute",
+                        "action=${action.javaClass.simpleName} pkg=$pkg role=${snapshot?.role.orEmpty()} click=${snapshot?.clickable} edit=${snapshot?.editable} hasId=${!snapshot?.viewId.isNullOrBlank()} hasContact=${!snapshot?.activeContact.isNullOrBlank()} ok=$ok abort=${currentExecutor.lastAbortReason.orEmpty()}",
+                    )
+                }
+                return ok
+            }
+
+            override fun isSensitiveApp(appName: String): Boolean = currentExecutor.isSensitiveAppQuery(appName)
+
+            override fun wasSensitiveAbort(): Boolean = currentExecutor.lastSensitiveAbort
+
+            override fun lastAbortReason(): String? = currentExecutor.lastAbortReason
+
+            override fun isStopped(): Boolean = stopped.get()
+        }
+
+        val agentResult = AgentLoop(
+            runtime = runtime,
+            trustedContacts = savedContacts,
+            matchedContacts = contactMatch.matchedNames,
+            expectedContact = expectedContact,
+            playbooks = Playbooks.load(this),
+            maxClarifyTurns = session.remainingClarify(),
+            screenWidth = ctx.screenWidth,
+            screenHeight = ctx.screenHeight,
+            settleMs = 350L,
+            // App names are the user's data too: an opened app is logged as a plain "Open".
+            onEvent = { RawLog.log("agent", it.replace(OPEN_EVENT_REGEX, "Open")) },
+        ).run(effectiveGoal)
+
+        if (agentResult.status == "revise") {
+            // The summary is the user's own words ("change it to ..."): they run as the next turn,
+            // planned with the command they change, and are never logged.
+            RawLog.log("agent", "revise chars=${agentResult.summary.length}")
+            return Turn(agentResult, "agent", spoken = true, reenter = agentResult.summary)
+        }
+
+        // "Done" for a play request must mean something is playing; the model can believe it
+        // tapped a video when it did not.
+        val playRequest = PLAY_REQUEST.containsMatchIn("$utterance $agentGoal")
+        val result = if (agentResult.status == "done" && playRequest && !waitForPlayback()) {
+            RawLog.log("verify", "action=playback_check dry=$debugDryRun playing=false")
+            LoopResult("not_verified", agentResult.steps, "Playback did not start")
+        } else {
+            if (agentResult.status == "done" && playRequest) {
+                RawLog.log("verify", "action=playback_check dry=$debugDryRun playing=true")
+            }
+            agentResult
+        }
+        when {
+            result.status == "done" && expectedContact != null -> session.resetAll()
+            result.status == "done" -> session.updateContext(outcome = result.summary)
+            else -> session.clearTaskContext()
+        }
+        return Turn(result, "agent", spoken = false, followUp = !callTask)
+    }
+
+    /** Ends the turn: mood, the caller's callback, the spoken outcome, then listening if wanted. */
+    private fun finishTurn(turn: Turn, ctx: TurnContext, onFinished: ((LoopResult) -> Unit)?) {
+        val result = turn.result
+        if (activeClient === ctx.client) activeClient = null
+        if (turn.logResult) {
+            RawLog.log(turn.path, "finished status=${result.status} steps=${result.steps}")
+            RawLog.log("result", "status=${result.status} steps=${result.steps} path=${turn.path}")
+        }
+        if (result.status == "masked") pushModelTrace("masked")
+        // Maya asked something: listen for the answer right away, no wake word needed.
+        val autoListen = result.status == "ask" && ctx.wantsSpeech && debugConfirm == null && !stopped.get() &&
+            !AudioIO.isCallActive(this)
+        running.set(false)
+        val mood = when (result.status) {
+            "done" -> if (turn.path == "quick") MascotMood.WINK else MascotMood.DONE
+            "masked", "locked" -> MascotMood.GUARD
+            "ask" -> MascotMood.LISTENING
+            "stopped" -> MascotMood.PUFF
+            "denied", "not_found", "max_steps" -> MascotMood.DEADPAN
+            "parse_error", "needs_input" -> MascotMood.CONFUSED
+            else -> MascotMood.ERROR
+        }
+        val stopsNow = stopCount.get()
+        mainHandler.post {
+            ctx.overlay?.setMood(mood, autoResetMs = 2_500L)
+            Toast.makeText(this, "${result.status}: ${result.summary}", Toast.LENGTH_SHORT).show()
+            onFinished?.invoke(result)
+            if (autoListen) {
+                mainHandler.postDelayed({
+                    if (stopCount.get() == stopsNow && !running.get() && !recording.get()) onMascotTapped()
+                }, ANSWER_LISTEN_DELAY_MS)
+            }
+        }
+        if (!turn.spoken && ctx.wantsSpeech && result.summary.isNotBlank() && result.status != "stopped" && !stopped.get()) {
+            speakOutcome(result, turn.path, ctx.apiKey)
+        }
+        if (result.status != "stopped") session.recordMaya(result.summary)
+        if (autoListen) return
+        // After a finished task the user can give the next command without the wake word.
+        val followUp = turn.followUp && result.status == "done" && ctx.wantsSpeech && debugConfirm == null &&
+            !stopped.get() && followUpAllowedNow()
+        if (followUp) {
+            mainHandler.postDelayed({
+                if (stopCount.get() == stopsNow && !running.get() && !recording.get() && !transcribing.get() && !stopped.get()) {
+                    openFollowUpWindow()
+                } else {
                     resumeWakeWordIfIdle()
-                    return@Thread
                 }
-            }
+            }, FOLLOW_UP_DELAY_MS)
+        } else {
+            resumeWakeWordIfIdle()
+        }
+    }
 
-            if (!ensureUnlocked()) {
-                finishLocked(client, currentOverlay, wantsSpeech, apiKey, onFinished)
-                return@Thread
-            }
+    /** The follow-up window must never hear a call or Maya's own media. */
+    private fun followUpAllowedNow(): Boolean {
+        if (CallControl.phaseOf(audioMode()) != CallPhase.IDLE || AudioIO.isCallActive(this)) return false
+        val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+        if (am?.isMusicActive == true) return false
+        return overlay?.isConfirmPending() != true
+    }
 
-            fun finishWith(result: LoopResult, stage: String) {
-                if (activeClient === client) activeClient = null
-                val autoListen = result.status == "ask" && wantsSpeech && debugConfirm == null && !stopped.get() &&
-                    !AudioIO.isCallActive(this)
-                running.set(false)
-                RawLog.log(stage, "finished status=${result.status} steps=${result.steps}")
-                RawLog.log("result", "status=${result.status} steps=${result.steps} path=$stage")
-                mainHandler.post {
-                    val mood = when (result.status) {
-                        "done" -> MascotMood.DONE
-                        "denied", "not_found" -> MascotMood.DEADPAN
-                        "ask" -> MascotMood.LISTENING
-                        "stopped" -> MascotMood.PUFF
-                        else -> MascotMood.ERROR
-                    }
-                    currentOverlay?.setMood(mood, autoResetMs = 2_500L)
-                    Toast.makeText(this, "${result.status}: ${result.summary}", Toast.LENGTH_SHORT).show()
-                    onFinished?.invoke(result)
-                    // Maya asked something: listen for the answer right away, no wake word needed.
-                    if (autoListen) {
-                        mainHandler.postDelayed({ if (!running.get() && !recording.get()) onMascotTapped() }, ANSWER_LISTEN_DELAY_MS)
-                    }
-                }
-                if (!autoListen) resumeWakeWordIfIdle()
-            }
-
-            // Teaching and forgetting facts never needs a model.
-            val factCmd = PersonalFacts.parseCommand(goal) ?: translatedForQuick.takeIf { it.isNotBlank() }?.let { PersonalFacts.parseCommand(it) }
-            if (factCmd != null && !stopped.get()) {
-                pushModelTrace("fact")
-                finishWith(runFactCommand(factCmd, client, apiKey, currentOverlay), "facts")
-                return@Thread
-            }
-
-            // 1. Calls: resolve the contact on the phone and place the call directly (no model call).
-            val englishForRouting = translatedForQuick.ifBlank { goal }
-            val direct = (DirectCommands.parse(goal) ?: DirectCommands.parse(englishForRouting))
-                ?.takeIf { it is DirectCommand.Call }
-            if (direct != null && !stopped.get()) {
-                val directResult = runCatching { executeDirect(direct, client, apiKey, currentOverlay) }
-                    .onFailure { RawLog.log("direct", "error type=${it.javaClass.simpleName}") }
-                    .getOrNull()
-                if (directResult != null) {
-                    pushModelTrace("direct call")
-                    finishWith(directResult, "direct")
-                    return@Thread
-                }
-            }
-
-            // Plain "open X" for an installed app needs no model.
-            Planner.plainOpenTarget(goal)?.let { name ->
-                val app = findInstalledApp(name, currentExecutor)
-                if (app != null && !SensitiveApps.isSensitive(app.packageName, readExtraSensitiveApps()) &&
-                    performDeviceStep(PlanStep.OpenApp(app.packageName))
-                ) {
-                    pushModelTrace("instant open")
-                    if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) speakBlocking(apiKey, toTanglish("Opened ${app.label}"))
-                    finishWith(LoopResult("done", 1, "Opened ${app.label}"), "quick")
-                    return@Thread
-                }
-            }
-
-            // 2. Everything else: one planner call turns the command into tool steps that run directly.
-            var agentGoal = goal
-            var plannerPreparedScreen = false
-            if (!stopped.get()) {
-                val outcome = runCatching { planAndRun(goal, translatedForQuick, client, apiKey, currentOverlay, currentExecutor) }
-                    .onFailure { RawLog.log("plan", "error type=${it.javaClass.simpleName} msg=${it.message.orEmpty().take(120)}") }
-                    .getOrNull()
-                val planResult = outcome?.result
-                if (planResult != null) {
-                    finishWith(planResult, "plan")
-                    return@Thread
-                }
-                outcome?.uiGoal?.let {
-                    agentGoal = it
-                    plannerPreparedScreen = true
-                }
-            }
-            if (stopped.get()) {
-                finishWith(LoopResult("stopped", 0, "Stopped"), "plan")
-                return@Thread
-            }
-
-            // 3. Only what no tool covers goes to the screen agent.
-            if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
-                speechSeq.incrementAndGet()
-                speakAsync(apiKey, "சரி, பண்றேன்.", cacheKey = "on_it")
-            }
-
-            val deviceContacts = readDeviceContacts()
-            val contactMatch = ContactMatcher.match(agentGoal, savedContacts.toList() + deviceContacts)
-            val effectiveGoal = contactMatch.correctedText
-            if (deviceContacts.isNotEmpty() || contactMatch.matchedNames.isNotEmpty()) {
-                RawLog.log("contacts", "localCount=${deviceContacts.size} matched=${contactMatch.matchedNames.size}")
-            }
-            val routingContacts = savedContacts + contactMatch.matchedNames
-
-            // The planner already put the right screen in front; guessing an app from the goal's
-            // words ("home", "search") would only move away from it.
-            if (!plannerPreparedScreen) preOpenTargetApp(effectiveGoal, currentExecutor, routingContacts)
-
-            var liveNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
-            val runtime = object : AgentRuntime {
-                override fun captureTree(): ScreenTree {
-                    val prev = liveNodes.values.toList()
-                    val captured = currentExecutor.captureScreen()
-                    liveNodes = captured.liveNodes
-                    currentExecutor.recycleLiveNodes(prev)
-                    return captured.tree
-                }
-
-                override fun askModel(systemPrompt: String, userPrompt: String): String {
-                    val llmStart = System.currentTimeMillis()
-                    RawLog.log("llm_req", "chars=${userPrompt.length}")
-                    val reply = client.chat(
-                        systemPrompt,
-                        userPrompt,
-                        model = SarvamClient.MODEL_CONVERSATIONS,
-                        maxTokens = ACTION_MAX_TOKENS,
-                        disableReasoning = true,
-                    )
-                    val llmMs = System.currentTimeMillis() - llmStart
-                    pushModelTrace("105b-conv ${llmMs}ms")
-                    RawLog.log("llm_res", "ms=$llmMs chars=${reply.length}")
-                    return reply
-                }
-
-                override fun askVision(systemPrompt: String, userPrompt: String): String? {
-                    if (currentExecutor.isForegroundSensitive()) {
-                        RawLog.log("vision", "skip reason=sensitive")
-                        return null
-                    }
-                    val imageBytes = captureScreenshotJpeg() ?: return null
-                    val vStart = System.currentTimeMillis()
-                    RawLog.log("vision_req", "bytes=${imageBytes.size} chars=${userPrompt.length}")
-                    val reply = client.chatWithScreenshot(systemPrompt, userPrompt, imageBytes)
-                    val vMs = System.currentTimeMillis() - vStart
-                    pushModelTrace("qwen38-27b ${vMs}ms")
-                    RawLog.log("vision_res", "ms=$vMs chars=${reply.length}")
-                    return reply
-                }
-
-                override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? {
-                    return try {
-                        val state = JSONObject()
-                            .put("package", tree.packageName)
-                            .put("action", action.toString())
-                            .put("label", target?.label.orEmpty())
-                            .put("viewId", target?.viewId.orEmpty())
-                            .put("role", target?.role.orEmpty())
-                        val riskQuestion = JSONObject()
-                            .put("type", "noul")
-                            .put("instructions", "Is tapping this element risky, irreversible, or financially sensitive?")
-                        val questions = JSONObject()
-                            .put(RISK_QUESTION, riskQuestion)
-                        val pStart = System.currentTimeMillis()
-                        val decision = client.decide(state, questions)
-                        val score = decision.probabilityYes(RISK_QUESTION)
-                        val pMs = System.currentTimeMillis() - pStart
-                        val scoreLabel = score?.let { "%.2f".format(it) } ?: "null"
-                        pushModelTrace("prism $scoreLabel ${pMs}ms")
-                        RawLog.log("prism", "ms=$pMs score=$score pkg=${tree.packageName}")
-                        if (score == null) {
-                            val obj = decision.answers[RISK_QUESTION]
-                            val sub = obj?.keys()?.asSequence()?.joinToString(",").orEmpty()
-                            val probs = obj?.optJSONObject("probabilities")?.keys()?.asSequence()?.joinToString(",").orEmpty()
-                            RawLog.log("prism", "null keys=${decision.answers.keys.joinToString(",")} sub=$sub probs=$probs")
-                        }
-                        score
-                    } catch (e: SarvamException) {
-                        RawLog.log("prism", "error status=${e.statusCode}")
-                        null
-                    } catch (e: Exception) {
-                        RawLog.log("prism", "error type=${e.javaClass.simpleName}")
-                        null
-                    }
-                }
-
-                override fun confirm(prompt: String): Boolean {
-                    return confirm(prompt, allowAutoSend = false)
-                }
-
-                override fun confirm(prompt: String, allowAutoSend: Boolean): Boolean {
-                    if (debugDryRun) {
-                        // Automated tests must never send, call or pay through the screen agent.
-                        RawLog.log("confirm", "DRYRUN denied autoSend=$allowAutoSend")
-                        return false
-                    }
-                    // The user already said yes to this WhatsApp call; do not ask again at its button.
-                    if (callPreApproved && prompt.contains("call", ignoreCase = true)) {
-                        callPreApproved = false
-                        RawLog.log("confirm", "pre_approved kind=whatsapp_call")
-                        return true
-                    }
-                    // Debug builds on an emulator: the test hook answers screen-agent confirmations too.
-                    debugConfirm?.let { answer ->
-                        RawLog.log("confirm", "debug answer=$answer")
-                        return answer
-                    }
-                    val overlayCtrl = currentOverlay ?: return false
-                    return runConfirmInteraction(overlayCtrl, client, apiKey, prompt, allowAutoSend, wantsSpeech)
-                }
-
-                override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
-                    val pkg = snapshot?.packageName.orEmpty()
-                    val live = snapshot?.let { liveNodes[it.id] }
-                    val ok = currentExecutor.execute(
-                        action = action,
-                        snapshot = snapshot,
-                        liveNode = live,
-                        screenWidth = metrics.widthPixels,
-                        screenHeight = metrics.heightPixels,
-                    )
-                    if (action !is Action.Wait) {
-                        RawLog.log(
-                            "execute",
-                            "action=${action.javaClass.simpleName} pkg=$pkg role=${snapshot?.role.orEmpty()} click=${snapshot?.clickable} edit=${snapshot?.editable} hasId=${!snapshot?.viewId.isNullOrBlank()} hasContact=${!snapshot?.activeContact.isNullOrBlank()} ok=$ok abort=${currentExecutor.lastAbortReason.orEmpty()}",
-                        )
-                    }
-                    return ok
-                }
-
-                override fun isSensitiveApp(appName: String): Boolean = currentExecutor.isSensitiveAppQuery(appName)
-
-                override fun wasSensitiveAbort(): Boolean = currentExecutor.lastSensitiveAbort
-
-                override fun lastAbortReason(): String? = currentExecutor.lastAbortReason
-
-                override fun isStopped(): Boolean = stopped.get()
-            }
-
-            val agentResult = try {
-                AgentLoop(
-                    runtime = runtime,
-                    trustedContacts = savedContacts,
-                    matchedContacts = contactMatch.matchedNames,
-                    screenWidth = metrics.widthPixels,
-                    screenHeight = metrics.heightPixels,
-                    settleMs = 350L,
-                    onEvent = { RawLog.log("agent", it) },
-                ).run(effectiveGoal)
-            } finally {
-                if (activeClient === client) activeClient = null
-                running.set(false)
-            }
-            // "Done" for a play request must mean something is playing; the model can believe it
-            // tapped a video when it did not.
-            val result = if (agentResult.status == "done" && PLAY_REQUEST.containsMatchIn("$goal $agentGoal") && !waitForPlayback()) {
-                RawLog.log("verify", "action=playback_check dry=$debugDryRun playing=false")
-                LoopResult("not_verified", agentResult.steps, "Playback did not start")
-            } else {
-                if (agentResult.status == "done" && PLAY_REQUEST.containsMatchIn("$goal $agentGoal")) {
-                    RawLog.log("verify", "action=playback_check dry=$debugDryRun playing=true")
-                }
-                agentResult
-            }
-
-            mainHandler.post {
-                RawLog.log("result", "status=${result.status} steps=${result.steps}")
-                if (result.status == "masked") pushModelTrace("masked")
-                val endMood = when (result.status) {
-                    "done" -> MascotMood.DONE
-                    "masked" -> MascotMood.GUARD
-                    "stopped" -> MascotMood.PUFF
-                    "denied", "max_steps" -> MascotMood.DEADPAN
-                    "parse_error" -> MascotMood.CONFUSED
-                    else -> MascotMood.ERROR
-                }
-                currentOverlay?.setMood(endMood, autoResetMs = 2_500L)
-                Toast.makeText(this, "${result.status}: ${result.summary}", Toast.LENGTH_SHORT).show()
-                onFinished?.invoke(result)
-            }
-            if (wantsSpeech && result.summary.isNotBlank() && result.status != "stopped" && !stopped.get()) {
+    private fun speakOutcome(result: LoopResult, path: String, apiKey: String) {
+        when {
+            // A question Maya could not get answered: ask for the whole command again.
+            result.status == "needs_input" ->
+                speakBlocking(apiKey, "புரியல, திரும்ப சொல்லுங்க.", cacheKey = "no_hear", fallbackTone = AudioIO.Tone.ERROR)
+            path == "quick" -> if (apiKey.isNotEmpty()) speakBlocking(apiKey, toTanglish(result.summary))
+            else -> {
                 val online = result.status != "offline" && result.status != "api_error"
                 val cacheKey = when {
                     result.status == "done" && result.summary.equals("Message sent", ignoreCase = true) -> "msg_sent"
@@ -964,9 +1357,111 @@ class MayaService : AccessibilityService() {
                     pace = if (cacheKey == null) CONFIRM_TTS_PACE else 1.0,
                 )
             }
-            resumeWakeWordIfIdle()
-        }, "maya-agent-loop").start()
-        return true
+        }
+    }
+
+    private fun cancelTurn(apiKey: String): Turn {
+        val pending = flowState !is FlowState.Idle
+        resetFlow()
+        verify("cancel", "pending" to pending)
+        speakBlocking(apiKey, "சரி, cancel பண்ணிட்டேன்.", cacheKey = "cancelled")
+        return Turn(LoopResult("denied", 0, "Cancelled"), "flow", spoken = true)
+    }
+
+    private fun lockedTurn(): Turn = Turn(LoopResult("locked", 0, "Unlock your phone first"), "locked", spoken = false)
+
+    /** Asks the next question of a message being drafted, within the clarify budget. */
+    private fun askFlowQuestion(action: FlowAction.Ask, apiKey: String): Turn {
+        if (!session.nextClarify()) {
+            resetFlow()
+            RawLog.log("flow", "needs_input reason=clarify_budget")
+            return Turn(LoopResult("needs_input", 0, action.question), "flow", spoken = false)
+        }
+        flowState = action.nextState
+        session.recordMaya(action.question)
+        verify("ask", "kind" to "flow")
+        speakBlocking(apiKey, action.question)
+        return Turn(LoopResult("ask", 0, action.question), "flow", spoken = true)
+    }
+
+    /** A drafted message is complete: send it through the same spoken yes/no as a planned one. */
+    private fun runFlowMessage(action: FlowAction.RunMessage, ctx: TurnContext): Turn {
+        flowState = FlowState.Idle
+        if (!ensureUnlocked()) {
+            resetFlow()
+            return lockedTurn()
+        }
+        val match = flowContact(action.contact)
+        if (match == null) {
+            resetFlow()
+            RawLog.log("flow", "contact_missing")
+            speakBlocking(ctx.apiKey, "அந்த contact கிடைக்கல.", fallbackTone = AudioIO.Tone.ERROR)
+            return Turn(LoopResult("not_found", 0, "Contact not found"), "flow", spoken = true)
+        }
+        session.updateContext(app = WHATSAPP_PKG, contact = match.contact.name, draft = action.draft)
+        val plan = Plan(say = "", steps = listOf(PlanStep.WhatsAppMessage(0, action.draft)))
+        val outcome = runPlan(plan, listOf(match), ctx.client, ctx.apiKey, ctx.overlay, ctx.exec)
+        val result = outcome.result ?: LoopResult("execute_failed", 0, "Step failed")
+        // Sent, cancelled or failed, this message is finished.
+        resetFlow()
+        return Turn(result, "flow", spoken = true, followUp = true)
+    }
+
+    /**
+     * Contact names an answer may mean, for the conversation flow: the strong matches only, so
+     * "Akka" with two close contacts asks which one, and a clear name resolves at once.
+     */
+    private fun flowNames(utterance: String, ctx: TurnContext): List<String> {
+        // A name said in Tamil script ("அக்கா") matches a saved "Akka" only through its English form.
+        val english = if (ctx.apiKey.isNotEmpty() && QuickIntents.needsIndicTranslation(utterance)) {
+            runCatching { ctx.client.translate(utterance, sourceLanguageCode = "auto", targetLanguageCode = "en-IN") }
+                .onFailure { RawLog.log("translate", "error type=${it.javaClass.simpleName}") }
+                .getOrDefault("")
+        } else {
+            ""
+        }
+        val matches = Planner.contactCandidates(listOf(utterance, english).filter { it.isNotBlank() }, loadContacts())
+        val top = matches.firstOrNull()?.score ?: return emptyList()
+        val strong = matches.filter { it.score >= top - FLOW_NAME_MARGIN }
+        flowCandidates = (strong + flowCandidates).distinctBy { it.contact }
+        return strong.map { it.contact.name }.distinct()
+    }
+
+    /** The entry to message for [name]: the number WhatsApp has, else the primary or mobile one. */
+    private fun flowContact(name: String): ContactMatch? {
+        val pool = flowCandidates.filter { it.contact.name.equals(name, ignoreCase = true) }.map { it.contact }
+            .ifEmpty { loadContacts().filter { it.name.equals(name, ignoreCase = true) } }
+        val best = pool.maxWithOrNull(
+            compareBy<ContactEntry>({ it.onWhatsApp }, { it.primary }, { it.mobile }, { it.timesContacted }),
+        ) ?: return null
+        return ContactMatch(best, 1.0)
+    }
+
+    /** Forgets the conversation: after a cancel, a stop, a finished message or a test reset. */
+    private fun resetFlow() {
+        session.resetAll()
+        flowState = FlowState.Idle
+        flowCandidates = emptyList()
+    }
+
+    /** True while Maya's last question still waits for its answer. */
+    private fun flowPending(): Boolean =
+        flowState !is FlowState.Idle && System.currentTimeMillis() - flowSinceMs <= FLOW_PENDING_MS
+
+    /** A question nobody answered for a minute is dropped, so a later command is never read as its answer. */
+    private fun expireStaleFlow() {
+        if (flowState is FlowState.Idle || flowPending()) return
+        RawLog.log("flow", "expired state=${flowState.javaClass.simpleName}")
+        flowState = FlowState.Idle
+        flowCandidates = emptyList()
+        session.resetClarify()
+    }
+
+    /** A command that is not an answer ends any open question. */
+    private fun endClarifying() {
+        if (flowState is FlowState.ClarifyingPlan) flowState = FlowState.Idle
+        flowCandidates = emptyList()
+        session.resetClarify()
     }
 
     private fun ensureUnlocked(): Boolean {
@@ -982,33 +1477,6 @@ class MayaService : AccessibilityService() {
         val ok = UnlockActivity.requestUnlock(this, timeoutMs = 2_500L)
         RawLog.log("unlock", "end ok=$ok locked=${km.isKeyguardLocked} interactive=${pm?.isInteractive}")
         return ok && !km.isKeyguardLocked
-    }
-
-    private fun finishLocked(
-        client: SarvamClient,
-        currentOverlay: OverlayController?,
-        wantsSpeech: Boolean,
-        apiKey: String,
-        onFinished: ((LoopResult) -> Unit)?,
-    ) {
-        if (activeClient === client) activeClient = null
-        running.set(false)
-        val result = LoopResult("locked", 0, "Unlock your phone first")
-        RawLog.log("result", "status=locked steps=0")
-        mainHandler.post {
-            currentOverlay?.setMood(MascotMood.GUARD, autoResetMs = 2_500L)
-            Toast.makeText(this, result.summary, Toast.LENGTH_SHORT).show()
-            onFinished?.invoke(result)
-        }
-        if (wantsSpeech && !stopped.get()) {
-            speakBlocking(
-                apiKey = apiKey,
-                text = toTanglish(result.summary),
-                fallbackTone = AudioIO.Tone.ERROR,
-                pace = CONFIRM_TTS_PACE,
-            )
-        }
-        resumeWakeWordIfIdle()
     }
 
     private fun preOpenTargetApp(
@@ -1042,57 +1510,77 @@ class MayaService : AccessibilityService() {
         apiKey: String,
         prompt: String,
         allowAutoSend: Boolean,
+        allowRevise: Boolean,
         wantsSpeech: Boolean,
-    ): Boolean {
+        savedContacts: Set<String>,
+        epoch: Long,
+    ): ConfirmOutcome {
         val isWhatsAppSend = allowAutoSend || prompt.startsWith("[whatsapp] Send to ")
+        val canRevise = allowRevise && isWhatsAppSend
         val voiceGrace = isWhatsAppSend && wantsSpeech && apiKey.isNotEmpty() &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val cardPrompt = if (voiceGrace) "$prompt\n(Say send or cancel, or tap below)" else prompt
+        val cardPrompt = when {
+            voiceGrace && canRevise -> "$prompt\n(Say send, cancel, or a change)"
+            voiceGrace -> "$prompt\n(Say send or cancel, or tap below)"
+            else -> prompt
+        }
         val spokenPrompt = if (isWhatsAppSend) {
-            formatMessagePreviewSpeech(prompt)
+            formatMessagePreviewSpeech(prompt, canRevise)
         } else {
             "${formatConfirmForSpeech(prompt)} Allow இல்ல cancel?"
         }
         val allowText = if (isWhatsAppSend) "Send" else "Allow"
-        if (!overlayCtrl.startConfirmPrompt(cardPrompt, spokenPrompt, allowLabel = allowText) { stopped.get() }) {
+        val isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) }
+        if (!overlayCtrl.startConfirmPrompt(
+                message = cardPrompt,
+                spokenAnnouncement = spokenPrompt,
+                allowLabel = allowText,
+                showAllowButton = true,
+                showReplyButton = canRevise,
+                isStopped = isCancelled,
+            )
+        ) {
             RawLog.log("confirm", "start_failed autoSend=$allowAutoSend")
-            return false
+            return ConfirmOutcome.Deny
         }
-        RawLog.log("confirm", "start autoSend=$allowAutoSend voiceGrace=$voiceGrace")
+        RawLog.log("confirm", "start autoSend=$allowAutoSend voiceGrace=$voiceGrace revise=$canRevise")
         return try {
+            speechSeq.incrementAndGet()
+            cancelSpeech()
+            audioIO.stopPlayback()
             if (voiceGrace) {
                 audioIO.playTone(AudioIO.Tone.CONFIRM)
                 val spokenOk = speakBlocking(
                     apiKey = apiKey,
                     text = spokenPrompt,
                     fallbackTone = AudioIO.Tone.CONFIRM,
-                    stopIf = { !overlayCtrl.isConfirmPending() },
+                    stopIf = { !overlayCtrl.isConfirmPending() || !session.isCurrentEpoch(epoch) },
                     pace = CONFIRM_TTS_PACE,
                 )
-                if (!overlayCtrl.isConfirmPending() || stopped.get()) {
-                    return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+                if (!overlayCtrl.isConfirmPending() || isCancelled()) {
+                    return handleOverlayChoice(overlayCtrl, client, canRevise, epoch)
                 }
                 Thread.sleep(150L)
-                if (!overlayCtrl.isConfirmPending() || stopped.get()) {
-                    return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+                if (!overlayCtrl.isConfirmPending() || isCancelled()) {
+                    return handleOverlayChoice(overlayCtrl, client, canRevise, epoch)
                 }
                 if (!spokenOk) {
                     RawLog.log("confirm", "speech_failed_manual_wait")
-                    val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 30_000L)
-                    RawLog.log("confirm", "end source=manual_no_speech allowed=$tapped")
-                    return tapped
+                    val choice = overlayCtrl.awaitConfirmChoice(isCancelled, timeoutMs = 30_000L)
+                    RawLog.log("confirm", "end source=manual_no_speech choice=$choice")
+                    return resolveChoice(choice, client, canRevise, epoch)
                 }
-                waitCancelOrAutoSend(overlayCtrl, client)
+                waitCancelOrAutoSend(overlayCtrl, client, savedContacts, canRevise, epoch)
             } else {
                 audioIO.playTone(AudioIO.Tone.CONFIRM)
-                if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
+                if (wantsSpeech && apiKey.isNotEmpty() && !isCancelled()) {
                     speechSeq.incrementAndGet()
                     cancelSpeech()
                     speakAsync(apiKey, spokenPrompt, pace = CONFIRM_TTS_PACE)
                 }
-                val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 30_000L)
-                RawLog.log("confirm", "end source=tap_or_timeout allowed=$tapped stopped=${stopped.get()}")
-                tapped
+                val choice = overlayCtrl.awaitConfirmChoice(isCancelled, timeoutMs = 30_000L)
+                RawLog.log("confirm", "end source=tap_or_timeout choice=$choice stopped=${stopped.get()}")
+                resolveChoice(choice, client, canRevise, epoch)
             }
         } finally {
             speechSeq.incrementAndGet()
@@ -1102,26 +1590,78 @@ class MayaService : AccessibilityService() {
         }
     }
 
-    private fun waitCancelOrAutoSend(overlayCtrl: OverlayController, client: SarvamClient): Boolean {
-        RawLog.log("confirm_mic", "start maxMs=3500 noSpeechMs=3000")
+    /** The card was answered by a tap while Maya spoke or listened. */
+    private fun handleOverlayChoice(overlayCtrl: OverlayController, client: SarvamClient, allowRevise: Boolean, epoch: Long): ConfirmOutcome {
+        val choice = overlayCtrl.awaitConfirmChoice({ stopped.get() || !session.isCurrentEpoch(epoch) }, timeoutMs = 1L)
+        return resolveChoice(choice, client, allowRevise, epoch)
+    }
+
+    /** A tap on Reply records the change the user wants; a bare "no" there still cancels. */
+    private fun resolveChoice(choice: ConfirmChoice, client: SarvamClient, allowRevise: Boolean, epoch: Long): ConfirmOutcome {
+        return when (choice) {
+            ConfirmChoice.ALLOW -> ConfirmOutcome.Approve
+            ConfirmChoice.CANCEL -> ConfirmOutcome.Deny
+            ConfirmChoice.REPLY -> {
+                if (!allowRevise || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    return ConfirmOutcome.Deny
+                }
+                overlay?.setMood(MascotMood.LISTENING)
+                vibrateWake(durationMs = 20L, amplitude = 120)
+                audioIO.playTone(AudioIO.Tone.LISTEN_START)
+                val text = captureAndTranscribe(
+                    client = client,
+                    savedContacts = emptySet(),
+                    maxDurationMs = 8_000L,
+                    noSpeechTimeoutMs = 5_000L,
+                    silenceStopMs = SHORT_SILENCE_STOP_MS,
+                    includeAppKeyterms = false,
+                    isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) },
+                    logPrefix = "revise",
+                )?.takeIf { it.isNotBlank() } ?: return ConfirmOutcome.Deny
+                if (QuickIntents.needsIndicTranslation(text)) {
+                    val translated = runCatching {
+                        client.translate(text, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
+                    }.getOrDefault("")
+                    if (translated.isNotBlank() && VoiceConfirm.parseExplicitReply(translated) == ConfirmOutcome.Deny) {
+                        ConfirmOutcome.Deny
+                    } else {
+                        ConfirmOutcome.Revise(text)
+                    }
+                } else {
+                    VoiceConfirm.parseExplicitReply(text)
+                }
+            }
+        }
+    }
+
+    private fun waitCancelOrAutoSend(
+        overlayCtrl: OverlayController,
+        client: SarvamClient,
+        savedContacts: Set<String>,
+        allowRevise: Boolean,
+        epoch: Long,
+    ): ConfirmOutcome {
+        val isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) }
+        RawLog.log("confirm_mic", "start maxMs=5500 noSpeechMs=3500")
         val result = audioIO.recordWav(
             context = this,
-            maxDurationMs = 3_500L,
-            noSpeechTimeoutMs = 3_000L,
-            isCancelled = { stopped.get() || !overlayCtrl.isConfirmPending() },
+            maxDurationMs = 5_500L,
+            noSpeechTimeoutMs = 3_500L,
+            silenceStopMs = SHORT_SILENCE_STOP_MS,
+            isCancelled = { isCancelled() || !overlayCtrl.isConfirmPending() },
             onStats = { RawLog.log("confirm_mic_stats", it) },
         )
         val audio = result as? AudioIO.RecordResult.Audio
         RawLog.log("confirm_mic", "end bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName} pending=${overlayCtrl.isConfirmPending()}")
         if (!overlayCtrl.isConfirmPending()) {
-            val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
-            RawLog.log("confirm", "end source=tap_during_mic allowed=$tapped")
-            return tapped
+            val choice = overlayCtrl.awaitConfirmChoice(isCancelled, timeoutMs = 1L)
+            RawLog.log("confirm", "end source=tap_during_mic choice=$choice")
+            return resolveChoice(choice, client, allowRevise, epoch)
         }
-        if (stopped.get()) {
-            overlayCtrl.finishConfirmPrompt(false)
-            RawLog.log("confirm", "end source=stopped allowed=false")
-            return overlayCtrl.awaitConfirmPrompt({ true }, timeoutMs = 1L)
+        if (isCancelled()) {
+            overlayCtrl.finishConfirmChoice(ConfirmChoice.CANCEL)
+            RawLog.log("confirm", "end source=stopped choice=CANCEL")
+            return ConfirmOutcome.Deny
         }
         if (audio == null) {
             val reason = when (result) {
@@ -1131,42 +1671,157 @@ class MayaService : AccessibilityService() {
                 is AudioIO.RecordResult.Audio -> "empty"
             }
             RawLog.log("confirm", "mic_empty_manual_wait reason=$reason")
-            val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 30_000L)
-            RawLog.log("confirm", "end source=manual_after_$reason allowed=$tapped")
-            return tapped
+            val choice = overlayCtrl.awaitConfirmChoice(isCancelled, timeoutMs = 30_000L)
+            RawLog.log("confirm", "end source=manual_after_$reason choice=$choice")
+            return resolveChoice(choice, client, allowRevise, epoch)
         }
-        val wav = audio.wav
-        val reply = runCatching {
-            val raw = client.transcribe(wav, mode = STT_MODE, keyterms = CONFIRM_KEYTERMS)
-            var parsed = VoiceConfirm.parse(raw)
-            var translated = ""
-            if (parsed == VoiceReply.UNKNOWN && QuickIntents.needsIndicTranslation(raw)) {
-                translated = client.translate(raw, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
-                parsed = VoiceConfirm.parse(translated)
-            }
-            RawLog.log("confirm_stt", "rawChars=${raw.length} translatedChars=${translated.length} parsed=$parsed")
+        val outcome = runCatching {
+            val keyterms = (CONFIRM_KEYTERMS + savedContacts).distinctBy { it.lowercase() }.take(50)
+            val raw = client.transcribe(audio.wav, mode = STT_MODE, keyterms = keyterms)
+            val (parsed, translatedChars) = parseVoiceConfirmWithIndicGuard(client, raw, allowRevise)
+            RawLog.log("confirm_stt", "rawChars=${raw.length} translatedChars=$translatedChars outcome=${parsed.javaClass.simpleName}")
             parsed
         }.onFailure { err ->
             RawLog.log("confirm_stt", "error type=${err.javaClass.simpleName}")
-        }.getOrDefault(VoiceReply.UNKNOWN)
-        val accepted = reply == VoiceReply.ALLOW
-        overlayCtrl.finishConfirmPrompt(accepted)
-        RawLog.log("confirm", "end source=voice_confirm allowed=$accepted")
-        return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+        }.getOrDefault(ConfirmOutcome.Deny)
+        if (!overlayCtrl.isConfirmPending()) {
+            return handleOverlayChoice(overlayCtrl, client, allowRevise, epoch)
+        }
+        if (isCancelled()) {
+            overlayCtrl.finishConfirmChoice(ConfirmChoice.CANCEL)
+            return ConfirmOutcome.Deny
+        }
+        overlayCtrl.finishConfirmChoice(if (outcome == ConfirmOutcome.Approve) ConfirmChoice.ALLOW else ConfirmChoice.CANCEL)
+        RawLog.log("confirm", "end source=voice_confirm outcome=${outcome.javaClass.simpleName}")
+        return outcome
     }
 
-    private fun formatMessagePreviewSpeech(prompt: String): String {
+    /**
+     * Reads a spoken send/cancel/change. Indic-script replies are judged on their English meaning,
+     * so "வேண்டாம்" cancels, but a change keeps the user's own words.
+     */
+    private fun parseVoiceConfirmWithIndicGuard(client: SarvamClient, raw: String, allowRevise: Boolean): Pair<ConfirmOutcome, Int> {
+        if (!QuickIntents.needsIndicTranslation(raw)) return VoiceConfirm.parseConfirm(raw, allowRevise = allowRevise) to 0
+        val translated = client.translate(raw, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
+        val outcome = when (VoiceConfirm.parseConfirm(translated, allowRevise = allowRevise)) {
+            ConfirmOutcome.Approve -> ConfirmOutcome.Approve
+            ConfirmOutcome.Deny -> ConfirmOutcome.Deny
+            is ConfirmOutcome.Revise -> ConfirmOutcome.Revise(raw.trim())
+        }
+        return outcome to translated.length
+    }
+
+    /** Speaks [spokenText], shows it on a card with a Reply button, and records the answer. */
+    private fun promptAndListenUser(
+        overlayCtrl: OverlayController?,
+        client: SarvamClient,
+        apiKey: String,
+        cardText: String,
+        spokenText: String,
+        savedContacts: Set<String>,
+        epoch: Long,
+        wantsSpeech: Boolean,
+    ): String? {
+        val isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) }
+        if (isCancelled()) return null
+        val canRecord = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        overlayCtrl?.startConfirmPrompt(
+            message = cardText,
+            spokenAnnouncement = spokenText,
+            showAllowButton = false,
+            showReplyButton = true,
+            isStopped = isCancelled,
+        )
+        try {
+            if (wantsSpeech && apiKey.isNotEmpty() && !isCancelled()) {
+                speakBlocking(
+                    apiKey = apiKey,
+                    text = spokenText,
+                    stopIf = { !session.isCurrentEpoch(epoch) || (overlayCtrl != null && !overlayCtrl.isConfirmPending()) },
+                    pace = CONFIRM_TTS_PACE,
+                )
+            }
+            if (isCancelled()) return null
+            if (!canRecord) {
+                overlayCtrl?.awaitConfirmChoice(isCancelled, timeoutMs = 20_000L)
+                return null
+            }
+            Thread.sleep(150L)
+            if (isCancelled()) return null
+            val choiceIfEarly = if (overlayCtrl != null && !overlayCtrl.isConfirmPending()) {
+                overlayCtrl.awaitConfirmChoice(isCancelled, timeoutMs = 1L)
+            } else {
+                null
+            }
+            if (choiceIfEarly == ConfirmChoice.CANCEL) return null
+            val transcript = captureAndTranscribe(
+                client = client,
+                savedContacts = savedContacts,
+                maxDurationMs = 8_000L,
+                noSpeechTimeoutMs = 5_500L,
+                silenceStopMs = SHORT_SILENCE_STOP_MS,
+                includeAppKeyterms = false,
+                isCancelled = { isCancelled() || (overlayCtrl != null && overlayCtrl.wasCancelPressed()) },
+                logPrefix = "ask",
+            )
+            if (overlayCtrl != null && overlayCtrl.wasCancelPressed()) return null
+            return transcript?.takeIf { it.isNotBlank() }
+        } finally {
+            overlayCtrl?.cancelConfirm()
+        }
+    }
+
+    /** One short recording, transcribed with the REST call: for answers inside a running task. */
+    private fun captureAndTranscribe(
+        client: SarvamClient,
+        savedContacts: Set<String>,
+        maxDurationMs: Long,
+        noSpeechTimeoutMs: Long,
+        silenceStopMs: Long,
+        includeAppKeyterms: Boolean,
+        isCancelled: () -> Boolean,
+        logPrefix: String,
+    ): String? {
+        RawLog.log("${logPrefix}_mic", "start maxMs=$maxDurationMs noSpeechMs=$noSpeechTimeoutMs")
+        val result = audioIO.recordWav(
+            context = this,
+            maxDurationMs = maxDurationMs,
+            noSpeechTimeoutMs = noSpeechTimeoutMs,
+            silenceStopMs = silenceStopMs,
+            isCancelled = isCancelled,
+            onStats = { RawLog.log("${logPrefix}_mic_stats", it) },
+        )
+        val audio = result as? AudioIO.RecordResult.Audio
+        RawLog.log("${logPrefix}_mic", "end bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName}")
+        if (audio == null || isCancelled()) return null
+        return runCatching {
+            val keyterms = if (includeAppKeyterms) {
+                buildSttKeyterms(savedContacts)
+            } else {
+                savedContacts.map { it.trim() }.filter { it.length in 2..64 }.distinctBy { it.lowercase() }.take(50)
+            }
+            val text = client.transcribe(audio.wav, mode = STT_MODE, keyterms = keyterms)
+            RawLog.log("${logPrefix}_stt", "chars=${text.length} keyterms=${keyterms.size}")
+            text.trim()
+        }.onFailure { err ->
+            RawLog.log("${logPrefix}_stt", "error type=${err.javaClass.simpleName}")
+        }.getOrNull()
+    }
+
+    private fun formatMessagePreviewSpeech(prompt: String, allowRevise: Boolean): String {
         val lines = prompt.lineSequence().toList()
         val header = lines.getOrNull(0).orEmpty().replace(Regex("^\\[[^\\]]+\\]\\s*"), "")
         val recipient = Regex("Send to\\s+(.+?):?$").find(header)?.groupValues?.getOrNull(1)?.trim().orEmpty()
         val body = lines.getOrNull(1).orEmpty().replace("\"", "").trim()
         val hasRecipient = recipient.isNotEmpty() && !recipient.equals("chat", ignoreCase = true)
         val hasBody = body.isNotEmpty() && !body.equals("this message", ignoreCase = true)
+        val sep = if (body.endsWith(".") || body.endsWith("!") || body.endsWith("?")) " " else ". "
+        val choices = if (allowRevise) "Send, cancel, change?" else "Send இல்ல cancel?"
         return when {
-            hasRecipient && hasBody -> "$recipient-க்கு: $body. Send இல்ல cancel?"
+            hasRecipient && hasBody -> "$recipient-க்கு: $body$sep$choices"
             hasRecipient -> "$recipient-க்கு send?"
-            hasBody -> "$body. Send இல்ல cancel?"
-            else -> "Send இல்ல cancel?"
+            hasBody -> "$body$sep$choices"
+            else -> choices
         }
     }
 
@@ -1210,6 +1865,7 @@ class MayaService : AccessibilityService() {
             }
             .toList()
         val joined = lines.joinToString(". ")
+            .replace(Regex("\\b(RecyclerView|LinearLayout|FrameLayout|ViewGroup|TextView|ImageView|ImageButton)\\b"), "item")
         return if (joined.endsWith("?") || joined.endsWith(".")) joined else "$joined."
     }
 
@@ -1363,23 +2019,15 @@ class MayaService : AccessibilityService() {
     @Volatile
     private var contactsCache: Pair<Long, List<ContactEntry>>? = null
 
-    /** The last command and when it was given, so "continue" or a correction can be understood. */
-    @Volatile
-    private var lastCommand: Pair<String, Long>? = null
-
-    /** Forgets the previous command and any pending question (debug test runs start fresh). */
+    /** Forgets the conversation and any pending question (debug test runs start fresh). */
     fun resetConversation() {
-        lastCommand = null
-        pendingQuestion = false
+        session.bumpEpoch()
+        resetFlow()
     }
 
     /** The user said yes to a WhatsApp call; its one call-button confirmation is already answered. */
     @Volatile
     private var callPreApproved = false
-
-    /** Maya just asked a question; the next command is the answer and joins the previous one. */
-    @Volatile
-    private var pendingQuestion = false
 
     /** Learned plans and taught facts, in app-private files; guarded by their own monitors. */
     private val planCache by lazy { PlanCache.fromJson(readMemory(PLAN_CACHE_FILE)) }
@@ -1647,7 +2295,8 @@ class MayaService : AccessibilityService() {
         return LoopResult("execute_failed", 1, "Could not send on WhatsApp")
     }
 
-    private class PlanOutcome(val result: LoopResult?, val uiGoal: String?)
+    /** [placedCall]: the plan rang someone, so no listening window may follow it. */
+    private class PlanOutcome(val result: LoopResult?, val uiGoal: String?, val placedCall: Boolean = false)
 
     /** The installed app whose name is exactly [spoken] (ignoring case, symbols and spacing), if exactly one. */
     private fun findInstalledApp(spoken: String, exec: ActionExecutor): AppEntry? {
@@ -1698,11 +2347,12 @@ class MayaService : AccessibilityService() {
         exec: ActionExecutor,
     ): PlanOutcome? {
         val contacts = loadContacts()
-        val previous = lastCommand?.takeIf { System.currentTimeMillis() - it.second < FOLLOW_UP_WINDOW_MS }?.first
-        // An answer to Maya's question ("naan late-aa varen" after "what message?") may be the message itself.
-        val answering = pendingQuestion && previous != null
-        lastCommand = (if (answering) "$previous / $transcript" else transcript) to System.currentTimeMillis()
-        pendingQuestion = false
+        // An answer to Maya's question ("the second one" after "which song?") joins the command it answers.
+        val clarifying = flowState as? FlowState.ClarifyingPlan
+        val answering = clarifying != null
+        // This command answers the question, so the question is closed now, whatever planning does next.
+        if (answering) flowState = FlowState.Idle
+        val previous = clarifying?.originalUtterance?.takeIf { it.isNotBlank() } ?: session.previousCommand()
         val context = memoryContext()
         // A learned command replays without the model; an answer to a question depends on what was asked.
         if (!answering && !Planner.mentionsPayment(transcript) && !Planner.mentionsPayment(english)) {
@@ -1710,12 +2360,14 @@ class MayaService : AccessibilityService() {
             if (replay != null) {
                 RawLog.log("plan_cache", "hit steps=${replay.plan.steps.joinToString(",") { it.javaClass.simpleName }} confidence=${"%.2f".format(replay.confidence)}")
                 pushModelTrace("plan cache")
+                endClarifying()
                 val outcome = runPlan(replay.plan, replay.candidates, client, apiKey, overlayCtrl, exec)
                 val status = outcome.result?.status
                 if (status != null && status != "done") {
                     synchronized(planCache) { planCache.invalidate(replay.key); writeMemory(PLAN_CACHE_FILE, planCache.toJson()) }
                     RawLog.log("plan_cache", "invalidated status=$status")
                 }
+                settleSession(replay.plan, outcome)
                 return outcome
             }
         }
@@ -1749,6 +2401,27 @@ class MayaService : AccessibilityService() {
         )
         RawLog.log("plan_res", "ms=$ms chars=${raw.length} steps=${plan?.steps?.joinToString(",") { it.javaClass.simpleName } ?: "none"}")
         plan ?: return null
+        if (stopped.get()) return PlanOutcome(LoopResult("stopped", 0, "Stopped"), null)
+        val ask = plan.steps.singleOrNull() as? PlanStep.Ask
+        if (ask != null) {
+            // At most two questions in a row; then Maya asks for the whole command again.
+            if (!session.nextClarify()) {
+                resetFlow()
+                RawLog.log("plan", "needs_input reason=clarify_budget")
+                return PlanOutcome(LoopResult("needs_input", 0, ask.question), null)
+            }
+            // A question about a message waits for the person or text; any other waits for an answer.
+            flowState = plan.awaiting ?: FlowState.ClarifyingPlan(
+                question = ask.question,
+                originalUtterance = if (answering && previous != null) "$previous / $transcript" else transcript,
+            )
+            flowCandidates = candidates
+            session.recordMaya(ask.question)
+        } else {
+            flowState = FlowState.Idle
+            flowCandidates = emptyList()
+            session.resetClarify()
+        }
         val outcome = runPlan(plan, candidates, client, apiKey, overlayCtrl, exec)
         // Only plans that ran to the end are learned; cancelled, failed and screen-agent plans are not.
         if (!answering && outcome.result?.status == "done") {
@@ -1758,7 +2431,20 @@ class MayaService : AccessibilityService() {
             }
             RawLog.log("plan_cache", "learned=$learned")
         }
+        if (ask == null) settleSession(plan, outcome)
         return outcome
+    }
+
+    /** After a plan: a sent message ends the conversation; anything else becomes its context. */
+    private fun settleSession(plan: Plan, outcome: PlanOutcome) {
+        val result = outcome.result ?: return
+        val sentMessage = result.status == "done" &&
+            plan.steps.any { it is PlanStep.WhatsAppMessage || it is PlanStep.ReplyMessage }
+        when {
+            sentMessage -> session.resetAll()
+            result.status == "done" -> session.updateContext(outcome = result.summary)
+            else -> session.clearTaskContext()
+        }
     }
 
     private fun runPlan(
@@ -1785,30 +2471,43 @@ class MayaService : AccessibilityService() {
             speakBlocking(apiKey, Planner.PAYMENT_REFUSAL)
             return PlanOutcome(LoopResult("denied", 0, "Sensitive app"), null)
         }
-        if (plan.needsConfirmation) {
-            val question = plan.steps.firstNotNullOfOrNull { step ->
-                when (step) {
-                    is PlanStep.Call -> "${spokenName(candidates[step.contactIndex].contact.name)}-க்கு call பண்ணட்டுமா?"
-                    is PlanStep.WhatsAppCall -> "${spokenName(candidates[step.contactIndex].contact.name)}-க்கு WhatsApp call பண்ணட்டுமா?"
-                    is PlanStep.CallNumber -> "${step.number.toCharArray().joinToString(" ")}-க்கு call பண்ணட்டுமா?"
-                    is PlanStep.WhatsAppMessage ->
-                        "${spokenName(candidates[step.contactIndex].contact.name)}-க்கு, ${step.text}, அனுப்பட்டுமா?"
-                    is PlanStep.ReplyMessage ->
-                        "${spokenName(candidates[step.contactIndex].contact.name)}-க்கு reply, ${step.text}, அனுப்பட்டுமா?"
-                    else -> null
-                }
-            }
-            if (question != null && !askYesNo(question, client, apiKey, overlayCtrl)) {
+        // Every call, message and reply needs its own spoken yes: a yes to the first person in a
+        // plan never covers the next one. The first is asked before anything runs, the rest right
+        // before their own step.
+        fun confirmQuestion(step: PlanStep): String? = when (step) {
+            is PlanStep.Call -> "${spokenName(candidates[step.contactIndex].contact.name)}-க்கு call பண்ணட்டுமா?"
+            is PlanStep.WhatsAppCall -> "${spokenName(candidates[step.contactIndex].contact.name)}-க்கு WhatsApp call பண்ணட்டுமா?"
+            is PlanStep.CallNumber -> "${step.number.toCharArray().joinToString(" ")}-க்கு call பண்ணட்டுமா?"
+            is PlanStep.WhatsAppMessage ->
+                "${spokenName(candidates[step.contactIndex].contact.name)}-க்கு, ${step.text}, அனுப்பட்டுமா?"
+            is PlanStep.ReplyMessage ->
+                "${spokenName(candidates[step.contactIndex].contact.name)}-க்கு reply, ${step.text}, அனுப்பட்டுமா?"
+            else -> null
+        }
+        var confirmedUpTo = -1
+        val firstPersonStep = plan.steps.indexOfFirst { confirmQuestion(it) != null }
+        if (firstPersonStep >= 0) {
+            if (!askYesNo(confirmQuestion(plan.steps[firstPersonStep])!!, client, apiKey, overlayCtrl)) {
                 speakBlocking(apiKey, "சரி, cancel பண்ணிட்டேன்.", cacheKey = "cancelled")
                 return PlanOutcome(LoopResult("denied", 0, "Cancelled"), null)
             }
+            confirmedUpTo = firstPersonStep
         }
+        val placesCall = plan.steps.any { it is PlanStep.Call || it is PlanStep.CallNumber || it is PlanStep.WhatsAppCall }
         var done = 0
         var spokenAlready = false
         // The app link that put the current app on screen, so the screen agent knows where it starts.
         var linkOpened: PlanStep.AppLink? = null
         for ((index, step) in plan.steps.withIndex()) {
             if (stopped.get()) return PlanOutcome(LoopResult("stopped", done, "Stopped"), null)
+            val question = if (index > confirmedUpTo) confirmQuestion(step) else null
+            if (question != null) {
+                if (!askYesNo(question, client, apiKey, overlayCtrl)) {
+                    speakBlocking(apiKey, "சரி, cancel பண்ணிட்டேன்.", cacheKey = "cancelled")
+                    return PlanOutcome(LoopResult("denied", done, "Cancelled"), null)
+                }
+                confirmedUpTo = index
+            }
             RawLog.log("plan_step", "tool=${step.javaClass.simpleName}")
             if (step is PlanStep.AppLink) {
                 if (openAppLink(step)) {
@@ -1866,7 +2565,6 @@ class MayaService : AccessibilityService() {
             if (step is PlanStep.Ask) {
                 verify("ask")
                 speakBlocking(apiKey, step.question)
-                pendingQuestion = true
                 return PlanOutcome(LoopResult("ask", done, step.question), null)
             }
             val ok = runCatching { runToolStep(step, candidates, client, apiKey, exec) }
@@ -1885,9 +2583,12 @@ class MayaService : AccessibilityService() {
             }
             // Give the screen a moment when a later step depends on what this one opened.
             if (step is PlanStep.YouTubeSearch || step is PlanStep.OpenApp || step is PlanStep.WebSearch) Thread.sleep(PLAN_SETTLE_MS)
+            // A settings screen followed by a screen task: the agent must start on that screen, not
+            // on whatever was in front a moment before.
+            if (step is PlanStep.SettingsPanel && index < plan.steps.lastIndex) waitForPackage(SETTINGS_PKG, LINK_FOREGROUND_MS)
         }
         if (!spokenAlready && plan.say.isNotBlank()) speakBlocking(apiKey, plan.say)
-        return PlanOutcome(LoopResult("done", done, plan.say.ifBlank { "Done" }), null)
+        return PlanOutcome(LoopResult("done", done, plan.say.ifBlank { "Done" }), null, placedCall = placesCall)
     }
 
     /** Runs one tool step directly. Returns false when it could not run. */
@@ -2053,9 +2754,14 @@ class MayaService : AccessibilityService() {
             }
             is PlanStep.Torch -> {
                 val cm = getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
-                val id = cm.cameraIdList.firstOrNull { cid ->
+                // The back flash is the torch; a front "flash" exists on some phones but is not one.
+                val withFlash = cm.cameraIdList.filter { cid ->
                     cm.getCameraCharacteristics(cid).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-                } ?: return false
+                }
+                val id = withFlash.firstOrNull { cid ->
+                    cm.getCameraCharacteristics(cid).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) ==
+                        android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+                } ?: withFlash.firstOrNull() ?: return false
                 cm.setTorchMode(id, step.on)
                 true
             }
@@ -2155,11 +2861,16 @@ class MayaService : AccessibilityService() {
     fun stopTask() {
         RawLog.log("stop", "requested running=${running.get()} recording=${recording.get()}")
         stopped.set(true)
+        stopCount.incrementAndGet()
+        // Anything still running for this turn sees a new epoch and gives up; the conversation ends.
+        session.bumpEpoch()
+        resetFlow()
         speechSeq.incrementAndGet()
         audioIO.stopRecording()
         audioIO.stopPlayback()
         activeClient?.cancel()
         cancelSpeech()
+        activeStreamStt?.close()
         overlay?.cancelConfirm()
         overlay?.setMood(MascotMood.PUFF, autoResetMs = 2_000L)
         resumeWakeWordIfIdle()
@@ -2279,6 +2990,8 @@ class MayaService : AccessibilityService() {
                     }
                 }
             }
+        }.onFailure { err ->
+            RawLog.log("quick_fail", "cmd=${cmd.javaClass.simpleName} type=${err.javaClass.simpleName}")
         }.getOrNull()
     }
 
@@ -2394,10 +3107,30 @@ class MayaService : AccessibilityService() {
         private const val KEY_RECENT_PEOPLE = "recent_people"
         private const val PLAN_CACHE_FILE = "plan_cache.json"
         private const val FACTS_FILE = "personal_facts.json"
-        private const val FOLLOW_UP_WINDOW_MS = 3 * 60_000L
+        /** How long the conversation is remembered after the last turn. */
+        private const val SESSION_IDLE_MS = 3 * 60_000L
+        /** After a finished task, how long Maya listens for a next command without the wake word. */
+        private const val FOLLOW_UP_WINDOW_MS = 6_000L
+        private const val FOLLOW_UP_DELAY_MS = 150L
+        private const val IDLE_WAIT_TRIES = 20
+        private const val IDLE_WAIT_STEP_MS = 100L
+        private const val SHORT_SILENCE_STOP_MS = 850L
+        private const val MAX_REVISE_LOOPS = 3
+        /** How long a question Maya asked waits for its answer. */
+        private const val FLOW_PENDING_MS = 60_000L
+        private const val DEVICE_NAMES_TTL_MS = 60_000L
+        /** Contacts this close to the best match are treated as equally likely ("which one?"). */
+        private const val FLOW_NAME_MARGIN = 0.05
+        private val OPEN_EVENT_REGEX = Regex("Open\\([^)]*\\)")
+        /** Goals about a person: only these set the target contact for the WhatsApp chat guards. */
+        private val PERSON_TASK = Regex(
+            "\\b(message|msg|whatsapp|chat|text|tell|reply|call|dial|ping|dm|anupp\\w*|bhej\\w*|pamp\\w*|sollu\\w*|kitta)\\b|\\w-?kku\\b",
+            RegexOption.IGNORE_CASE,
+        )
         private const val ANSWER_LISTEN_DELAY_MS = 250L
         private const val MAX_RECENT_PEOPLE = 20
         private const val YOUTUBE_PKG = "com.google.android.youtube"
+        private const val SETTINGS_PKG = "com.android.settings"
         private const val RISK_QUESTION = "risky"
         private const val ACTION_MAX_TOKENS = 64
         private const val CONFIRM_TTS_PACE = 1.2

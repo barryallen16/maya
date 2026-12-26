@@ -2,11 +2,12 @@
     <color name="maya_bg">#FF09318D</color>
     <color name="maya_surface">#FF07256C</color>
     <color name="maya_divider">#FF2B59C3</color>
+    <color name="maya_focus_border">#FF618AE6</color>
     <color name="maya_surface_hi">#FF0B379C</color>
     <color name="maya_primary_container">#FF1341A8</color>
     <color name="maya_pink_container">#FF4C1022</color>
     <color name="maya_cream">#FFFFFFFF</color>
-    <color name="maya_cream_btn">#FF9D91CC</color>
+    <color name="maya_cream_btn">#FFC8BFF2</color>
     <color name="maya_pink">#FFFCA5A5</color>
     <color name="maya_muted">#FFD4CEF0</color>
     <color name="maya_ink">#FF041236</color>

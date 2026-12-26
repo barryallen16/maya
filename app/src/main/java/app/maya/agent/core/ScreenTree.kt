@@ -30,6 +30,8 @@ data class ScreenNode(
     val enabled: Boolean = true,
     val activeContact: String? = null,
     val password: Boolean = false,
+    val checkable: Boolean = false,
+    val checked: Boolean = false,
 ) {
     fun toTargetInfo(): TargetInfo {
         return TargetInfo(
@@ -64,7 +66,9 @@ data class ScreenTree(
         if (packageName != other.packageName || sensitiveMasked != other.sensitiveMasked) return false
         if (nodes.size != other.nodes.size) return false
         for (i in nodes.indices) {
-            if (!nodes[i].matchesSnapshot(other.nodes[i])) return false
+            // A flipped switch is a real change even when nothing else on screen moves; without
+            // this the agent hears "did not change" and taps the switch back.
+            if (!nodes[i].matchesSnapshot(other.nodes[i]) || nodes[i].checked != other.nodes[i].checked) return false
         }
         return true
     }
@@ -106,6 +110,7 @@ data class ScreenTree(
                 if (node.clickable) add("clickable")
                 if (node.editable) add("editable")
                 if (node.scrollable) add("scrollable")
+                if (node.checkable) add(if (node.checked) "on" else "off")
                 if (!node.enabled) add("disabled")
                 if (node.password) add("password")
             }

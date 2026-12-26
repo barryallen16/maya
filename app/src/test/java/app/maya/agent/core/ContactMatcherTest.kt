@@ -54,4 +54,83 @@ class ContactMatcherTest {
         assertEquals("Amma-ku naalaikku varen-nu anuppu", res.correctedText)
         assertEquals(listOf("Amma"), res.matchedNames)
     }
+
+    @Test
+    fun rejectsTamilWordFalsePositivesFromLargePhonebook() {
+        val contacts = listOf("Appa", "Diva", "Pandiyamma\uD83D\uDC9E")
+        assertTrue(ContactMatcher.match("YouTube open panni ennenna video ippa irukkunnu sollu.", contacts).matchedNames.isEmpty())
+        assertTrue(ContactMatcher.match("Message panni verifying check pandradha appadinnu sollittu.", contacts).matchedNames.isEmpty())
+        assertTrue(ContactMatcher.match("wifi-ku vandhu Diya", contacts).matchedNames.isEmpty())
+    }
+
+    @Test
+    fun reusesPrebuiltIndexWithIdenticalResults() {
+        val index = ContactMatcher.buildIndex(listOf("Vikram", "Naga", "Sai Krishna"))
+        val res = ContactMatcher.match("vikkram-ku hi sollu", index)
+        assertEquals("Vikram-ku hi sollu", res.correctedText)
+        assertEquals(listOf("Vikram"), res.matchedNames)
+    }
+
+    @Test
+    fun normalizesAndDeduplicatesWhatsAppNumbersWithoutGuessingAmbiguousOnes() {
+        assertEquals("919876543210", ContactMatcher.normalizeWhatsAppNumber("98765 43210"))
+        assertEquals("919876543210", ContactMatcher.normalizeWhatsAppNumber("09876543210"))
+        assertEquals("14155550123", ContactMatcher.normalizeWhatsAppNumber("+1 (415) 555-0123"))
+        assertEquals(null, ContactMatcher.normalizeWhatsAppNumber("12345"))
+
+        val mergedRows = listOf(
+            ContactPhoneRow("Vikram", "9876543210", onWhatsApp = false, mobile = true),
+            ContactPhoneRow("Vikram", "+91 98765 43210", onWhatsApp = true, mobile = true),
+            ContactPhoneRow("Vikram", "9123456789", onWhatsApp = false, mobile = true),
+            ContactPhoneRow("Naga", "9999988888", onWhatsApp = true, primary = true),
+        )
+        assertEquals("919876543210", ContactMatcher.pickBestWhatsAppNumber("vikram", mergedRows))
+
+        val ambiguous = listOf(
+            ContactPhoneRow("Vikram", "9876543210", onWhatsApp = true),
+            ContactPhoneRow("Vikram", "9123456789", onWhatsApp = true),
+        )
+        assertEquals(null, ContactMatcher.pickBestWhatsAppNumber("Vikram", ambiguous))
+
+        val sameNameDifferentPeople = listOf(
+            ContactPhoneRow("Vikram", "9876543210", contactId = 1L, onWhatsApp = true, primary = true),
+            ContactPhoneRow("Vikram", "9123456789", contactId = 2L, onWhatsApp = false),
+        )
+        assertEquals(null, ContactMatcher.pickBestWhatsAppNumber("Vikram", sameNameDifferentPeople))
+
+        val differentCountrySameTail = listOf(
+            ContactPhoneRow("Vikram", "+14155550123", onWhatsApp = false),
+            ContactPhoneRow("Vikram", "+914155550123", onWhatsApp = false),
+        )
+        assertEquals(null, ContactMatcher.pickBestWhatsAppNumber("Vikram", differentCountrySameTail))
+    }
+
+    @Test
+    fun stripsCodemixIndicSuffixesForMatching() {
+        val contacts = listOf("Vikram", "Arun", "Priya")
+
+        val tamilExact = ContactMatcher.match("Vikram-க்கு message அனுப்பு", contacts)
+        assertEquals("Vikram-க்கு message அனுப்பு", tamilExact.correctedText)
+        assertEquals(listOf("Vikram"), tamilExact.matchedNames)
+
+        val tamilLower = ContactMatcher.match("vikram-க்கு message அனுப்பு", contacts)
+        assertEquals("Vikram-க்கு message அனுப்பு", tamilLower.correctedText)
+        assertEquals(listOf("Vikram"), tamilLower.matchedNames)
+
+        val hindiExact = ContactMatcher.match("Vikram-को message भेजो", contacts)
+        assertEquals("Vikram-को message भेजो", hindiExact.correctedText)
+        assertEquals(listOf("Vikram"), hindiExact.matchedNames)
+
+        val teluguLower = ContactMatcher.match("vikram-కు message పంపు", contacts)
+        assertEquals("Vikram-కు message పంపు", teluguLower.correctedText)
+        assertEquals(listOf("Vikram"), teluguLower.matchedNames)
+
+        val arunTamil = ContactMatcher.match("Arun-க்கு hi", contacts)
+        assertEquals("Arun-க்கு hi", arunTamil.correctedText)
+        assertEquals(listOf("Arun"), arunTamil.matchedNames)
+
+        val priyaHindi = ContactMatcher.match("Priya-को hi", contacts)
+        assertEquals("Priya-को hi", priyaHindi.correctedText)
+        assertEquals(listOf("Priya"), priyaHindi.matchedNames)
+    }
 }

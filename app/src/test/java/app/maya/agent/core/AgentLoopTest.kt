@@ -345,19 +345,76 @@ class AgentLoopTest {
 
     @Test
     fun injectsAppRuleOnlyForMatchingPackage() {
+        val settingsBook = Playbooks(
+            listOfNotNull(
+                Playbooks.parse(
+                    "Settings",
+                    """
+                    title: Settings
+                    names: settings
+                    words: wifi
+                    packages: com.android.settings, com.oplus.wirelesssettings
+                    - Never toggle Wi-Fi or Bluetooth off unless asked.
+                    """.trimIndent(),
+                ),
+            ),
+        )
         val settingsRuntime = FakeRuntime(
             trees = ArrayDeque(listOf(sampleTree(pkg = "com.android.settings", label = "Display"))),
             modelReplies = ArrayDeque(listOf("done Opened")),
         )
-        AgentLoop(settingsRuntime).run("open display")
+        AgentLoop(settingsRuntime, playbooks = settingsBook).run("open display")
         assertTrue(settingsRuntime.lastUserPrompt.contains("App tip:"))
+
+        val oplusRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.oplus.wirelesssettings", label = "Wi-Fi"))),
+            modelReplies = ArrayDeque(listOf("done Opened")),
+        )
+        AgentLoop(oplusRuntime, playbooks = settingsBook).run("open wifi settings")
+        assertTrue(oplusRuntime.lastUserPrompt.contains("Never toggle Wi-Fi or Bluetooth off"))
 
         val otherRuntime = FakeRuntime(
             trees = ArrayDeque(listOf(sampleTree(pkg = "com.example.other", label = "Home"))),
             modelReplies = ArrayDeque(listOf("done Opened")),
         )
-        AgentLoop(otherRuntime).run("open home")
+        AgentLoop(otherRuntime, playbooks = settingsBook).run("open home")
         assertFalse(otherRuntime.lastUserPrompt.contains("App tip:"))
+    }
+
+    @Test
+    fun confirmsSimpleToggleWhenSwitchFlipsToWantedState() {
+        val header = ScreenNode(2, "com.android.settings", "Network", "TextView", null, Bounds(0, 0, 900, 80), false, false, false)
+        val bt = ScreenNode(3, "com.android.settings", "Bluetooth", "Switch", "android:id/bt_switch", Bounds(0, 220, 900, 320), true, false, false, checkable = true, checked = false)
+        val before = ScreenTree(
+            packageName = "com.android.settings",
+            nodes = listOf(
+                ScreenNode(1, "com.android.settings", "Wi-Fi", "Switch", "android:id/switch_widget", Bounds(0, 100, 900, 200), true, false, false, checkable = true, checked = false),
+                header,
+                bt,
+            ),
+        )
+        val after = ScreenTree(
+            packageName = "com.android.settings",
+            nodes = listOf(
+                ScreenNode(1, "com.android.settings", "Wi-Fi", "Switch", "android:id/switch_widget", Bounds(0, 100, 900, 200), true, false, false, checkable = true, checked = true),
+                header,
+                bt,
+            ),
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(before, after, after)),
+            modelReplies = ArrayDeque(listOf("tap 1")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3, settleMs = 1L).run("turn on wifi")
+        assertEquals("done", result.status)
+        assertEquals(1, result.steps)
+
+        val wrongFlipRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(after, before, before)),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Checked")),
+        )
+        val wrongResult = AgentLoop(wrongFlipRuntime, maxSteps = 3, settleMs = 1L).run("turn on wifi")
+        assertEquals(2, wrongResult.steps)
     }
 
     @Test
@@ -517,15 +574,29 @@ class AgentLoopTest {
 
     @Test
     fun injectsYouTubeSearchRuleForStockAndMorphePackages() {
+        val ytBook = Playbooks(
+            listOfNotNull(
+                Playbooks.parse(
+                    "YouTube",
+                    """
+                    title: YouTube
+                    names: youtube
+                    packages: com.google.android.youtube, app.morphe.android.youtube
+                    - Tap Search by its numeric id, type the query into Search YouTube, and tap a matching suggestion or video.
+                    - Reply done once the requested video opens. Never re-tap the search bar or unrelated Home videos.
+                    """.trimIndent(),
+                ),
+            ),
+        )
         for (pkg in listOf("com.google.android.youtube", "app.morphe.android.youtube")) {
             val runtime = FakeRuntime(
                 trees = ArrayDeque(listOf(sampleTree(pkg = pkg, label = "Search"))),
                 modelReplies = ArrayDeque(listOf("done Opened")),
             )
-            val result = AgentLoop(runtime, maxSteps = 2).run("play vj siddhu vlogs")
+            val result = AgentLoop(runtime, playbooks = ytBook, maxSteps = 2).run("play vj siddhu vlogs")
             assertEquals("done", result.status)
-            assertTrue(runtime.lastUserPrompt.contains("tap Search by its plain numeric id"))
-            assertTrue(runtime.lastUserPrompt.contains("Never tap unrelated Home videos"))
+            assertTrue(runtime.lastUserPrompt.contains("Tap Search by its numeric id"))
+            assertTrue(runtime.lastUserPrompt.contains("unrelated Home videos"))
         }
     }
 
@@ -701,13 +772,26 @@ class AgentLoopTest {
 
     @Test
     fun doesNotInjectYouTubeRuleForPersonMessageTaskAndPromotesVideoOverSearchQuery() {
+        val ytBook = Playbooks(
+            listOfNotNull(
+                Playbooks.parse(
+                    "YouTube",
+                    """
+                    title: YouTube
+                    names: youtube
+                    packages: com.google.android.youtube, app.morphe.android.youtube
+                    - Tap Search by its numeric id.
+                    """.trimIndent(),
+                ),
+            ),
+        )
         val seekBar = ScreenNode(1, "app.morphe.android.youtube", "0 minutes", "SeekBar", null, Bounds(0, 0, 900, 100), true, false, false)
         val ytRuntime = FakeRuntime(
             trees = ArrayDeque(listOf(ScreenTree("app.morphe.android.youtube", listOf(seekBar)))),
             modelReplies = ArrayDeque(listOf("done Opened")),
         )
-        AgentLoop(ytRuntime, trustedContacts = setOf("Vikram"), maxSteps = 2).run("Vikram, what work is there now?")
-        assertFalse(ytRuntime.lastUserPrompt.contains("On YouTube home/tabs"))
+        AgentLoop(ytRuntime, trustedContacts = setOf("Vikram"), playbooks = ytBook, maxSteps = 2).run("Vikram, what work is there now?")
+        assertFalse(ytRuntime.lastUserPrompt.contains("Tap Search by its numeric id"))
         assertTrue(ytRuntime.lastUserPrompt.contains("Emit open whatsapp immediately"))
 
         val backBtn = ScreenNode(1, "app.morphe.android.youtube", "Navigate up", "ImageButton", null, Bounds(0, 0, 100, 100), true, false, false)
@@ -1162,6 +1246,527 @@ class AgentLoopTest {
         assertEquals("done", result.status)
         assertEquals(listOf<Action>(Action.Type(2, "saaptiya")), runtime.executed)
         assertEquals(0, runtime.confirmCalls)
-        assertTrue(runtime.lastUserPrompt.contains("Tap(1)@com.whatsapp(CHAT_HEADER)"))
+        assertTrue(runtime.lastUserPrompt.contains("Tap(1)@com.whatsapp(ALREADY_IN_CHAT)"))
+    }
+
+    @Test
+    fun headerGuardPointsAtMessageBoxAndSparesNonMessageGoals() {
+        val header = ScreenNode(1, "com.whatsapp", "Vikram", "TextView", "com.whatsapp:id/conversation_contact_name", Bounds(150, 50, 600, 150), true, false, false, activeContact = "Vikram")
+        val entry = ScreenNode(2, "com.whatsapp", "Message", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Vikram")
+        val chat = ScreenTree("com.whatsapp", listOf(header, entry))
+
+        val longPress = FakeRuntime(trees = ArrayDeque(listOf(chat)), modelReplies = ArrayDeque(listOf("longpress 1", "done Stopped")))
+        AgentLoop(longPress, maxSteps = 3).run("message Vikram saaptiya")
+        assertTrue(longPress.executed.isEmpty())
+        assertTrue(longPress.lastUserPrompt.contains("LongPress(1)@com.whatsapp(ALREADY_IN_CHAT)"))
+        assertTrue(longPress.lastUserPrompt.contains("emit type 2 <message>"))
+
+        val point = FakeRuntime(trees = ArrayDeque(listOf(chat)), modelReplies = ArrayDeque(listOf("point 375 100", "done Stopped")))
+        AgentLoop(point, maxSteps = 3).run("message Vikram saaptiya")
+        assertTrue(point.executed.isEmpty())
+        assertTrue(point.lastUserPrompt.contains("(ALREADY_IN_CHAT)"))
+
+        val noEntry = FakeRuntime(
+            trees = ArrayDeque(listOf(ScreenTree("com.whatsapp", listOf(header)))),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Stopped")),
+        )
+        AgentLoop(noEntry, maxSteps = 3).run("message Vikram saaptiya")
+        assertTrue(noEntry.executed.isEmpty())
+        assertTrue(noEntry.lastUserPrompt.contains("type <id> <message> on the #entry field"))
+
+        val profile = FakeRuntime(trees = ArrayDeque(listOf(chat)), modelReplies = ArrayDeque(listOf("tap 1", "done Opened")))
+        val result = AgentLoop(profile, maxSteps = 3).run("open the profile photo")
+        assertEquals("done", result.status)
+        assertEquals(listOf<Action>(Action.Tap(1)), profile.executed)
+    }
+
+    @Test
+    fun agentEventsLeaveOutModelWrittenAppName() {
+        val events = mutableListOf<String>()
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.android.launcher", label = "Apps"))),
+            modelReplies = ArrayDeque(listOf("open whatsapp vikram", "done Opened")),
+        )
+        AgentLoop(runtime, maxSteps = 3, onEvent = { events.add(it) }).run("message vikram")
+        assertEquals(listOf<Action>(Action.Open("whatsapp vikram")), runtime.executed)
+        assertTrue(events.any { it.endsWith("action=Open") })
+        assertTrue(events.none { it.contains("vikram", ignoreCase = true) || it.contains("whatsapp", ignoreCase = true) })
+    }
+
+    @Test
+    fun flippedSwitchCountsAsChangeOnMultiPartToggleGoal() {
+        fun settings(wifiOn: Boolean) = ScreenTree(
+            packageName = "com.android.settings",
+            nodes = listOf(
+                ScreenNode(1, "com.android.settings", "Wi-Fi", "Switch", "android:id/switch_widget", Bounds(0, 100, 900, 200), true, false, false, checkable = true, checked = wifiOn),
+                ScreenNode(2, "com.android.settings", "Network", "TextView", null, Bounds(0, 0, 900, 80), false, false, false),
+                ScreenNode(3, "com.android.settings", "Bluetooth", "Switch", "android:id/bt_switch", Bounds(0, 220, 900, 320), true, false, false, checkable = true, checked = false),
+            ),
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(settings(false), settings(true))),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Turned on")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3, settleMs = 1L).run("turn on wifi and bluetooth")
+        assertEquals("done", result.status)
+        // The model must see that its tap worked; "did not change" invites a second tap that
+        // turns Wi-Fi back off.
+        assertFalse(runtime.lastUserPrompt.contains("NO_CHANGE"))
+        assertFalse(runtime.lastUserPrompt.contains("did not change the screen"))
+        assertTrue(runtime.lastUserPrompt.contains("\"Wi-Fi\" #switch_widget (clickable,on)"))
+    }
+
+    @Test
+    fun askUserReSnapshotsTreeAndCapsClarifyTurns() {
+        val before = sampleTree("com.whatsapp", "Chats")
+        val after = sampleTree("com.whatsapp", "Vikram Home")
+        var captures = 0
+        var seenAfterPrompt = ""
+        val runtime = object : AgentRuntime {
+            override fun captureTree(): ScreenTree {
+                captures++
+                return if (captures == 1) before else after
+            }
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                return if (captures == 1) {
+                    "ask Which Vikram?"
+                } else {
+                    seenAfterPrompt = userPrompt
+                    "done Opened Vikram Home"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun askUser(question: String): String = "Vikram Home"
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        val res = AgentLoop(runtime, maxSteps = 4).run("message vikram")
+        assertEquals("done", res.status)
+        assertEquals(2, captures)
+        assertTrue(seenAfterPrompt.contains("Vikram Home"))
+        assertTrue(seenAfterPrompt.contains("User(\"Vikram Home\")"))
+
+        val capRuntime = object : AgentRuntime {
+            override fun captureTree() = before
+            override fun askModel(systemPrompt: String, userPrompt: String) = "ask Which one?"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun askUser(question: String) = "not sure"
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        val limited = AgentLoop(capRuntime, maxSteps = 6, maxClarifyTurns = 2).run("message")
+        assertEquals("needs_input", limited.status)
+        assertEquals(3, limited.steps)
+    }
+
+    @Test
+    fun reviseConfirmReturnsReviseAndStaleEpochStopsBeforeExecute() {
+        val chat = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "old text", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Vikram"),
+                ScreenNode(2, "com.whatsapp", "Send", "ImageButton", "com.whatsapp:id/send", Bounds(800, 800, 950, 920), true, false, false, activeContact = "Vikram"),
+            ),
+        )
+        val reviseRuntime = object : AgentRuntime {
+            override fun captureTree() = chat
+            override fun askModel(systemPrompt: String, userPrompt: String) = "tap 2"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.1
+            override fun confirm(prompt: String) = false
+            override fun confirmAction(prompt: String, allowAutoSend: Boolean, allowRevise: Boolean): ConfirmOutcome {
+                assertTrue(allowRevise)
+                return ConfirmOutcome.Revise("change to reached home")
+            }
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                throw AssertionError("Must not send when user revises")
+            }
+            override fun isStopped() = false
+        }
+        val reviseRes = AgentLoop(reviseRuntime).run("message vikram")
+        assertEquals("revise", reviseRes.status)
+        assertEquals("change to reached home", reviseRes.summary)
+
+        var epochOk = true
+        val staleEpochRuntime = object : AgentRuntime {
+            override fun captureTree() = sampleTree()
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                epochOk = false
+                return "tap 1"
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun isEpochCurrent() = epochOk
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                throw AssertionError("Must not execute stale epoch action")
+            }
+            override fun isStopped() = false
+        }
+        assertEquals("stopped", AgentLoop(staleEpochRuntime).run("open wifi").status)
+    }
+
+    @Test
+    fun blocksWrongWhatsAppChatRowWhenExpectedContactDiffers() {
+        val listTree = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "Naga", "TextView", "com.whatsapp:id/conversations_row_contact_name", Bounds(0, 200, 900, 320), true, false, false),
+                ScreenNode(2, "com.whatsapp", "Ram", "TextView", "com.whatsapp:id/conversations_row_contact_name", Bounds(0, 340, 900, 460), true, false, false),
+                ScreenNode(3, "com.whatsapp", "Amma Group \u00b7 Vikram: hi", "TextView", "com.whatsapp:id/conversations_row_contact_name", Bounds(0, 480, 900, 600), true, false, false),
+                ScreenNode(4, "com.whatsapp", "Vikram", "TextView", "com.whatsapp:id/conversations_row_contact_name", Bounds(0, 620, 900, 740), true, false, false),
+            ),
+        )
+        val executed = mutableListOf<Action>()
+        var calls = 0
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = listTree
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                calls++
+                return when (calls) {
+                    1 -> "tap 1"
+                    2 -> {
+                        assertTrue(userPrompt.contains("WRONG_CHAT_ROW"))
+                        "tap 2"
+                    }
+                    3 -> {
+                        assertTrue(userPrompt.contains("WRONG_CHAT_ROW"))
+                        "longpress 3"
+                    }
+                    4 -> {
+                        assertTrue(userPrompt.contains("WRONG_CHAT_ROW"))
+                        "tap 4"
+                    }
+                    else -> "done Opened Vikram"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                executed.add(action)
+                return true
+            }
+            override fun isStopped() = false
+        }
+        val res = AgentLoop(runtime, expectedContact = "Vikram", maxSteps = 6).run("message vikram hi")
+        assertEquals("done", res.status)
+        assertEquals(listOf(Action.Tap(4)), executed)
+    }
+
+    @Test
+    fun enforcesPinnedDraftBlocksWrongOpenChatRedundantOpenAndRecyclerTap() {
+        val vikramChat = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "Back", "Button", "com.whatsapp:id/whatsapp_toolbar_home", Bounds(0, 0, 100, 100), true, false, false),
+                ScreenNode(2, "com.whatsapp", "Vikram", "LinearLayout", "com.whatsapp:id/conversation_contact", Bounds(100, 0, 500, 100), true, false, false),
+                ScreenNode(3, "com.whatsapp", "Message", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Vikram"),
+            ),
+        )
+        val overrideOnlyChat = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "Back", "Button", "com.whatsapp:id/whatsapp_toolbar_home", Bounds(0, 0, 100, 100), true, false, false),
+                ScreenNode(3, "com.whatsapp", "Message", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Vikram"),
+            ),
+        )
+        var calls = 0
+        val executed = mutableListOf<Action>()
+        val draftRuntime = object : AgentRuntime {
+            override fun captureTree() = overrideOnlyChat
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                calls++
+                return if (calls == 1) "type 3 hallucinated text" else "done Typed"
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                executed.add(action)
+                return true
+            }
+            override fun isStopped() = false
+        }
+        AgentLoop(draftRuntime, expectedContact = "Vikram", pinnedDraft = "Veettukku vandhirukkiya?", maxSteps = 3).run("msg")
+        assertEquals(listOf(Action.Type(3, "Veettukku vandhirukkiya?")), executed)
+
+        var wrongCalls = 0
+        val wrongExec = mutableListOf<Action>()
+        val wrongOpenRuntime = object : AgentRuntime {
+            override fun captureTree() = vikramChat
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                wrongCalls++
+                return if (wrongCalls == 1) "type 3 hi" else {
+                    assertTrue(userPrompt.contains("WRONG_OPEN_CHAT"))
+                    "back"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                wrongExec.add(action)
+                return true
+            }
+            override fun isStopped() = false
+        }
+        AgentLoop(wrongOpenRuntime, expectedContact = "Ravi", maxSteps = 2).run("msg ravi")
+        assertEquals(listOf(Action.Back), wrongExec)
+
+        val ytTree = ScreenTree(
+            packageName = "app.morphe.android.youtube",
+            nodes = listOf(
+                ScreenNode(1, "app.morphe.android.youtube", "", "RecyclerView", null, Bounds(0, 100, 1000, 900), true, false, true),
+            ),
+        )
+        var ytCalls = 0
+        val ytRuntime = object : AgentRuntime {
+            override fun captureTree() = ytTree
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                ytCalls++
+                return when (ytCalls) {
+                    1 -> "open youtube"
+                    2 -> {
+                        assertTrue(userPrompt.contains("ALREADY_OPEN"))
+                        "tap 1"
+                    }
+                    else -> {
+                        assertTrue(userPrompt.contains("USE_SCROLL"))
+                        "done ok"
+                    }
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        assertEquals("done", AgentLoop(ytRuntime, maxSteps = 4).run("play song").status)
+    }
+
+    @Test
+    fun fastPathsWhatsAppOpenChatBlocksHeaderTapAndSettlesBlankChooser() {
+        val beforeType = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "Back", "Button", "com.whatsapp:id/whatsapp_toolbar_home", Bounds(0, 0, 100, 100), true, false, false),
+                ScreenNode(2, "com.whatsapp", "Vikram", "LinearLayout", "com.whatsapp:id/conversation_contact", Bounds(100, 0, 500, 100), true, false, false),
+                ScreenNode(3, "com.whatsapp", "Old draft", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Vikram"),
+                ScreenNode(4, "com.whatsapp", "Send", "ImageButton", "com.whatsapp:id/send", Bounds(800, 800, 950, 920), true, false, false, activeContact = "Vikram"),
+            ),
+        )
+        val afterType = beforeType.copy(
+            nodes = beforeType.nodes.map {
+                if (it.id == 3) it.copy(label = "Vandhuttiya?") else it
+            },
+        )
+        val fastRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(beforeType, afterType)),
+            allowConfirm = true,
+        )
+        val fastRes = AgentLoop(
+            fastRuntime,
+            expectedContact = "Vikram",
+            pinnedDraft = "Vandhuttiya?",
+            maxSteps = 4,
+        ).run("Send message to Vikram on whatsapp")
+        assertEquals("done", fastRes.status)
+        assertEquals("Message sent", fastRes.summary)
+        assertEquals(0, fastRuntime.modelCalls)
+        assertEquals(1, fastRuntime.confirmCalls)
+        assertEquals(listOf(Action.Type(3, "Vandhuttiya?"), Action.Tap(4)), fastRuntime.executed)
+
+        val headerOnlyTree = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(2, "com.whatsapp", "Vikram", "LinearLayout", "com.whatsapp:id/conversation_contact", Bounds(100, 0, 500, 100), true, false, false),
+                ScreenNode(3, "com.whatsapp", "Profile picture", "Button", "com.whatsapp:id/contact_photo_view", Bounds(0, 0, 100, 100), true, false, false),
+            ),
+        )
+        var headerCalls = 0
+        val headerRuntime = object : AgentRuntime {
+            override fun captureTree() = headerOnlyTree
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                headerCalls++
+                return when (headerCalls) {
+                    1 -> "tap 2"
+                    2 -> {
+                        assertTrue(userPrompt.contains("ALREADY_IN_CHAT"))
+                        "tap 3"
+                    }
+                    else -> {
+                        assertTrue(userPrompt.contains("ALREADY_IN_CHAT"))
+                        "done Stopped safely"
+                    }
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                throw AssertionError("Must not tap target chat header or profile photo")
+            }
+            override fun isStopped() = false
+        }
+        assertEquals("done", AgentLoop(headerRuntime, expectedContact = "Vikram", pinnedDraft = "Hi", maxSteps = 4).run("msg").status)
+
+        val blankChooser = ScreenTree(
+            packageName = "android",
+            nodes = listOf(
+                ScreenNode(1, "android", "Share", "ScrollView", null, Bounds(0, 0, 1000, 900), false, false, true),
+                ScreenNode(2, "android", "", "LinearLayout", null, Bounds(0, 200, 1000, 300), true, false, false),
+                ScreenNode(3, "android", "", "LinearLayout", null, Bounds(0, 320, 1000, 420), true, false, false),
+            ),
+        )
+        val labeledChooser = blankChooser.copy(
+            nodes = listOf(
+                blankChooser.nodes[0],
+                blankChooser.nodes[1].copy(label = "WhatsApp"),
+                blankChooser.nodes[2].copy(label = "WhatsApp (Clone)"),
+            ),
+        )
+        val chooserRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(blankChooser, labeledChooser)),
+            modelReplies = ArrayDeque(listOf("tap 2", "done Opened")),
+        )
+        assertEquals("done", AgentLoop(chooserRuntime, settleMs = 150L, maxSteps = 3).run("open whatsapp").status)
+        assertTrue(chooserRuntime.executed.contains(Action.Wait(150L)))
+        assertTrue(chooserRuntime.lastUserPrompt.contains("WhatsApp (Clone)"))
+    }
+
+    @Test
+    fun reportsMismatchOnTypeAndPromptsDoneWhenYouTubePlayerOpens() {
+        var calls = 0
+        val chat = ScreenTree(
+            "com.whatsapp",
+            listOf(ScreenNode(1, "com.whatsapp", "old", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Naga")),
+        )
+        val mismatchRuntime = object : AgentRuntime {
+            override fun captureTree() = chat
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                calls++
+                return if (calls == 1) "type 1 new text" else {
+                    assertTrue(userPrompt.contains("already changed text"))
+                    assertFalse(userPrompt.contains("not editable"))
+                    "done Ok"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = false
+            override fun lastAbortReason() = "MISMATCH"
+            override fun isStopped() = false
+        }
+        assertEquals("done", AgentLoop(mismatchRuntime, maxSteps = 3).run("msg").status)
+
+        val videoRow = ScreenNode(1, "app.morphe.android.youtube", "Tamil Song", "ViewGroup", null, Bounds(0, 200, 900, 400), true, false, false)
+        val searchBox = ScreenNode(1, "app.morphe.android.youtube", "Search", "EditText", "app.morphe.android.youtube:id/search_edit_text", Bounds(0, 50, 900, 150), true, true, false)
+        val seekBar = ScreenNode(1, "app.morphe.android.youtube", "0 seconds", "SeekBar", null, Bounds(0, 0, 900, 100), true, false, false)
+        val fillers = (2..12).map { ScreenNode(it, "app.morphe.android.youtube", "Chip $it", "TextView", null, Bounds(0, it * 20, 400, it * 20 + 20), false, false, false) }
+        val searchTree = ScreenTree("app.morphe.android.youtube", listOf(searchBox))
+        val ytTree = ScreenTree("app.morphe.android.youtube", listOf(videoRow))
+        val playerTree = ScreenTree("app.morphe.android.youtube", listOf(seekBar) + fillers)
+        var ytCalls = 0
+        val ytRuntime = object : AgentRuntime {
+            override fun captureTree() = when (ytCalls) {
+                0 -> searchTree
+                1 -> ytTree
+                else -> playerTree
+            }
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                ytCalls++
+                return when (ytCalls) {
+                    1 -> "type 1 tamil song"
+                    2 -> "tap 1"
+                    else -> {
+                        assertTrue(userPrompt.contains("A video player is already open"))
+                        "done Playing"
+                    }
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.02
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        assertEquals("done", AgentLoop(ytRuntime, maxSteps = 4).run("play tamil song").status)
+    }
+
+    @Test
+    fun blocksSelfAppInteractionAndExitsWrongWhatsAppChatViaBack() {
+        val mayaTree = ScreenTree(
+            "app.maya.agent",
+            listOf(
+                ScreenNode(1, "app.maya.agent", "goal", "EditText", null, Bounds(0, 100, 900, 200), true, true, false),
+                ScreenNode(2, "app.maya.agent", "Run", "Button", null, Bounds(0, 220, 400, 320), true, false, false),
+            ),
+        )
+        var mayaCalls = 0
+        val mayaRuntime = object : AgentRuntime {
+            override fun captureTree() = mayaTree
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                mayaCalls++
+                return when (mayaCalls) {
+                    1 -> "type 1 hi"
+                    2 -> {
+                        assertTrue(userPrompt.contains("SELF_APP_BLOCKED"))
+                        "tap 2"
+                    }
+                    else -> {
+                        assertTrue(userPrompt.contains("SELF_APP_BLOCKED"))
+                        "open whatsapp"
+                    }
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = action is Action.Open
+            override fun isStopped() = false
+        }
+        assertEquals("max_steps", AgentLoop(mayaRuntime, maxSteps = 3).run("msg").status)
+
+        val wrongChat = ScreenTree(
+            "com.whatsapp",
+            listOf(
+                ScreenNode(1, "com.whatsapp", "Naga", "LinearLayout", "com.whatsapp:id/conversation_contact", Bounds(100, 0, 500, 100), true, false, false, activeContact = "Naga"),
+                ScreenNode(2, "com.whatsapp", "Message", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Naga"),
+            ),
+        )
+        val wrongRuntime = FakeRuntime(trees = ArrayDeque(listOf(wrongChat)), modelReplies = ArrayDeque(listOf("done Ok")))
+        assertEquals("max_steps", AgentLoop(wrongRuntime, expectedContact = "Vikram", pinnedDraft = "Hi", maxSteps = 1).run("msg").status)
+        assertEquals(0, wrongRuntime.modelCalls)
+        assertEquals(listOf(Action.Back), wrongRuntime.executed)
+    }
+
+    @Test
+    fun stripsTemplateTokensAndWaitsOnBlankLoadingWindow() {
+        val loaded = ScreenTree(
+            "com.example.app",
+            listOf(
+                ScreenNode(1, "com.example.app", "Play", "Button", null, Bounds(0, 0, 100, 100), true, false, false),
+                ScreenNode(2, "com.example.app", "Info", "TextView", null, Bounds(0, 100, 100, 200), false, false, false),
+                ScreenNode(3, "com.example.app", "Share", "Button", null, Bounds(0, 200, 100, 300), true, false, false),
+            ),
+        )
+        val blank = ScreenTree("", emptyList(), sensitiveMasked = true)
+        val rt = FakeRuntime(
+            trees = ArrayDeque(listOf(blank, blank, blank, blank, loaded, loaded)),
+            modelReplies = ArrayDeque(listOf("[/INST] tap 1 </s>", "<|im_start|>done Ok<|im_end|>")),
+        )
+        val res = AgentLoop(rt, settleMs = 10L, maxSteps = 3).run("play")
+        assertEquals("done", res.status)
+        assertTrue(rt.executed.contains(Action.Tap(1)))
+
+        val alwaysBlank = FakeRuntime(trees = ArrayDeque(List(8) { blank }))
+        assertEquals("masked", AgentLoop(alwaysBlank, settleMs = 10L, maxSteps = 2).run("open").status)
     }
 }

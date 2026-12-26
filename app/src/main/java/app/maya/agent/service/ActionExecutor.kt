@@ -2,6 +2,9 @@ package app.maya.agent.service
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -11,7 +14,9 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.os.PersistableBundle
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import app.maya.agent.MainActivity
 import app.maya.agent.core.Action
 import app.maya.agent.core.AppEntry
@@ -33,6 +38,7 @@ data class CapturedScreen(
 class ActionExecutor(
     private val service: AccessibilityService,
     private val isStopped: () -> Boolean,
+    private val ownUiHidden: (Boolean) -> Unit = {},
 ) {
     @Volatile
     var lastSensitiveAbort: Boolean = false
@@ -63,6 +69,9 @@ class ActionExecutor(
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(ComponentName(packageName, activityName))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            .apply {
+                if (packageName == SETTINGS_PACKAGE) addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            }
         return runCatching {
             service.startActivity(intent)
             true
@@ -158,6 +167,7 @@ class ActionExecutor(
             is Action.Back -> service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             is Action.Home -> service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             is Action.Wait -> sleepInterruptible(action.ms)
+            is Action.Ask -> false
             Action.Look, is Action.Done -> true
         }
     }
@@ -170,22 +180,40 @@ class ActionExecutor(
         activeContact: String?,
         out: MutableList<WalkItem>,
         depth: Int,
+        ancestorCovered: Boolean = false,
     ): Int {
-        if (depth > MAX_DEPTH || !node.isVisibleToUser) return 0
+        if (depth > MAX_DEPTH) return 0
         var seen = 0
-        val (label, rolledUp) = extractLabelWithMeta(node)
-        val interactive = node.isClickable || node.isEditable || node.isScrollable
-        if (label.isNotEmpty() || interactive) {
-            seen = 1
-            if (out.size < MAX_COLLECT_NODES) {
-                val id = out.size + 1
-                out.add(WalkItem(snapshotOf(id, pkg, node, activeContact, label), node))
+        var childCovered = ancestorCovered
+        if (!node.isVisibleToUser) {
+            val cls = node.className?.toString().orEmpty()
+            if (cls.contains("ViewPager") || cls.contains("WebView")) return 0
+        } else {
+            if (node.isEditable) runCatching { node.refresh() }
+            val (label, rolledUp, truncated) = extractLabelWithMeta(node)
+            val isClickableNode = node.isClickable || node.isLongClickable
+            val interactive = isClickableNode || node.isEditable || node.isScrollable || node.isCheckable
+            val keepText = label.isNotEmpty() && !ancestorCovered
+            if (interactive || keepText) {
+                seen = 1
+                if (out.size < MAX_COLLECT_NODES) {
+                    val id = out.size + 1
+                    out.add(WalkItem(snapshotOf(id, pkg, node, activeContact, label), node))
+                }
+            }
+            if (rolledUp && !hasInteractiveChild(node)) return seen
+            childCovered = when {
+                isClickableNode -> rolledUp && !truncated && !node.isEditable
+                else -> ancestorCovered
             }
         }
-        if (rolledUp && !hasInteractiveChild(node)) return seen
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            seen += walk(child, pkg, activeContact, out, depth + 1)
+            val before = out.size
+            seen += walk(child, pkg, activeContact, out, depth + 1, childCovered)
+            if (out.size == before) {
+                recycleIfNeeded(child)
+            }
         }
         return seen
     }
@@ -194,21 +222,35 @@ class ActionExecutor(
         if (depth >= 4) return false
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            if (!child.isVisibleToUser) continue
-            if (child.isClickable || child.isEditable || child.isScrollable || hasInteractiveChild(child, depth + 1)) return true
+            try {
+                if (!child.isVisibleToUser) continue
+                if (child.isClickable || child.isEditable || child.isScrollable || hasInteractiveChild(child, depth + 1)) return true
+            } finally {
+                recycleIfNeeded(child)
+            }
         }
         return false
     }
 
     private fun findWhatsAppContact(root: AccessibilityNodeInfo): String? {
         val matches = root.findAccessibilityNodeInfosByViewId(WHATSAPP_CONTACT_ID)
-        return matches.firstOrNull()?.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        val first = matches.firstOrNull() ?: return null
+        return try {
+            runCatching { first.refresh() }
+            first.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        } finally {
+            matches.forEach { recycleIfNeeded(it) }
+        }
     }
 
     private fun hasWhatsAppContactChanged(snapshot: ScreenNode): Boolean {
         if (snapshot.packageName != WHATSAPP_PACKAGE) return false
         val root = service.rootInActiveWindow ?: return true
-        return snapshot.activeContact != findWhatsAppContact(root)
+        return try {
+            snapshot.activeContact != findWhatsAppContact(root)
+        } finally {
+            recycleIfNeeded(root)
+        }
     }
 
     private fun snapshotOf(
@@ -234,35 +276,49 @@ class ActionExecutor(
             enabled = node.isEnabled,
             activeContact = activeContact,
             password = node.isPassword,
+            checkable = node.isCheckable,
+            checked = node.isChecked,
         )
     }
 
-    private fun extractLabel(node: AccessibilityNodeInfo): String = extractLabelWithMeta(node).first
+    private data class RolledLabel(val text: String, val rolledUp: Boolean, val truncated: Boolean)
 
-    private fun extractLabelWithMeta(node: AccessibilityNodeInfo): Pair<String, Boolean> {
+    private fun extractLabel(node: AccessibilityNodeInfo): String = extractLabelWithMeta(node).text
+
+    private fun extractLabelWithMeta(node: AccessibilityNodeInfo): RolledLabel {
         val direct = node.text?.toString()?.trim().orEmpty()
             .ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }
             .ifEmpty { node.hintText?.toString()?.trim().orEmpty() }
-        if (direct.isNotEmpty() || !node.isClickable || node.isEditable) return direct to false
-        val parts = ArrayList<String>(2)
-        collectChildLabels(node, depth = 0, out = parts)
-        return parts.joinToString(" · ").take(100) to parts.isNotEmpty()
+        if (direct.isNotEmpty() || !node.isClickable || node.isEditable) return RolledLabel(direct, false, false)
+        val parts = ArrayList<String>(3)
+        val truncated = collectChildLabels(node, depth = 0, out = parts)
+        val joined = parts.joinToString(" · ")
+        return RolledLabel(joined.take(100), parts.isNotEmpty(), truncated || joined.length > 100)
     }
 
-    private fun collectChildLabels(node: AccessibilityNodeInfo, depth: Int, out: MutableList<String>) {
-        if (depth >= 2 || out.size >= 2) return
+    private fun collectChildLabels(node: AccessibilityNodeInfo, depth: Int, out: MutableList<String>): Boolean {
+        if (depth >= 3) return node.childCount > 0
+        var truncated = false
         for (i in 0 until node.childCount) {
-            if (out.size >= 2) return
             val child = node.getChild(i) ?: continue
-            if (!child.isVisibleToUser) continue
-            val text = child.text?.toString()?.trim().orEmpty()
-                .ifEmpty { child.contentDescription?.toString()?.trim().orEmpty() }
-            if (text.isNotEmpty() && text !in out) {
-                out.add(text)
-            } else if (text.isEmpty()) {
-                collectChildLabels(child, depth + 1, out)
+            try {
+                if (!child.isVisibleToUser) continue
+                val text = child.text?.toString()?.trim().orEmpty()
+                    .ifEmpty { child.contentDescription?.toString()?.trim().orEmpty() }
+                if (text.isNotEmpty() && text !in out) {
+                    if (out.size >= 3) {
+                        truncated = true
+                    } else {
+                        out.add(text)
+                    }
+                } else if (text.isEmpty()) {
+                    if (collectChildLabels(child, depth + 1, out)) truncated = true
+                }
+            } finally {
+                recycleIfNeeded(child)
             }
         }
+        return truncated
     }
 
     private fun clickWithGuard(
@@ -281,55 +337,137 @@ class ActionExecutor(
             RawLog.log("tap_abort", "reason=fg_sensitive")
             return false
         }
-        if (!liveNode.refresh()) {
-            lastAbortReason = "STALE"
-            RawLog.log("tap_abort", "reason=refresh_failed")
-            return false
+        var targetSnap = snapshot
+        var targetNode = liveNode
+        var refoundNode: AccessibilityNodeInfo? = null
+        try {
+            val refreshed = targetNode.refresh()
+            val pkg = if (refreshed) targetNode.packageName?.toString().orEmpty() else ""
+            val currentInitial = if (refreshed && pkg.isNotEmpty()) snapshotOf(snapshot.id, pkg, targetNode) else null
+            val pureMove = currentInitial != null &&
+                snapshot.packageName == currentInitial.packageName &&
+                snapshot.label == currentInitial.label &&
+                snapshot.role == currentInitial.role &&
+                snapshot.viewId == currentInitial.viewId &&
+                snapshot.clickable == currentInitial.clickable &&
+                snapshot.enabled == currentInitial.enabled &&
+                snapshot.checkable == currentInitial.checkable &&
+                snapshot.checked == currentInitial.checked &&
+                !currentInitial.password
+            val needsRefind = !refreshed || (pureMove && !matchesTapTarget(snapshot, currentInitial!!))
+            if (needsRefind) {
+                val refound = if (!SensitiveApps.isSensitive(snapshot.packageName, extraSensitiveApps())) {
+                    refindUnique(snapshot)
+                } else {
+                    null
+                }
+                if (refound != null) {
+                    refoundNode = refound.second
+                    targetNode = refound.second
+                    targetSnap = refound.first
+                    RawLog.log("tap_refind", "ok role=${targetSnap.role} id=${targetSnap.id}")
+                } else if (!refreshed) {
+                    lastAbortReason = "STALE"
+                    RawLog.log("tap_abort", "reason=refresh_failed")
+                    return false
+                } else {
+                    lastAbortReason = "MOVED"
+                    RawLog.log("tap_abort", "reason=mismatch labelChanged=false boundsChanged=true")
+                    return false
+                }
+            } else if (pkg.isEmpty()) {
+                lastAbortReason = "STALE"
+                RawLog.log("tap_abort", "reason=live_pkg_empty")
+                return false
+            } else if (currentInitial != null && !matchesTapTarget(snapshot, currentInitial)) {
+                lastAbortReason = if (snapshot.label != currentInitial.label) "STALE" else "MOVED"
+                RawLog.log("tap_abort", "reason=mismatch labelChanged=${snapshot.label != currentInitial.label} boundsChanged=${snapshot.bounds != currentInitial.bounds}")
+                return false
+            }
+            val livePkg = targetNode.packageName?.toString().orEmpty()
+            if (livePkg.isEmpty()) {
+                lastAbortReason = "STALE"
+                RawLog.log("tap_abort", "reason=live_pkg_empty")
+                return false
+            }
+            if (SensitiveApps.isSensitive(livePkg, extraSensitiveApps())) {
+                lastSensitiveAbort = true
+                lastAbortReason = "SENSITIVE"
+                RawLog.log("tap_abort", "reason=live_pkg_sensitive")
+                return false
+            }
+            val current = snapshotOf(targetSnap.id, livePkg, targetNode)
+            if (!matchesTapTarget(targetSnap, current)) {
+                lastAbortReason = if (targetSnap.label != current.label) "STALE" else "MOVED"
+                RawLog.log("tap_abort", "reason=mismatch labelChanged=${targetSnap.label != current.label} boundsChanged=${targetSnap.bounds != current.bounds}")
+                return false
+            }
+            if (hasWhatsAppContactChanged(targetSnap)) {
+                lastAbortReason = "CONTACT_CHANGED"
+                RawLog.log("tap_abort", "reason=contact_changed")
+                return false
+            }
+            val verb = if (longPress) {
+                AccessibilityNodeInfo.ACTION_LONG_CLICK
+            } else {
+                AccessibilityNodeInfo.ACTION_CLICK
+            }
+            val allowed = if (longPress) targetNode.isLongClickable else targetNode.isClickable
+            if (allowed && targetNode.performAction(verb)) return true
+            if (current.bounds.width <= 0 || current.bounds.height <= 0) {
+                lastAbortReason = "EMPTY_BOUNDS"
+                RawLog.log("tap_abort", "reason=empty_bounds")
+                return false
+            }
+            val path = Path().apply { moveTo(current.bounds.centerX.toFloat(), current.bounds.centerY.toFloat()) }
+            val duration = if (longPress) 600L else 60L
+            val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
+            val ok = dispatchGestureAndWait(GestureDescription.Builder().addStroke(stroke).build())
+            if (!ok) {
+                lastAbortReason = "DISPATCH_FALSE"
+                RawLog.log("tap_abort", "reason=dispatch_false")
+            }
+            return ok
+        } finally {
+            recycleIfNeeded(refoundNode)
         }
-        val pkg = liveNode.packageName?.toString().orEmpty()
-        if (pkg.isEmpty()) {
-            lastAbortReason = "STALE"
-            RawLog.log("tap_abort", "reason=live_pkg_empty")
-            return false
+    }
+
+    private fun refindUnique(old: ScreenNode): Pair<ScreenNode, AccessibilityNodeInfo>? {
+        if (old.password || (old.label.isEmpty() && old.viewId == null)) return null
+        val fresh = captureScreen()
+        if (isStopped() || fresh.tree.sensitiveMasked) {
+            recycleLiveNodes(fresh.liveNodes.values)
+            return null
         }
-        if (SensitiveApps.isSensitive(pkg, extraSensitiveApps())) {
-            lastSensitiveAbort = true
-            lastAbortReason = "SENSITIVE"
-            RawLog.log("tap_abort", "reason=live_pkg_sensitive")
-            return false
+        val match = fresh.tree.nodes.filter {
+            it.packageName == old.packageName &&
+                it.role == old.role &&
+                it.label == old.label &&
+                it.viewId == old.viewId &&
+                it.clickable == old.clickable &&
+                it.enabled == old.enabled &&
+                it.checkable == old.checkable &&
+                it.checked == old.checked &&
+                !it.password &&
+                kotlin.math.abs(it.bounds.centerX - old.bounds.centerX) <= MAX_REFIND_DRIFT_PX &&
+                kotlin.math.abs(it.bounds.centerY - old.bounds.centerY) <= MAX_REFIND_DRIFT_PX
+        }.singleOrNull()
+        if (match == null) {
+            recycleLiveNodes(fresh.liveNodes.values)
+            return null
         }
-        val current = snapshotOf(snapshot.id, pkg, liveNode)
-        if (!matchesTapTarget(snapshot, current)) {
-            lastAbortReason = if (snapshot.label != current.label) "STALE" else "MOVED"
-            RawLog.log("tap_abort", "reason=mismatch labelChanged=${snapshot.label != current.label} boundsChanged=${snapshot.bounds != current.bounds}")
-            return false
+        val node = fresh.liveNodes[match.id]
+        for ((id, live) in fresh.liveNodes) {
+            if (id != match.id) recycleIfNeeded(live)
         }
-        if (hasWhatsAppContactChanged(snapshot)) {
-            lastAbortReason = "CONTACT_CHANGED"
-            RawLog.log("tap_abort", "reason=contact_changed")
-            return false
+        if (node == null) return null
+        val candidate = match.copy(activeContact = old.activeContact)
+        if (hasWhatsAppContactChanged(candidate)) {
+            recycleIfNeeded(node)
+            return null
         }
-        val verb = if (longPress) {
-            AccessibilityNodeInfo.ACTION_LONG_CLICK
-        } else {
-            AccessibilityNodeInfo.ACTION_CLICK
-        }
-        val allowed = if (longPress) liveNode.isLongClickable else liveNode.isClickable
-        if (allowed && liveNode.performAction(verb)) return true
-        if (current.bounds.width <= 0 || current.bounds.height <= 0) {
-            lastAbortReason = "EMPTY_BOUNDS"
-            RawLog.log("tap_abort", "reason=empty_bounds")
-            return false
-        }
-        val path = Path().apply { moveTo(current.bounds.centerX.toFloat(), current.bounds.centerY.toFloat()) }
-        val duration = if (longPress) 600L else 60L
-        val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
-        val ok = dispatchGestureAndWait(GestureDescription.Builder().addStroke(stroke).build())
-        if (!ok) {
-            lastAbortReason = "DISPATCH_FALSE"
-            RawLog.log("tap_abort", "reason=dispatch_false")
-        }
-        return ok
+        return candidate to node
     }
 
     private fun matchesTapTarget(snapshot: ScreenNode, current: ScreenNode): Boolean {
@@ -379,32 +517,36 @@ class ActionExecutor(
         }
         val latch = CountDownLatch(1)
         val completed = AtomicBoolean(false)
-        val queued = service.dispatchGesture(
-            gesture,
-            object : AccessibilityService.GestureResultCallback() {
-                override fun onCompleted(gestureDescription: GestureDescription?) {
-                    completed.set(true)
-                    latch.countDown()
-                }
-
-                override fun onCancelled(gestureDescription: GestureDescription?) {
-                    RawLog.log("gesture_abort", "reason=cancelled")
-                    completed.set(false)
-                    latch.countDown()
-                }
-            },
-            null,
-        )
-        if (!queued) {
-            RawLog.log("gesture_abort", "reason=queued_false")
-            return false
-        }
+        ownUiHidden(true)
         return try {
-            val done = latch.await(timeoutMs, TimeUnit.MILLISECONDS)
-            if (!done) RawLog.log("gesture_abort", "reason=timeout")
-            done && completed.get()
+            val queued = service.dispatchGesture(
+                gesture,
+                object : AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        completed.set(true)
+                        latch.countDown()
+                    }
+
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        RawLog.log("gesture_abort", "reason=cancelled")
+                        completed.set(false)
+                        latch.countDown()
+                    }
+                },
+                null,
+            )
+            if (!queued) {
+                RawLog.log("gesture_abort", "reason=queued_false")
+                false
+            } else {
+                val done = latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+                if (!done) RawLog.log("gesture_abort", "reason=timeout")
+                done && completed.get()
+            }
         } catch (_: InterruptedException) {
             false
+        } finally {
+            ownUiHidden(false)
         }
     }
 
@@ -441,6 +583,7 @@ class ActionExecutor(
             return false
         }
         if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) {
+            lastAbortReason = "MISMATCH"
             RawLog.log("type_abort", "reason=mismatch")
             return false
         }
@@ -452,12 +595,121 @@ class ActionExecutor(
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        val ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        var ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (!ok && target.isEditable) {
+            ok = pasteViaNodeOrChip(target, snapshot, text)
+        }
         if (ok && isSearchInput(snapshot, target) && sleepInterruptible(120L)) {
             target.refresh()
             target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
         }
         return ok
+    }
+
+    private fun pasteViaNodeOrChip(target: AccessibilityNodeInfo, snapshot: ScreenNode?, text: String): Boolean {
+        val cm = service.getSystemService(ClipboardManager::class.java) ?: return false
+        val clip = ClipData.newPlainText("maya", text).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                description.extras = PersistableBundle().apply {
+                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                }
+            }
+        }
+        cm.setPrimaryClip(clip)
+        var pasted = false
+        try {
+            if (isStopped() || isForegroundSensitive() || !target.refresh() || target.isPassword) return false
+            if (snapshot != null && hasWhatsAppContactChanged(snapshot)) return false
+            if (!target.isFocused) target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            if (target.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
+                pasted = verifyPastedText(target, text)
+                if (pasted) return true
+            }
+            val needle = text.trim().lowercase()
+            val deadline = System.currentTimeMillis() + 900L
+            while (System.currentTimeMillis() < deadline && !isStopped()) {
+                if (isForegroundSensitive() || !target.refresh() || target.isPassword) return false
+                if (snapshot != null && hasWhatsAppContactChanged(snapshot)) return false
+                val imeRoot = runCatching {
+                    service.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.root
+                }.getOrNull()
+                if (imeRoot != null) {
+                    val toRecycle = ArrayList<AccessibilityNodeInfo>()
+                    val queue = ArrayDeque<AccessibilityNodeInfo>().apply { add(imeRoot) }
+                    toRecycle.add(imeRoot)
+                    var visited = 0
+                    try {
+                        while (queue.isNotEmpty() && visited++ < 200) {
+                            val node = queue.removeFirst()
+                            val label = (node.text?.toString().orEmpty() + " " + node.contentDescription?.toString().orEmpty())
+                                .trim()
+                                .lowercase()
+                            val exactNeedle = needle.length >= 2 && label == needle
+                            val pasteChip = label == "paste" || PASTE_WORD_REGEX.containsMatchIn(label)
+                            if (label.isNotEmpty() && (exactNeedle || pasteChip)) {
+                                val bounds = Rect().also(node::getBoundsInScreen)
+                                if (node.isVisibleToUser && bounds.width() > 0 && bounds.height() > 0) {
+                                    if (isStopped() || isForegroundSensitive() || !target.refresh() || target.isPassword) return false
+                                    if (snapshot != null && hasWhatsAppContactChanged(snapshot)) return false
+                                    var triggered = node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                                    if (!triggered) {
+                                        var parent = node.parent
+                                        var hops = 0
+                                        while (parent != null && hops++ < 3) {
+                                            toRecycle.add(parent)
+                                            if (parent.isClickable && parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                                                triggered = true
+                                                break
+                                            }
+                                            parent = parent.parent
+                                        }
+                                    }
+                                    if (!triggered) {
+                                        val path = Path().apply { moveTo(bounds.centerX().toFloat(), bounds.centerY().toFloat()) }
+                                        val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
+                                        triggered = dispatchGestureAndWait(GestureDescription.Builder().addStroke(stroke).build())
+                                    }
+                                    if (triggered) {
+                                        pasted = verifyPastedText(target, text)
+                                        return pasted
+                                    }
+                                }
+                            }
+                            for (i in 0 until node.childCount) {
+                                node.getChild(i)?.let { child ->
+                                    toRecycle.add(child)
+                                    queue.add(child)
+                                }
+                            }
+                        }
+                    } finally {
+                        toRecycle.forEach { recycleIfNeeded(it) }
+                    }
+                }
+                if (!sleepInterruptible(100L)) return false
+            }
+            return false
+        } finally {
+            if (pasted) sleepInterruptible(120L)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    cm.clearPrimaryClip()
+                } else {
+                    cm.setPrimaryClip(ClipData.newPlainText("", ""))
+                }
+            }
+        }
+    }
+
+    private fun verifyPastedText(target: AccessibilityNodeInfo, expected: String): Boolean {
+        val want = expected.trim()
+        if (want.isEmpty()) return false
+        val deadline = System.currentTimeMillis() + 200L
+        do {
+            if (target.refresh() && target.text?.toString()?.contains(want) == true) return true
+            if (System.currentTimeMillis() >= deadline) break
+        } while (sleepInterruptible(50L))
+        return false
     }
 
     private fun isSearchInput(snapshot: ScreenNode?, target: AccessibilityNodeInfo): Boolean {
@@ -569,6 +821,7 @@ class ActionExecutor(
         val resolvedPkg = direct.component?.packageName ?: query
         if (SensitiveApps.isSensitive(resolvedPkg, extra)) return false
         direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        if (resolvedPkg == SETTINGS_PACKAGE) direct.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
         return runCatching {
             service.startActivity(direct)
             true
@@ -601,7 +854,10 @@ class ActionExecutor(
         private const val MAX_NODES = 120
         private const val MAX_COLLECT_NODES = 360
         private const val MAX_TAP_DRIFT_PX = 24
+        private const val MAX_REFIND_DRIFT_PX = 320
+        private const val SETTINGS_PACKAGE = "com.android.settings"
         private const val WHATSAPP_PACKAGE = "com.whatsapp"
         private const val WHATSAPP_CONTACT_ID = "com.whatsapp:id/conversation_contact_name"
+        private val PASTE_WORD_REGEX = Regex("\\bpaste\\b")
     }
 }

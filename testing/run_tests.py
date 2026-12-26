@@ -2,21 +2,28 @@
 """Single entry point for Maya's tests.
 
     python3 testing/run_tests.py                      # unit tests + emulator scenarios that need no Sarvam
-    python3 testing/run_tests.py unit                 # just the JVM unit tests (no emulator, no key)
+    python3 testing/run_tests.py unit                 # JVM unit tests + harness self-tests (no emulator, no key)
     python3 testing/run_tests.py e2e --only call      # emulator scenarios whose id/category contains "call"
     python3 testing/run_tests.py e2e voice --sarvam replay   # model scenarios too, from recorded answers (free)
+    python3 testing/run_tests.py ui                   # the live UI-driven suite (types into MainActivity)
     python3 testing/run_tests.py all --sarvam record  # everything; only new or changed requests cost credits
     python3 testing/run_tests.py --changed            # pick suites from the files changed since the base branch
     python3 testing/run_tests.py --list               # show what would run, run nothing
 
 Suites
-    unit     Android JVM unit tests (./gradlew :app:testDebugUnitTest)
+    unit     Android JVM unit tests (./gradlew :app:testDebugUnitTest, all of them, including
+             RawLogReplayTest) and the harness self-tests (testing/e2e/test_harness.py)
     mock     the Sarvam mock's own tests
     stubs    the stub apps' unit tests (first run downloads one Gradle component)
-    e2e      emulator scenario loop, judged from device state (testing/e2e)
-    voice    spoken scenarios through the real recognition path (testing/voice)
+    e2e      emulator scenario loop, judged from device state, plus the log-check pass (testing/e2e)
+    voice    spoken scenarios through the real recognition path, plus the privacy rules (testing/voice)
+    ui       live UI-driven suite: types goals into MainActivity, follows maya_raw.log, aborts on
+             the abort rules, ends with the privacy audit (testing/ui); off/replay run its offline steps
     planner  planner prompt against the real model (research/evals); always spends credits
     all      every suite above except planner
+
+Every on-device suite applies the same privacy rules (testing/e2e/maya_e2e/logcheck.py) to Maya's
+logcat lines and maya_raw.log: a log line that carries user content fails the run.
 
 Sarvam modes (--sarvam), for e2e and voice
     off      only scenarios that make no Sarvam request (default; free, no key)
@@ -43,7 +50,7 @@ import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-SUITES = ["unit", "mock", "stubs", "e2e", "voice", "planner"]
+SUITES = ["unit", "mock", "stubs", "e2e", "voice", "ui", "planner"]
 MOCK_PORT = 8787
 MOCK_URL_FROM_EMULATOR = f"http://10.0.2.2:{MOCK_PORT}"
 
@@ -52,13 +59,17 @@ IMPACT = [
     (r"^docs/|^research/(?!evals/)|\.md$|^LICENSE$|^VISION\.md$", []),
     (r"^research/evals/", ["planner"]),
     (r"^testing/sarvam-mock/", ["mock", "e2e"]),
+    (r"^testing/e2e/maya_e2e/logcheck\.py$", ["unit", "e2e", "voice", "ui"]),
+    (r"^testing/[^/]+/test_[^/]*\.py$", ["unit"]),
     (r"^testing/stub-apps/", ["stubs", "e2e"]),
     (r"^testing/voice/", ["voice"]),
+    (r"^testing/ui/", ["ui"]),
     (r"^testing/e2e/", ["e2e"]),
     (r"^tools/device-tests/", []),
     (r"/core/Planner\.kt$", ["unit", "e2e", "voice", "planner"]),
     (r"/voice/|/AudioIO\.kt$|/StreamingStt\.kt$|/StreamingTts\.kt$|/WakeWordDetector\.kt$", ["unit", "voice"]),
     (r"^app/src/test/", ["unit"]),
+    (r"/MainActivity\.kt$", ["unit", "e2e", "ui"]),
     (r"^app/src/(main|debug)/", ["unit", "e2e"]),
     (r"^app/|\.gradle\.kts$|^gradle/", ["unit", "e2e"]),
 ]
@@ -203,10 +214,19 @@ def changed_suites(base):
 
 def suite_unit(args, ctx):
     ensure_local_properties(REPO)
+    results = os.path.join(REPO, "app", "build", "test-results", "testDebugUnitTest")
+    shutil.rmtree(results, ignore_errors=True)  # count this run's results only
     code, _ = run(["sh", "./gradlew", ":app:testDebugUnitTest", "-q"] + (["--offline"] if args.offline_build else []),
                   env=java_env())
-    total, failed = junit_counts(os.path.join(REPO, "app", "build", "test-results", "testDebugUnitTest"))
-    return code == 0 and failed == 0, f"{total - failed}/{total} passed"
+    total, failed = junit_counts(results)
+    # The harness's own tests: log-check rules, the app's log templates, scenario files.
+    hcode, out = run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"],
+                     cwd=os.path.join(HERE, "e2e"), quiet=True)
+    m = re.search(r"Ran (\d+) tests", out)
+    if hcode != 0:
+        print(out[-3000:])
+    return (code == 0 and failed == 0 and hcode == 0,
+            f"JVM {total - failed}/{total} passed; harness {m.group(1) if m else '?'} tests {'OK' if hcode == 0 else 'FAILED'}")
 
 
 def suite_mock(args, ctx):
@@ -337,6 +357,28 @@ def suite_voice(args, ctx):
     return with_sarvam(args, ctx, body, "voice")
 
 
+def suite_ui(args, ctx):
+    """The live UI-driven suite. Its model steps have no recorded cassettes yet, so off and
+    replay run the offline steps (quick intents, cancel, payment refusal); record and live run all."""
+    def body(mode):
+        out_dir = os.path.join(ctx["out"], "ui", time.strftime("%Y%m%d-%H%M%S"))
+        cmd = [sys.executable, "-I", os.path.join(HERE, "ui", "run_ui.py"), "--serial", ctx["serial"], "--out", out_dir]
+        for name in (args.only.split(",") if args.only else []):
+            cmd += ["--only", name.strip()]
+        if mode in ("off", "replay"):
+            cmd.append("--offline")
+        code, _ = run(cmd)
+        try:
+            with open(os.path.join(out_dir, "report.json"), encoding="utf-8") as f:
+                rep = json.load(f)
+            detail = (f"{rep['passed']}/{rep['total']} steps passed, {rep['failed']} failed, {rep['skipped']} skipped; "
+                      f"privacy {'OK' if all(r['status'] != 'FAIL' for r in rep['results'] if r['name'].endswith('privacy_audit')) else 'FAILED'}")
+        except (OSError, ValueError, KeyError):
+            detail = "passed" if code == 0 else "failed"
+        return code == 0, detail
+    return with_sarvam(args, ctx, body, "ui")
+
+
 def suite_planner(args, ctx):
     if not ctx["key"]:
         return False, "needs a key (--key-file or $SARVAM_API_KEY)"
@@ -353,14 +395,15 @@ def suite_planner(args, ctx):
 
 
 RUNNERS = {"unit": suite_unit, "mock": suite_mock, "stubs": suite_stubs, "e2e": suite_e2e, "voice": suite_voice,
-           "planner": suite_planner}
+           "ui": suite_ui, "planner": suite_planner}
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("suites", nargs="*", help="unit, mock, stubs, e2e, voice, planner, all (default: unit e2e)")
+    ap.add_argument("suites", nargs="*", help="unit, mock, stubs, e2e, voice, ui, planner, all (default: unit e2e)")
     ap.add_argument("--sarvam", choices=("off", "replay", "record", "live"), default="off")
-    ap.add_argument("--only", default="", help="comma-separated scenario ids/categories (e2e), names (voice) or a filter (planner)")
+    ap.add_argument("--only", default="", help="comma-separated scenario ids/categories (e2e), names (voice), step-name "
+                    "substrings (ui) or a filter (planner)")
     ap.add_argument("--changed", nargs="?", const="origin/fix/maya-combined", default=None, metavar="BASE",
                     help="pick suites from files changed since BASE (default origin/fix/maya-combined)")
     ap.add_argument("--serial", default="", help="emulator serial (default: the first running emulator)")
@@ -390,7 +433,7 @@ def main():
     elif not args.suites:
         suites = ["unit", "e2e"]
     elif "all" in args.suites:
-        suites = ["unit", "mock", "stubs", "e2e", "voice"]
+        suites = ["unit", "mock", "stubs", "e2e", "voice", "ui"]
     else:
         unknown = [s for s in args.suites if s not in SUITES]
         if unknown:

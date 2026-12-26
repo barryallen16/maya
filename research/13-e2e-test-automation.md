@@ -19,6 +19,10 @@ CI.
 
 **Why plain adb instead of a UI test framework:** UiAutomation (behind Maestro, UIAutomator2 and
 `uiautomator dump`) turns off accessibility services by default, which would turn Maya itself off.
+Measured on the Android 15 emulator: `uiautomator dump` registers UiAutomation with `flags=0x0`, the
+system unbinds Maya for about a second, Maya logs `[stop] requested` (a running task would stop),
+and then `[service] connected` again in the same process. UIAutomator2 can pass
+`FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES`; the `uiautomator dump` command cannot.
 
 ## What was built (`testing/`)
 
@@ -61,7 +65,24 @@ change affects, and `--sarvam off|replay|record|live` to choose how much Sarvam 
 - **`testing/voice/`**: voice-in-the-loop tests. A debug-only audio source plays WAV files into the
   same recognition path the microphone feeds (VAD, streaming speech-to-text, yes/no answers), one
   file per listening turn. Clips are in `testing/voice/clips/`.
-- **`.github/workflows/e2e-emulator.yml`**: the CI job, ready but not enabled.
+- **`testing/ui/run_ui.py`**, the live UI-driven suite: types goals into MainActivity like a user,
+  taps Run and Stop, follows `maya_raw.log` in real time and stops a step the moment an abort rule
+  matches. It covers what the debug hook skips: the main screen's input path, the Stop button, and,
+  on a phone with two test contacts, the WhatsApp deep-link and confirmation flow (never sent). It
+  finds the controls with one `uiautomator dump` while Maya is idle, then waits for Maya to be bound
+  again; its own rebinds are not counted as service restarts.
+- **The log-check pass** (`testing/e2e/maya_e2e/logcheck.py`), shared by e2e, voice and ui: the
+  privacy rules (`FORBIDDEN_LOG_PATTERNS`: no transcript, prompt, screen text, contact or
+  view-id fields, no request/response dumps), plus no command text and no seeded contact name, over
+  every logcat line from Maya's process and the `maya_raw.log` delta. A finding is a hard failure,
+  never retried, and reports name only the rule and line. The e2e loop also checks log invariants
+  taken from the UI suite's abort rules: no action on Maya's own UI, no model request on instant paths,
+  no typing into non-editable nodes in message flows, no pre-opened app where none may open.
+- **Unit tests:** `run_tests.py unit` runs all JVM tests (including `RawLogReplayTest`, which
+  replays field failures from raw logs) and the harness self-tests, which also apply the privacy
+  rules to every log template and `[verify]` field name in the app's source.
+- **`.github/workflows/`**: `unit-tests.yml` runs `run_tests.py unit` on every push;
+  `e2e-emulator.yml` runs `e2e voice ui`, replay on pull requests and live nightly.
 
 ## Results
 
@@ -92,8 +113,11 @@ The loop found real defects, all now fixed with unit tests:
 | Voice | A 1 s pause mid-command ended the turn early | The unfinished-sentence check also reads partial transcripts |
 | Voice | One-word answers to Maya's own question ("yes", "Akka") were rejected as too short | Accepted when Maya has just asked |
 
-## Next: the log-check pass
+## Next: a `[verify]` judge
 
-Device state cannot see spoken answers or dry-run sends; those scenarios are marked `weak`. The
-next pass adds Maya's `[verify]` records, which hash names and texts, as a second judge, then
-compares how often each judge catches a defect the other missed.
+The privacy rules and log invariants now run on every scenario. Device state still cannot see
+spoken answers or dry-run sends; those scenarios are marked `weak`. The next step adds Maya's
+`[verify]` records, which hash names and texts, as a second behaviour judge (as
+`tools/device-tests/` already does on phones), then compares how often each judge catches a defect
+the other missed. The UI suite's model steps also need cassettes before pull requests can replay
+them.

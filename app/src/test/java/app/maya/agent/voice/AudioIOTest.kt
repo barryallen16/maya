@@ -31,11 +31,22 @@ class AudioIOTest {
     }
 
     @Test
-    fun respectsEightTimesGainCapOnVeryQuietAudio() {
+    fun respectsSixteenTimesGainCapAndPeakLimitOnQuietAudio() {
         val input = pcmOf(300, -300, 300, -300)
         val (out, stats) = AudioIO.analyzeAndNormalizePcm16(input)
-        assertEquals(8.0, stats.gain, 0.01)
-        assertEquals(listOf(2400, -2400, 2400, -2400), readSamples(out))
+        assertEquals(16.0, stats.gain, 0.01)
+        assertEquals(listOf(4800, -4800, 4800, -4800), readSamples(out))
+
+        val spikyQuiet = ShortArray(200) { if (it == 0) 2246 else if (it % 2 == 0) 150 else -150 }
+        val (spikyOut, spikyStats) = AudioIO.analyzeAndNormalizePcm16(pcmOf(*spikyQuiet.map { it.toInt() }.toIntArray()))
+        assertTrue(spikyStats.gain > 8.0)
+        assertTrue(spikyStats.gain <= 28000.0 / 2246.0 + 0.01)
+        assertTrue(readSamples(spikyOut).maxOf { kotlin.math.abs(it) } <= 28001)
+
+        val lowBtSpeech = ShortArray(200) { if (it == 0) 1400 else if (it % 2 == 0) 20 else -20 }
+        val (_, lowStats) = AudioIO.analyzeAndNormalizePcm16(pcmOf(*lowBtSpeech.map { it.toInt() }.toIntArray()))
+        assertTrue(lowStats.rms in 95.0..115.0)
+        assertTrue(lowStats.gain > 8.0)
     }
 
     @Test
@@ -58,5 +69,21 @@ class AudioIOTest {
         assertEquals(32767, stats.peak)
         assertEquals(1.0, stats.gain, 0.001)
         assertTrue(readSamples(out)[0] == Short.MIN_VALUE.toInt())
+    }
+
+    @Test
+    fun capsPreRollBufferToMostRecentBytes() {
+        val buf = java.io.ByteArrayOutputStream()
+        AudioIO.appendPreRoll(buf, byteArrayOf(1, 2, 3, 4), 4, maxBytes = 6)
+        AudioIO.appendPreRoll(buf, byteArrayOf(5, 6, 7, 8), 4, maxBytes = 6)
+        assertEquals(listOf<Byte>(3, 4, 5, 6, 7, 8), buf.toByteArray().toList())
+    }
+
+    @Test
+    fun detectsActiveCallAudioModes() {
+        assertTrue(AudioIO.isCallAudioMode(android.media.AudioManager.MODE_IN_CALL))
+        assertTrue(AudioIO.isCallAudioMode(android.media.AudioManager.MODE_IN_COMMUNICATION))
+        assertTrue(AudioIO.isCallAudioMode(android.media.AudioManager.MODE_RINGTONE))
+        assertEquals(false, AudioIO.isCallAudioMode(android.media.AudioManager.MODE_NORMAL))
     }
 }

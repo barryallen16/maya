@@ -1,8 +1,9 @@
 name: E2E (emulator)
 
-# Runs testing/run_tests.py on a KVM-accelerated x86_64 emulator on a standard Linux runner.
-# The debug APK is built with an extra x86_64 ABI (-Pmaya.abis); releases stay arm64-v8a only.
-# Pull requests replay recorded Sarvam answers (free, no key). The nightly run goes live when the
+# Runs testing/run_tests.py (e2e, voice and the UI-driven suite, each with the privacy rules) on a
+# KVM-accelerated x86_64 emulator on a standard Linux runner. The debug APK is built with an extra
+# x86_64 ABI (-Pmaya.abis); releases stay arm64-v8a only. Pull requests replay recorded Sarvam
+# answers (free, no key; the UI suite runs its offline steps). The nightly run goes live when the
 # SARVAM_API_KEY secret is set, to catch model drift.
 
 on:
@@ -81,7 +82,7 @@ jobs:
           disable-animations: true
           script: |
             MODE=replay; [ "${{ github.event_name }}" = "schedule" ] && [ -n "$SARVAM_API_KEY" ] && MODE=live
-            python3 -I testing/run_tests.py e2e voice --serial emulator-5554 --sarvam "$MODE" --budget "$MAYA_E2E_BUDGET" --out testing/e2e/artifacts
+            python3 -I testing/run_tests.py e2e voice ui --serial emulator-5554 --sarvam "$MODE" --budget "$MAYA_E2E_BUDGET" --out testing/e2e/artifacts
 
       - name: Upload artifacts
         if: always()
@@ -92,6 +93,7 @@ jobs:
             testing/e2e/artifacts/**/report.md
             testing/e2e/artifacts/**/junit.xml
             testing/e2e/artifacts/**/summary.json
+            testing/e2e/artifacts/**/report.json
             testing/e2e/artifacts/**/*.log
             testing/e2e/artifacts/**/logcat.txt
             testing/e2e/artifacts/**/*.png

@@ -20,8 +20,13 @@ python3 testing/voice/run_voice.py --list
 ```
 
 Prepare the emulator with `testing/e2e/bootstrap.py` first. Results go to `testing/voice/runs/`,
-which is git-ignored: one log per scenario plus a results JSON. Each result shows the time from the
-end of speech to the final transcript, the stop and the action.
+which is git-ignored: one log and one raw-log delta per scenario plus a results JSON. Each result
+shows the time from the end of speech to the final transcript, the stop and the action.
+
+Every scenario also gets the privacy rules shared with the e2e loop (`testing/e2e/maya_e2e/logcheck.py`):
+a user-content field, a request/response dump, a seeded contact name or one of the scenario's
+spoken texts in Maya's lines or its `maya_raw.log` delta fails it (`PRIVACY: ...`), as does an action
+on Maya's own UI.
 
 ## Scenarios
 

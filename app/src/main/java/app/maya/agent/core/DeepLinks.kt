@@ -36,6 +36,8 @@ object DeepLinks {
     const val UBER = "com.ubercab"
     const val SPOTIFY = "com.spotify.music"
     const val YOUTUBE = "com.google.android.youtube"
+    /** Morphe-patched YouTube: same app and same links under its own package name. */
+    const val YOUTUBE_MORPHE = "app.morphe.android.youtube"
     const val YOUTUBE_MUSIC = "com.google.android.apps.youtube.music"
     const val NETFLIX = "com.netflix.mediaclient"
     const val INSTAGRAM = "com.instagram.android"
@@ -51,9 +53,9 @@ object DeepLinks {
     const val SMS = "sms"
 
     private val SEARCH_APPS = setOf(
-        SWIGGY, ZOMATO, BLINKIT, UBER, SPOTIFY, YOUTUBE, YOUTUBE_MUSIC, NETFLIX, MAPS, PLAY_STORE, CHROME, GOOGLE_APP,
+        SWIGGY, ZOMATO, BLINKIT, UBER, SPOTIFY, YOUTUBE, YOUTUBE_MORPHE, YOUTUBE_MUSIC, NETFLIX, MAPS, PLAY_STORE, CHROME, GOOGLE_APP,
     )
-    private val ENTITY_APPS = setOf(UBER, YOUTUBE, INSTAGRAM, TELEGRAM, GMAIL, MAPS, PLAY_STORE, DIALER, SMS)
+    private val ENTITY_APPS = setOf(UBER, YOUTUBE, YOUTUBE_MORPHE, INSTAGRAM, TELEGRAM, GMAIL, MAPS, PLAY_STORE, DIALER, SMS)
 
     private const val MAX_QUERY = 200
 
@@ -81,7 +83,7 @@ object DeepLinks {
             // Uber's documented universal link; "search" for a ride is the destination.
             UBER -> uberRide(q)
             SPOTIFY -> view(pkg, "https://open.spotify.com/search/$e")
-            YOUTUBE -> view(pkg, "https://www.youtube.com/results?search_query=$e")
+            YOUTUBE, YOUTUBE_MORPHE -> view(pkg, "https://www.youtube.com/results?search_query=$e")
             YOUTUBE_MUSIC -> view(pkg, "https://music.youtube.com/search?q=$e")
             NETFLIX -> view(pkg, "https://www.netflix.com/search?q=$e")
             // Google Maps intents: geo with a query shows matching places.
@@ -95,7 +97,7 @@ object DeepLinks {
 
     private fun entity(pkg: String, q: String): IntentSpec? = when (pkg) {
         UBER -> uberRide(q)
-        YOUTUBE -> handle(q, Regex("[A-Za-z0-9._-]{3,30}"))?.let { view(pkg, "https://www.youtube.com/@$it") }
+        YOUTUBE, YOUTUBE_MORPHE -> handle(q, Regex("[A-Za-z0-9._-]{3,30}"))?.let { view(pkg, "https://www.youtube.com/@$it") }
         INSTAGRAM -> handle(q, Regex("[A-Za-z0-9._]{1,30}"))?.let { view(pkg, "https://www.instagram.com/$it/") }
         TELEGRAM -> handle(q, Regex("[A-Za-z0-9_]{5,32}"))?.let { view(pkg, "https://t.me/$it") }
         GMAIL -> q.takeIf { EMAIL.matches(it) }?.let { IntentSpec(ACTION_SENDTO, data = "mailto:$it", packageName = pkg) }

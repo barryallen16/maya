@@ -14,6 +14,8 @@ PKG = "app.maya.agent"
 SERVICE = PKG + "/.service.MayaService"
 SERVICE_FULL = PKG + "/app.maya.agent.service.MayaService"
 LISTENER = PKG + "/app.maya.agent.service.MessageListener"
+RAW_LOG = "files/maya_raw.log"
+RAW_LOG_PREV = "files/maya_raw.prev.log"
 # A serial the harness must never touch (a physical phone that belongs to someone else).
 DENY_SERIALS = {s for s in os.environ.get("MAYA_E2E_DENY_SERIALS", "d49a4890").split(",") if s}
 
@@ -340,8 +342,26 @@ class Device:
         out = self.adb("logcat", "-d", "-v", "threadtime", "-T", f"{since_epoch:.3f}", *extra, timeout=60)
         return out.stdout.decode("utf-8", errors="replace")
 
+    # ---- Maya's raw log (files/maya_raw.log, debug builds through run-as) --------------------
+    def raw_log_size(self):
+        out = self.sh(f"run-as {PKG} stat -c %s {RAW_LOG} 2>/dev/null").strip()
+        return int(out) if out.isdigit() else 0
+
+    def _raw_tail(self, path, offset):
+        out = self.adb("shell", f"run-as {PKG} tail -c +{int(offset) + 1} {path} 2>/dev/null", timeout=30)
+        return out.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
+
+    def raw_log_since(self, offset):
+        """What Maya appended to its raw log after `offset` bytes. When the log rotated in between
+        (RawLog keeps one previous file), the rest of the previous file comes first."""
+        if self.raw_log_size() >= offset:
+            return self._raw_tail(RAW_LOG, offset)
+        return self._raw_tail(RAW_LOG_PREV, offset) + self._raw_tail(RAW_LOG, 0)
+
     def ui_dump(self):
-        """Accessibility-free UI hierarchy via uiautomator (used for diagnostics only)."""
+        """UI hierarchy via uiautomator, for diagnostics only. UiAutomation connects with flags 0,
+        which unbinds every accessibility service for about a second: Maya logs `[stop] requested`
+        and then `[service] connected` again. Never call it while a scenario is running."""
         self.sh("uiautomator dump /data/local/tmp/e2e_ui.xml >/dev/null 2>&1", timeout=40)
         return self.sh("cat /data/local/tmp/e2e_ui.xml", timeout=20)
 

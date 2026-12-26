@@ -7,6 +7,7 @@ sealed class Action {
     data class Type(val elementId: Int?, val text: String) : Action()
     data class Scroll(val direction: String, val elementId: Int? = null) : Action()
     data class Open(val appName: String) : Action()
+    data class Ask(val question: String) : Action()
     data object Look : Action()
     data object Back : Action()
     data object Home : Action()
@@ -67,6 +68,7 @@ sealed class Action {
                     }
                 }
                 "open" -> trimmed.substringAfter(' ', "").trim().takeIf { it.isNotEmpty() }?.let { Open(it) }
+                "ask" -> trimmed.substringAfter(' ', "").trim().takeIf { it.isNotEmpty() }?.let { Ask(it) }
                 "look" -> Look
                 "back" -> Back
                 "home" -> Home

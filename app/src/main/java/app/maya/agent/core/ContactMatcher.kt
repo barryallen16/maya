@@ -5,6 +5,16 @@ data class ContactMatchResult(
     val matchedNames: List<String>,
 )
 
+data class ContactPhoneRow(
+    val name: String,
+    val number: String,
+    val contactId: Long = 0L,
+    val onWhatsApp: Boolean = false,
+    val primary: Boolean = false,
+    val mobile: Boolean = false,
+    val timesContacted: Int = 0,
+)
+
 object ContactMatcher {
     private val STOP_WORDS = setOf(
         "open", "send", "message", "messages", "msg", "text", "whatsapp", "instagram",
@@ -15,26 +25,57 @@ object ContactMatcher {
         "this", "what", "when", "where", "have", "been", "will", "would", "could", "should",
         "just", "now", "then", "also", "after", "before", "into", "onto", "about", "here",
         "there", "good", "morning", "night", "yeah", "okay", "sure", "done", "back", "home",
-        "anuppu", "anuppunga", "sollu", "sollunga", "pannu", "pannunga", "panna", "podu",
-        "vaika", "vai", "edhu", "eppo", "enga", "enna", "saaptiya", "varen", "irukku",
+        "anuppu", "anuppunga", "sollu", "sollunga", "sollittu", "solliduchu", "appadinnu",
+        "pannu", "pannunga", "panna", "panni", "pandradha", "pandradhu", "pandren", "panren",
+        "podu", "podunga", "vaika", "vai", "edhu", "eppo", "enga", "enna", "ennenna",
+        "saaptiya", "varen", "irukku", "irukka", "irukken", "irukkum", "irukkira",
+        "ippa", "ippo", "indha", "andha", "unga", "avanga", "namma", "yaaroda", "aagudhu",
+        "vandhu", "vandha", "vandhuttaen", "vandhuttiya", "vandhirukkiya", "edhana", "oru",
+        "paattu", "padichu", "maathu", "maathunga", "change", "edit", "remove", "latest",
+        "video", "content", "channel", "discord", "rapido", "facebook", "app", "box", "mark",
         "illa", "illai", "vendam", "venam", "aama", "sari", "seri", "bhejo", "pampu",
         "pampinchu", "nahi", "haan", "avunu", "vaddu",
     )
 
-    private val SUFFIX_REGEX = Regex("^([\\p{L}\\s]+?)(-(?:kku|kitta|kita|oda|od|ku|ke|ko|se|ki|ka|la|le|nu|na)|(?:kku|kitta|ku))$", RegexOption.IGNORE_CASE)
-    private val WORD_REGEX = Regex("[\\p{L}]+(?:-[\\p{L}]+)?")
+    private val SUFFIX_REGEX = Regex(
+        "^([\\p{L}\\p{M}\\s]+?)(-(?:kku|kitta|kita|oda|od|ku|ke|ko|se|ki|ka|la|le|nu|na|க்கு|கிட்ட|ஓட|को|से|की|का|కు|కి|తో)|(?:kku|kitta|ku|க்கு|கிட்ட))$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val WORD_REGEX = Regex("[\\p{L}\\p{M}]+(?:-[\\p{L}\\p{M}]+)?")
 
-    fun match(text: String, contacts: List<String>): ContactMatchResult {
-        if (text.isBlank() || contacts.isEmpty()) return ContactMatchResult(text, emptyList())
+    class ContactIndex internal constructor(
+        internal val singleContacts: List<IndexedContact>,
+        internal val multiContacts: List<IndexedContact>,
+    ) {
+        val isEmpty: Boolean get() = singleContacts.isEmpty() && multiContacts.isEmpty()
+    }
+
+    fun buildIndex(contacts: List<String>): ContactIndex {
+        if (contacts.isEmpty()) return ContactIndex(emptyList(), emptyList())
         val indexed = contacts
             .map { it.trim() }
             .filter { it.length in 2..64 }
             .distinctBy { it.lowercase() }
-            .map { IndexedContact(it, it.lowercase(), phonetic(it), it.split(Regex("\\s+")).size) }
-        if (indexed.isEmpty()) return ContactMatchResult(text, emptyList())
+            .mapNotNull { display ->
+                val cleanLower = display.lowercase().replace(Regex("[^\\p{L}\\p{M}\\p{N}\\s]"), "").replace(Regex("\\s+"), " ").trim()
+                if (cleanLower.length < 2) null
+                else IndexedContact(display, cleanLower, phonetic(cleanLower), cleanLower.split(' ').size)
+            }
+        return ContactIndex(
+            singleContacts = indexed.filter { it.wordCount == 1 },
+            multiContacts = indexed.filter { it.wordCount in 2..3 },
+        )
+    }
 
-        val singleContacts = indexed.filter { it.wordCount == 1 }
-        val multiContacts = indexed.filter { it.wordCount in 2..3 }
+    fun match(text: String, contacts: List<String>): ContactMatchResult {
+        if (text.isBlank() || contacts.isEmpty()) return ContactMatchResult(text, emptyList())
+        return match(text, buildIndex(contacts))
+    }
+
+    fun match(text: String, index: ContactIndex): ContactMatchResult {
+        if (text.isBlank() || index.isEmpty) return ContactMatchResult(text, emptyList())
+        val singleContacts = index.singleContacts
+        val multiContacts = index.multiContacts
         val tokens = WORD_REGEX.findAll(text).toList()
         if (tokens.isEmpty()) return ContactMatchResult(text, emptyList())
 
@@ -110,8 +151,8 @@ object ContactMatcher {
         if (pMatches.size == 1) return pMatches[0].display
         if (pMatches.size > 1) return null
 
-        if (lower.length < 4) return null
-        val maxDist = if (pQuery.length >= 8) 2 else 1
+        if (lower.length < 6) return null
+        val maxDist = if (pQuery.length >= 9) 2 else 1
         var best: IndexedContact? = null
         var bestDist = Int.MAX_VALUE
         var tied = false
@@ -121,9 +162,9 @@ object ContactMatcher {
             val dPhon = editDistance(pQuery, c.phonetic)
             val candidateDist = minOf(dRaw, dPhon)
             val allowed = when {
-                candidateDist == 1 && dRaw == 1 -> lower.length >= 4 && c.lower.length >= 4
-                candidateDist == 1 -> pQuery.length >= 5 && c.phonetic.length >= 5
-                candidateDist == 2 -> pQuery.length >= 8 && c.phonetic.length >= 8
+                candidateDist == 1 && dRaw == 1 -> lower.length >= 6 && c.lower.length >= 6
+                candidateDist == 1 -> pQuery.length >= 6 && c.phonetic.length >= 6 && dRaw <= 2
+                candidateDist == 2 -> pQuery.length >= 9 && c.phonetic.length >= 9 && dRaw <= 2 && c.lower.firstOrNull() == lower.firstOrNull()
                 else -> false
             }
             if (!allowed) continue
@@ -184,10 +225,53 @@ object ContactMatcher {
         return prev[b.length]
     }
 
-    private data class IndexedContact(
+    internal data class IndexedContact(
         val display: String,
         val lower: String,
         val phonetic: String,
         val wordCount: Int,
     )
+
+    fun normalizeWhatsAppNumber(raw: String, defaultCountryCode: String = "91"): String? {
+        val plus = raw.trim().startsWith("+")
+        var digits = raw.filter(Char::isDigit)
+        if (digits.isEmpty()) return null
+        if (!plus) {
+            digits = digits.trimStart('0')
+            if (digits.length == 10) digits = defaultCountryCode + digits
+        }
+        return digits.takeIf { it.length in 11..15 }
+    }
+
+    fun pickBestWhatsAppNumber(
+        contactName: String,
+        rows: List<ContactPhoneRow>,
+        defaultCountryCode: String = "91",
+    ): String? {
+        val want = contactName.trim()
+        if (want.isEmpty() || rows.isEmpty()) return null
+        val merged = LinkedHashMap<String, ContactPhoneRow>()
+        val contactIds = HashSet<Long>()
+        for (row in rows) {
+            if (!row.name.trim().equals(want, ignoreCase = true)) continue
+            if (row.contactId != 0L) contactIds.add(row.contactId)
+            val normalized = normalizeWhatsAppNumber(row.number, defaultCountryCode) ?: continue
+            val prev = merged[normalized]
+            merged[normalized] = if (prev == null) row.copy(number = normalized) else prev.copy(
+                onWhatsApp = prev.onWhatsApp || row.onWhatsApp,
+                primary = prev.primary || row.primary,
+                mobile = prev.mobile || row.mobile,
+                timesContacted = maxOf(prev.timesContacted, row.timesContacted),
+            )
+        }
+        if (contactIds.size > 1) return null
+        val list = merged.values.toList()
+        if (list.isEmpty()) return null
+        if (list.size == 1) return list[0].number
+        val primaries = list.filter { it.primary }
+        if (primaries.size == 1) return primaries[0].number
+        val whatsapp = list.filter { it.onWhatsApp }
+        if (whatsapp.size == 1) return whatsapp[0].number
+        return null
+    }
 }

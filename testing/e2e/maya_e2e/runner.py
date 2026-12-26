@@ -1,10 +1,13 @@
 """Runs scenarios through Maya's debug hook and judges them from emulator state.
 
-Maya's log is read for exactly two harness duties, never for verdicts:
+Behaviour verdicts come from emulator state only. Maya's logs are read for three harness duties:
   * synchronisation: the end-of-command line (`[result]`, `[quick] cmd=`, `[debug] ignored`), so
     the runner knows when to start judging state; a missing line is reported as a liveness failure;
   * hygiene: noticing commands that are not ours (other tools sharing the emulator) and counting
-    Sarvam requests against the shared key's budget.
+    Sarvam requests against the shared key's budget;
+  * the log-check pass (`logcheck.py`): the privacy rules over the scenario's logcat lines from
+    Maya's process and its `maya_raw.log` delta (a hard failure, never retried), and the log
+    invariants (no action on Maya's own UI, no model request on instant paths, ...).
 """
 import glob
 import json
@@ -13,6 +16,7 @@ import re
 import time
 
 from . import checks as C
+from . import logcheck as L
 from .device import PKG, DeviceError
 
 ACTION = "app.maya.agent.DEBUG_RUN"
@@ -23,6 +27,7 @@ TASK = re.compile(r"\[task\] start chars=(\d+)")
 FOREIGN = re.compile(r"\[voice_input\]|\[mic\] start|\[wake\]")
 REQUESTS = [  # Maya log stages that mean one Sarvam request went out.
     re.compile(r"\[llm_req\]"),
+    re.compile(r"\[plan_req\]"),
     re.compile(r"\[tts_req\] .*cacheHit=false"),
     re.compile(r"\[translate\] (?:ok|error)"),
     re.compile(r"\[prism\] (?:ms=|error)"),
@@ -92,9 +97,10 @@ class Ledger:
 
 
 class Runner:
-    def __init__(self, dev, out_dir, caps, ledger, redact=(), pace=2.0, log=print, integrations=None):
+    def __init__(self, dev, out_dir, caps, ledger, redact=(), pace=2.0, log=print, integrations=None, names=()):
         self.dev, self.out_dir, self.caps, self.ledger = dev, out_dir, caps, ledger
         self.redact = [r for r in redact if r]
+        self.names = [n for n in names if n]  # seeded contact names: must never appear in Maya's logs
         self.pace, self.log = pace, log
         self.integrations = integrations or {}
         self.last_model_end = 0.0
@@ -192,6 +198,19 @@ class Runner:
             setup.enable_service(self.dev)
         self.dev.wake()
 
+    def log_checks(self, sc, full, maya, raw, pids):
+        """The log-check pass for one scenario: privacy over every logcat line from Maya's process
+        and over the raw-log delta, then the log invariants over Maya's own lines."""
+        own = L.process_lines(full, {p for p in pids if p})
+        commands = [sc["say"]] + [st["say"] if isinstance(st, dict) else st.partition(":")[2]
+                                  for st in sc["setup"] if (st["do"] if isinstance(st, dict) else st).startswith("maya")]
+        findings = L.privacy_findings({"logcat": "\n".join(own), "maya_raw.log": raw}, secrets=commands, names=self.names)
+        scanned = f"{len(own)} logcat and {raw.count(chr(10))} raw-log lines"
+        out = [{"check": "privacy", "ok": not findings, "invariant": True, "judge": "log",
+                "detail": (L.summarize(findings) + f" in {scanned}") if findings else f"metadata only ({scanned})"}]
+        lines = raw.splitlines() or maya
+        return out + L.invariant_outcomes(sc, lines)
+
     def scrub(self, text):
         for secret in self.redact:
             text = text.replace(secret, "<redacted>")
@@ -240,6 +259,7 @@ class Runner:
         stubs = sorted({c["pkg"] for c in all_checks if c["check"] == "stub_event"})
         before = C.Snapshot(self.dev).take(C.before_probes(all_checks) + [f"stub:{p}" for p in stubs] + ["a11y"])
         update_time = self.dev.app_update_time()
+        raw_offset = self.dev.raw_log_size()
         t0 = before["epoch"] - 0.5
         goal = sc["say"]
         cmd = (f"am broadcast -a {ACTION} -p {PKG} --es goal {shell_quote(goal)} --es confirm {sc['confirm']} "
@@ -301,7 +321,11 @@ class Runner:
             f.write(full)
         with open(os.path.join(art, "maya.log"), "w", encoding="utf-8") as f:
             f.write("\n".join(maya) + "\n")
+        raw = self.scrub(self.dev.raw_log_since(raw_offset))
+        with open(os.path.join(art, "maya_raw.log"), "w", encoding="utf-8") as f:
+            f.write(raw)
         self.dev.screenshot(os.path.join(art, "screen.png"))
+        outcomes += self.log_checks(sc, full, maya, raw, {before["pid"], after["pid"]})
         requests = sum(1 for l in maya for r in REQUESTS if r.search(l))
         res["requests"] = requests
         self.ledger.add(os.path.basename(self.out_dir), sc["id"], requests)
@@ -315,7 +339,10 @@ class Runner:
             reasons.append(f"liveness: Maya did not finish within {sc['timeout']}s")
         res["reasons"] = reasons
         res["completed"] = bool(ended)
-        if self.dev.app_update_time() != update_time:
+        if any(o["check"] == "privacy" and not o["ok"] for o in outcomes):
+            # A leak is Maya's, whoever sent the command: a hard failure that is never retried.
+            res.update(verdict="fail", hard_fail=True)
+        elif self.dev.app_update_time() != update_time:
             res.update(verdict="error", reasons=["Maya was reinstalled during the scenario (shared emulator)"] + reasons)
         elif foreign and reasons:
             res.update(verdict="error", reasons=[f"another tool drove Maya during the scenario ({len(foreign)} foreign line(s))"] + reasons)

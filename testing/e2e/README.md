@@ -4,8 +4,15 @@ Runs Maya's real pipeline on an Android emulator through the debug hook
 (`app.maya.agent.DEBUG_RUN`) and judges each scenario from emulator state only: the foreground
 activity, the system call log and telephony state, AlarmManager, the music stream volume, the
 camera service's torch events, media sessions, and records kept by stub apps. Maya's own log is
-used only to know when a command finished, to spot other tools driving Maya, and to count Sarvam
-requests. Log-based checks are a later, separate pass.
+used to know when a command finished, to spot other tools driving Maya, to count Sarvam requests,
+and for the log-check pass (`maya_e2e/logcheck.py`, shared with the voice and UI suites):
+- **privacy**, a hard failure that is never retried: no user-content field (`transcript="`,
+  `prompt=`, `text="`, `label="`, `contact="`, `viewId=`, ...), no request/response dump, no command
+  text and no seeded contact name in any logcat line from Maya's process or in the scenario's
+  `maya_raw.log` delta;
+- **log invariants:** `no_self_action` (every scenario), `no_model_request` (`model_calls: 0`),
+  `no_type_into_non_editable` (message scenarios), `no_app_preopened` (scenarios that expect
+  `no_app_opened`). Opt out per scenario with `"skip_log_invariants": [...]`.
 
 ## Run locally
 
@@ -33,7 +40,7 @@ Each run writes the following to `artifacts/<run-id>/`:
 - `report.md`;
 - `junit.xml`;
 - `summary.json`;
-- for each scenario: `logcat.txt`, `maya.log`, `screen.png`, `state.json` and `result.json`.
+- for each scenario: `logcat.txt`, `maya.log`, `maya_raw.log`, `screen.png`, `state.json` and `result.json`.
 
 The exit code is 1 when any scenario fails or errors, and 2 when the device is unusable. Sarvam
 requests are counted in `artifacts/sarvam-ledger.json`. With `--budget N`, scenarios that need
@@ -59,4 +66,6 @@ foreground, and no call is placed unless one is expected. `weak: true` marks sce
 outcome, such as a spoken answer or a dry-run send, cannot be seen in device state.
 
 Keep UiAutomation-based tools (`uiautomator dump`, UIAutomator2, Maestro, Appium) out of the loop.
-By default they suspend accessibility services, and Maya is one.
+By default they suspend accessibility services, and Maya is one: one `uiautomator dump` unbinds
+Maya for about a second and stops a running task. The UI suite (`testing/ui`) uses one dump while
+Maya is idle and shares this loop's per-device lock.
