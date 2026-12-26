@@ -274,6 +274,17 @@ class AgentLoop(
                 if (history.size > MAX_HISTORY) history.removeFirst()
                 continue
             }
+            if (action is Action.Type &&
+                tree.packageName == "com.whatsapp" &&
+                snapshot?.viewId?.let { it.endsWith(":id/search_src_text") || it.endsWith(":id/search_input") } == true &&
+                !pinnedDraft.isNullOrBlank() &&
+                action.text.trim().equals(pinnedDraft.trim(), ignoreCase = true)
+            ) {
+                onEvent("step=$step draft_in_search_blocked")
+                history.addLast("${describeAction(action)}@com.whatsapp(DRAFT_IN_SEARCH)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
             var execAction = action
             if (execAction is Action.Type &&
                 tree.packageName == "com.whatsapp" &&
@@ -449,7 +460,7 @@ class AgentLoop(
         } else {
             APP_RULES[tree.packageName]?.let { notes.add(it) }
             if (inYouTube && tree.nodes.size >= 10) {
-                if (tree.nodes.any { it.role == "SeekBar" } && history.any { it.startsWith("Tap(") }) {
+                if (tree.nodes.any { it.role == "SeekBar" } && history.any { it.startsWith("Type(") }) {
                     notes.add("Note: A video player is already open (SeekBar visible). Reply done immediately unless asked to skip or change videos.")
                 }
                 val queryNode = tree.nodes.firstOrNull { it.viewId?.endsWith(":id/search_query") == true }
@@ -488,6 +499,9 @@ class AgentLoop(
         } else if (last?.endsWith("(NO_CHANGE)") == true) {
             val repeated = last.substringBefore("@").ifEmpty { "previous action" }
             notes.add("Note: $repeated did not change the screen. Pick a different element, scroll, open the target app, or reply done.")
+        } else if (last?.endsWith("(DRAFT_IN_SEARCH)") == true) {
+            val want = expectedContact?.let { " $it" }.orEmpty()
+            notes.add("Note: Never type the message draft into Search. Type only the contact name$want, or emit back to leave in-chat search.")
         } else if (last?.endsWith("(SELF_APP_BLOCKED)") == true) {
             notes.add("Note: Never tap or type inside app.maya.agent. Emit open <app> or home immediately.")
         } else if (last?.endsWith("(ALREADY_IN_CHAT)") == true) {
@@ -719,6 +733,9 @@ class AgentLoop(
         val wantContact = targetContact?.trim().orEmpty()
         val wantDraft = draft?.trim().orEmpty()
         if (wantContact.length < 2 || wantDraft.isEmpty()) return null
+        val inChatSearch = tree.nodes.any { it.viewId?.endsWith(":id/search_src_text") == true } &&
+            tree.nodes.none { it.viewId?.contains("contact_row_container") == true }
+        if (inChatSearch) return Action.Back
         val openContact = currentWhatsAppOpenContact(tree, null) ?: return null
         if (!matchesContactTitle(openContact, wantContact)) {
             return if (tree.nodes.any { it.viewId?.endsWith(":id/entry") == true || it.viewId?.endsWith(":id/conversation_contact") == true }) {

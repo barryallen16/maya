@@ -1403,18 +1403,28 @@ class AgentLoopTest {
         assertEquals("done", AgentLoop(mismatchRuntime, maxSteps = 3).run("msg").status)
 
         val videoRow = ScreenNode(1, "app.morphe.android.youtube", "Tamil Song", "ViewGroup", null, Bounds(0, 200, 900, 400), true, false, false)
+        val searchBox = ScreenNode(1, "app.morphe.android.youtube", "Search", "EditText", "app.morphe.android.youtube:id/search_edit_text", Bounds(0, 50, 900, 150), true, true, false)
         val seekBar = ScreenNode(1, "app.morphe.android.youtube", "0 seconds", "SeekBar", null, Bounds(0, 0, 900, 100), true, false, false)
         val fillers = (2..12).map { ScreenNode(it, "app.morphe.android.youtube", "Chip $it", "TextView", null, Bounds(0, it * 20, 400, it * 20 + 20), false, false, false) }
+        val searchTree = ScreenTree("app.morphe.android.youtube", listOf(searchBox))
         val ytTree = ScreenTree("app.morphe.android.youtube", listOf(videoRow))
         val playerTree = ScreenTree("app.morphe.android.youtube", listOf(seekBar) + fillers)
         var ytCalls = 0
         val ytRuntime = object : AgentRuntime {
-            override fun captureTree() = if (ytCalls == 0) ytTree else playerTree
+            override fun captureTree() = when (ytCalls) {
+                0 -> searchTree
+                1 -> ytTree
+                else -> playerTree
+            }
             override fun askModel(systemPrompt: String, userPrompt: String): String {
                 ytCalls++
-                return if (ytCalls == 1) "tap 1" else {
-                    assertTrue(userPrompt.contains("A video player is already open"))
-                    "done Playing"
+                return when (ytCalls) {
+                    1 -> "type 1 tamil song"
+                    2 -> "tap 1"
+                    else -> {
+                        assertTrue(userPrompt.contains("A video player is already open"))
+                        "done Playing"
+                    }
                 }
             }
             override fun askVision(systemPrompt: String, userPrompt: String): String? = null
@@ -1423,7 +1433,7 @@ class AgentLoopTest {
             override fun execute(action: Action, snapshot: ScreenNode?) = true
             override fun isStopped() = false
         }
-        assertEquals("done", AgentLoop(ytRuntime, maxSteps = 3).run("play tamil song").status)
+        assertEquals("done", AgentLoop(ytRuntime, maxSteps = 4).run("play tamil song").status)
     }
 
     @Test

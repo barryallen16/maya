@@ -792,12 +792,15 @@ class MayaService : AccessibilityService() {
                             var gateAsk: FlowAction.Ask? = null
                             var gateNeedsInput: String? = null
                             for (rawTask in resolvedDecision.tasks) {
-                                val goalLower = rawTask.goal.lowercase()
-                                val isReadOnlyWhatsApp = rawTask.contact.isNullOrBlank() && rawTask.draft.isNullOrBlank() &&
-                                    (goalLower == "open whatsapp" ||
-                                        goalLower.contains("unread") ||
-                                        goalLower.contains("read ") ||
-                                        (goalLower.contains("check ") && listOf("message", "chat", "inbox", "dm", "whatsapp").any { goalLower.contains(it) }))
+                                val uttLower = utterance.lowercase()
+                                val uttIsReadOnly = uttLower.contains("unread") ||
+                                    uttLower.contains("read ") ||
+                                    uttLower.contains("check ") ||
+                                    uttLower.contains("open whatsapp") ||
+                                    uttLower.contains("inbox") ||
+                                    uttLower.contains("yaar message") ||
+                                    uttLower.contains("enna message")
+                                val isReadOnlyWhatsApp = rawTask.contact.isNullOrBlank() && rawTask.draft.isNullOrBlank() && uttIsReadOnly
                                 val isMsgTask = rawTask.quick == null && !isReadOnlyWhatsApp && (
                                     rawTask.app.equals("whatsapp", ignoreCase = true) ||
                                         (rawTask.app == null && looksLikeAmbiguousMessage(utterance))
