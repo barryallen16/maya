@@ -2,7 +2,7 @@
 
 # Maya
 
-Android voice and screen agent that runs everyday phone chores from Telugu, Hindi, Tamil, English, or code-mixed speech using Sarvam AI only.
+Android voice and screen agent that runs everyday phone chores from Telugu, Hindi, Tamil, English, or code-mixed speech using Sarvam AI only. Spoken replies are currently Tamil-only (`ta-IN`); reply-language support is planned (C1).
 
 `v0.1.0` · `Android 11+ (API 30) arm64-v8a` · `25.81 MB APK` · `MIT`
 
@@ -21,7 +21,7 @@ cd maya
 ```
 
 Open Maya, turn it on under Settings -> Accessibility -> Maya, paste your Sarvam AI key from `indus.sarvam.ai`, and allow microphone access.
-You can also turn on the `"Hey Maya"` wake word and add exact comma-separated WhatsApp contact names whose sends should skip the confirmation card.
+You can also turn on the `"Hey Maya"` wake word and add exact comma-separated WhatsApp contact names whose sends can auto-send after a short voice grace (yes or silence sends; no cancels). Untrusted and non-WhatsApp sends always require a physical Allow tap.
 
 Note: release APKs in this repo are currently debug-signed, so they install directly without Play Store setup.
 
@@ -29,15 +29,15 @@ Note: release APKs in this repo are currently debug-signed, so they install dire
 
 ```text
 Say "Hey Maya" (on-device openWakeWord ONNX on phone mic) or tap floating mascot
-  -> AudioIO (16 kHz PCM, BT headset mic routing, 900ms RMS silence auto-stop)
+  -> AudioIO (16 kHz PCM, BT headset mic routing, 1.4s RMS silence auto-stop)
   -> saaras:v4 (codemix STT)
   -> mayura:v1 (translates non-ASCII speech to en-IN)
   -> QuickIntents (timers, alarms, Wi-Fi, Bluetooth, Display, Settings in <100ms)
-     OR 8-step AgentLoop (numbered screen tree with #viewId hints + NO_CHANGE stuck guard)
-       -> sarvam-105b-conversations (action planning, reasoning off)
+     OR 10-step AgentLoop (numbered screen tree with #viewId hints + NO_CHANGE stuck guard)
+       -> sarvam-105b-conversations (action planning; reasoning-off flag not passed)
        -> qwen38-27b (720px JPEG fallback when screen tree is empty or model replies look)
   -> SafetyGate (local risky-word rules + sarvam-prism noul risk check + confirm card)
-  -> bulbul:v4-flash (roopa_en_conversational, 24 kHz spoken reply)
+  -> bulbul:v4-flash (gokul_ta_narration, ta-IN, 24 kHz spoken reply)
 ```
 
 Everything runs inside one `AccessibilityService` (`app.maya.agent.service.MayaService`).
@@ -49,11 +49,11 @@ Pressing Volume Down stops active recording, playback, confirmation prompts, and
 |---|---|---|
 | `saaras:v4` | `/speech-to-text` | Speech recognition in `codemix` mode across Indian languages |
 | `mayura:v1` | `/translate` | Translates non-ASCII transcripts to `en-IN` before planning |
-| `sarvam-105b-conversations` | `/v2/chat/completions` | Main screen-tree action loop with reasoning turned off |
+| `sarvam-105b-conversations` | `/v2/chat/completions` | Main screen-tree action loop (reasoning-off flag is not passed) |
 | `sarvam-105b` | `/v2/chat/completions` | Kept in `SarvamClient` for reasoning calls; not used on the hot loop |
 | `qwen38-27b` | `/v2/chat/completions` | Vision fallback using downscaled JPEGs (max 720px wide, quality 75) |
 | `sarvam-prism` | `/v2/systemone` | Calibrated `noul` risk probabilities for ambiguous taps |
-| `bulbul:v4-flash` | `/text-to-speech` | Spoken replies with `roopa_en_conversational` at 24 kHz |
+| `bulbul:v4-flash` | `/text-to-speech` | Spoken replies with `gokul_ta_narration` (`ta-IN`) at 24 kHz |
 
 No other model provider is called.
 
@@ -66,7 +66,7 @@ Measured on a OnePlus 7T (Android 12, API 31):
 | `QuickIntents` (timers, settings) | 55-74ms end to end, zero model calls |
 | `sarvam-105b-conversations` loop | 221-494ms per step, 2.33s full WhatsApp send |
 | `sarvam-prism` (`noul`) | ~100-300ms risk check, fails closed when missing |
-| Trusted WhatsApp bypass | 4ms, skips Prism, stops after `Send` succeeds |
+| Trusted WhatsApp auto-send | voice grace window (2.8 s max), skips Prism, stops after `Send` succeeds |
 | `"Hey Maya"` wake word | `wake_score=0.993` and `0.992` -> `wake_triggered` (2.83 MB ONNX) |
 | `qwen38-27b` vision fallback | `vision_call bytes=88810` |
 | APK size (`arm64-v8a` only) | 25.81 MB (down from 78.77 MB) |
@@ -82,7 +82,8 @@ Measured on a OnePlus 7T (Android 12, API 31):
 ### Does not work with yet
 
 - Always-on wake word over a Bluetooth headset mic (stays on the phone mic to avoid forcing call-mode audio).
-- Verified live playback test of `roopa_en_conversational` (`bulbul:v4-flash`) over phone speaker and Bluetooth headset.
+- Verified live playback test of `gokul_ta_narration` (`bulbul:v4-flash`) over phone speaker and Bluetooth headset.
+- Spoken replies in languages other than Tamil (`ta-IN` only until C1).
 - Final demo-video run of an untrusted WhatsApp confirm card.
 - `armeabi-v7a` or emulator x86_64 builds (`abiFilters` targets `arm64-v8a`).
 - Bounded follow-up turns and shortcut replay caching.
@@ -106,6 +107,8 @@ If Maya misreads a screen or fails on a device, open an issue with your phone mo
 ```bash
 adb logcat -d -s Maya
 ```
+
+Privacy warning: `Maya` logs can contain transcripts, goals, screen labels, and contact names. Review and redact them before posting. Persistent log redaction is not implemented yet (blocked on the log-policy decision).
 
 ## License
 
