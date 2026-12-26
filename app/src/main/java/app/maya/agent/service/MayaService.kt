@@ -7,9 +7,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.AlarmClock
 import android.provider.ContactsContract
 import android.util.Log
@@ -168,9 +172,11 @@ class MayaService : AccessibilityService() {
         activeSpeechClient?.cancel()
         audioIO.stopPlayback()
         overlay?.setMood(MascotMood.LISTENING)
+        vibrateWake(durationMs = 55L)
         Toast.makeText(this, "Listening...", Toast.LENGTH_SHORT).show()
 
         Thread({
+            audioIO.playTone(AudioIO.Tone.LISTEN_START)
             wakeDetector?.pauseAndWait(timeoutMs = 1_500L, isCancelled = { stopped.get() })
             if (stopped.get()) {
                 recording.set(false)
@@ -183,7 +189,7 @@ class MayaService : AccessibilityService() {
                 context = this,
                 maxDurationMs = 7_000L,
                 isCancelled = { stopped.get() },
-                onReady = { audioIO.playTone(AudioIO.Tone.LISTEN_START) },
+                onReady = { vibrateWake(durationMs = 20L, amplitude = 120) },
                 onStats = { RawLog.log("mic_stats", it) },
             )
             val audio = result as? AudioIO.RecordResult.Audio
@@ -276,6 +282,19 @@ class MayaService : AccessibilityService() {
                 transcribing.set(false)
             }
         }, "maya-voice-in").start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun vibrateWake(durationMs: Long, amplitude: Int = VibrationEffect.DEFAULT_AMPLITUDE) {
+        runCatching {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            } ?: return
+            if (!vibrator.hasVibrator()) return
+            vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
+        }
     }
 
     private fun readApiKey(): String {

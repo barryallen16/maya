@@ -9,6 +9,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
+import app.maya.agent.service.RawLog
 import java.nio.FloatBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -126,12 +127,14 @@ class WakeWordDetector(
             val ring = FloatArray(WINDOW_SAMPLES)
             var ringFilled = 0
             var hitStreak = 0
+            var hangoverRemaining = 0
             var cooldownUntilMs = 0L
 
             while (running.get()) {
                 if (paused.get()) {
                     ringFilled = 0
                     hitStreak = 0
+                    hangoverRemaining = 0
                     try {
                         Thread.sleep(120L)
                     } catch (_: InterruptedException) {
@@ -188,19 +191,25 @@ class WakeWordDetector(
                         if (ringFilled < WINDOW_SAMPLES) continue
                         val now = System.currentTimeMillis()
                         if (now < cooldownUntilMs) continue
-                        if (rms(chunk, read) < MIN_SPEECH_RMS) {
+                        val frameRms = rms(chunk, read)
+                        if (frameRms >= MIN_SPEECH_RMS) {
+                            hangoverRemaining = HANGOVER_STEPS
+                        } else if (hangoverRemaining > 0) {
+                            hangoverRemaining--
+                        } else {
                             hitStreak = 0
                             continue
                         }
                         if (paused.get()) break
                         val score = scoreWindow(ring)
-                        if (score >= 0.30f) {
-                            Log.d(TAG, "wake_score=${"%.3f".format(score)} streak=$hitStreak")
+                        if (score >= 0.25f) {
+                            RawLog.log("wake_score", "score=${"%.3f".format(score)} rms=${frameRms.toInt()} streak=$hitStreak hang=$hangoverRemaining")
                         }
                         if (score >= THRESHOLD) {
                             hitStreak++
                             if (hitStreak >= REQUIRED_STREAK) {
                                 hitStreak = 0
+                                hangoverRemaining = 0
                                 cooldownUntilMs = now + COOLDOWN_MS
                                 paused.set(true)
                                 triggered = true
@@ -332,7 +341,7 @@ class WakeWordDetector(
         private const val CHANNEL_IN = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
         private const val WINDOW_SAMPLES = 32_000
-        private const val STEP_SAMPLES = 1_600
+        private const val STEP_SAMPLES = 1_280
         private const val MEL_BINS = 32
         private const val EMB_WINDOW = 76
         private const val EMB_STRIDE = 8
@@ -340,6 +349,7 @@ class WakeWordDetector(
         private const val WAKE_FRAMES = 16
         private const val THRESHOLD = 0.85f
         private const val REQUIRED_STREAK = 2
+        private const val HANGOVER_STEPS = 8
         private const val COOLDOWN_MS = 3_000L
         private const val MIN_SPEECH_RMS = 120.0
     }
