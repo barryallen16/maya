@@ -172,7 +172,7 @@ class MainActivity : Activity() {
         }
 
         val languages = TextView(this).apply {
-            text = "English, Telugu, Hindi, Tamil, and mixed speech."
+            text = "English, Tamil, Hindi, and Telugu input. Tamil voice replies."
             textSize = 12f
             typeface = fontBody
             setTextColor(muted)

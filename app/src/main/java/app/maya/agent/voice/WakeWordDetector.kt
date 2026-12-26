@@ -339,7 +339,7 @@ class WakeWordDetector(
         private const val EMB_DIM = 96
         private const val WAKE_FRAMES = 16
         private const val THRESHOLD = 0.85f
-        private const val REQUIRED_STREAK = 1
+        private const val REQUIRED_STREAK = 2
         private const val COOLDOWN_MS = 3_000L
         private const val MIN_SPEECH_RMS = 120.0
     }
