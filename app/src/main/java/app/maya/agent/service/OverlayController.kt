@@ -2,23 +2,28 @@ package app.maya.agent.service
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.animation.PathInterpolator
 import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.maya.agent.R
+import app.maya.agent.ui.MayaTokens
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -50,7 +55,7 @@ enum class ConfirmChoice {
 class OverlayController(private val service: AccessibilityService) {
     private val windowManager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val easeOut = PathInterpolator(0.23f, 1f, 0.32f, 1f)
+
     private class PendingConfirm(
         val latch: CountDownLatch = CountDownLatch(1),
         @Volatile var choice: ConfirmChoice = ConfirmChoice.CANCEL,
@@ -89,18 +94,26 @@ class OverlayController(private val service: AccessibilityService) {
             if (destroyed) return@post
             hideTraceRunnable?.let { mainHandler.removeCallbacks(it) }
             hideTraceRunnable = null
+            val metrics = windowManager.currentWindowMetrics
+            val topInset = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout(),
+            ).top
             if (traceView == null) {
                 val dot = View(service).apply {
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
                         setColor(service.getColor(R.color.maya_cream_btn))
                     }
-                    layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply {
-                        marginEnd = dp(8)
+                    layoutParams = LinearLayout.LayoutParams(
+                        dp(MayaTokens.DOT_SIZE),
+                        dp(MayaTokens.DOT_SIZE),
+                    ).apply {
+                        marginEnd = dp(MayaTokens.SPACE_2)
                     }
                 }
                 val label = TextView(service).apply {
-                    textSize = 11f
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_CAPTION)
                     letterSpacing = 0.02f
                     typeface = service.resources.getFont(R.font.space_grotesk_medium)
                     setTextColor(service.getColor(R.color.maya_cream))
@@ -110,18 +123,23 @@ class OverlayController(private val service: AccessibilityService) {
                 val pill = LinearLayout(service).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(12), dp(6), dp(12), dp(6))
-                    elevation = dp(6).toFloat()
+                    setPadding(
+                        dp(MayaTokens.SPACE_3),
+                        dp(MayaTokens.SPACE_2),
+                        dp(MayaTokens.SPACE_3),
+                        dp(MayaTokens.SPACE_2),
+                    )
+                    elevation = dp(MayaTokens.SPACE_2).toFloat()
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                     background = GradientDrawable().apply {
                         setColor((service.getColor(R.color.maya_surface) and 0x00FFFFFF) or 0xEB000000.toInt())
-                        cornerRadius = dp(999).toFloat()
-                        setStroke(dp(1), service.getColor(R.color.maya_divider))
+                        cornerRadius = dp(MayaTokens.RADIUS_PILL).toFloat()
+                        setStroke(dp(1), service.getColor(R.color.maya_focus_border))
                     }
                     addView(dot)
                     addView(label)
                 }
-                val maxWidth = (service.resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(160))
+                val maxWidth = (metrics.bounds.width() - dp(MayaTokens.SPACE_8)).coerceAtLeast(dp(160))
                 val params = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.WRAP_CONTENT,
@@ -132,9 +150,9 @@ class OverlayController(private val service: AccessibilityService) {
                     PixelFormat.TRANSLUCENT,
                 ).apply {
                     gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                    y = dp(44)
+                    y = topInset + dp(MayaTokens.SPACE_2)
                 }
-                label.maxWidth = maxWidth - dp(38)
+                label.maxWidth = maxWidth - dp(MayaTokens.SPACE_10)
                 runCatching {
                     windowManager.addView(pill, params)
                     traceView = pill
@@ -210,12 +228,16 @@ class OverlayController(private val service: AccessibilityService) {
                 mascotView?.setImageResource(currentMood.res(borderless))
                 return@post
             }
-            val sizePx = dp(56)
+            val sizePx = dp(MayaTokens.MASCOT_SIZE)
             val view = ImageView(service).apply {
                 setImageResource(currentMood.res(borderless))
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = "Maya"
+                contentDescription = "Maya assistant"
             }
+            val metrics = windowManager.currentWindowMetrics
+            val safeInsets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout(),
+            )
             val params = WindowManager.LayoutParams(
                 sizePx,
                 sizePx,
@@ -225,8 +247,8 @@ class OverlayController(private val service: AccessibilityService) {
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
-                x = dp(12)
-                y = dp(180)
+                x = dp(MayaTokens.SPACE_4)
+                y = safeInsets.top + dp(160)
             }
             val touchSlop = ViewConfiguration.get(service).scaledTouchSlop
             var downX = 0f
@@ -244,7 +266,7 @@ class OverlayController(private val service: AccessibilityService) {
                         startY = params.y
                         dragged = false
                         if (!reducedMotion()) {
-                            view.animate().scaleX(0.92f).scaleY(0.92f).setDuration(110L).setInterpolator(easeOut).start()
+                            view.animate().scaleX(0.92f).scaleY(0.92f).setDuration(MayaTokens.DURATION_PRESS_MS).setInterpolator(MayaTokens.EASE_OUT).start()
                         }
                         true
                     }
@@ -256,16 +278,19 @@ class OverlayController(private val service: AccessibilityService) {
                         }
                         if (dragged) {
                             params.x = (startX - dx.toInt()).coerceAtLeast(0)
-                            params.y = (startY + dy.toInt()).coerceAtLeast(0)
+                            params.y = (startY + dy.toInt()).coerceAtLeast(safeInsets.top)
                             runCatching { windowManager.updateViewLayout(view, params) }
                         }
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         if (!reducedMotion()) {
-                            view.animate().scaleX(1f).scaleY(1f).setDuration(140L).setInterpolator(easeOut).start()
+                            view.animate().scaleX(1f).scaleY(1f).setDuration(MayaTokens.DURATION_RELEASE_MS).setInterpolator(MayaTokens.EASE_OUT).start()
                         }
-                        if (event.actionMasked == MotionEvent.ACTION_UP && !dragged) onClick()
+                        if (event.actionMasked == MotionEvent.ACTION_UP && !dragged) {
+                            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            onClick()
+                        }
                         true
                     }
                     else -> false
@@ -309,15 +334,25 @@ class OverlayController(private val service: AccessibilityService) {
             removeConfirmView()
             currentMood = MascotMood.CONFIRM
             mascotView?.setImageResource(MascotMood.CONFIRM.res(borderless))
+            val metrics = windowManager.currentWindowMetrics
+            val safeInsets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout(),
+            )
             val cardBg = GradientDrawable().apply {
                 setColor(service.getColor(R.color.maya_surface))
-                cornerRadius = dp(28).toFloat()
+                cornerRadius = dp(MayaTokens.RADIUS_LG).toFloat()
+                setStroke(dp(1), service.getColor(R.color.maya_focus_border))
             }
             val card = LinearLayout(service).apply {
                 orientation = LinearLayout.VERTICAL
                 background = cardBg
-                setPadding(dp(20), dp(18), dp(20), dp(18))
-                elevation = dp(10).toFloat()
+                setPadding(
+                    dp(MayaTokens.SPACE_5),
+                    dp(MayaTokens.SPACE_4),
+                    dp(MayaTokens.SPACE_5),
+                    dp(MayaTokens.SPACE_4),
+                )
+                elevation = dp(MayaTokens.SPACE_3).toFloat()
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
                 contentDescription = spokenAnnouncement
             }
@@ -325,84 +360,49 @@ class OverlayController(private val service: AccessibilityService) {
                 text = message
                 typeface = service.resources.getFont(R.font.dm_sans_medium)
                 setTextColor(service.getColor(R.color.maya_cream))
-                textSize = 15f
-                setLineSpacing(dp(2).toFloat(), 1f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_TITLE)
+                setLineSpacing(0f, 1.3f)
             }
             val row = LinearLayout(service).apply {
                 orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.END
-                setPadding(0, dp(16), 0, 0)
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                setPadding(0, dp(MayaTokens.SPACE_4), 0, 0)
             }
-            val cancelBtn = Button(service).apply {
-                text = "Cancel"
-                isAllCaps = false
-                stateListAnimator = null
-                typeface = service.resources.getFont(R.font.space_grotesk_medium)
-                setTextColor(service.getColor(R.color.maya_cream))
-                background = GradientDrawable().apply {
-                    setColor(service.getColor(R.color.maya_surface_hi))
-                    cornerRadius = dp(24).toFloat()
-                }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    dp(48),
-                ).apply {
-                    marginEnd = dp(10)
-                }
-                setPadding(dp(20), 0, dp(20), 0)
-                setOnClickListener {
-                    lastCancelRequested.set(true)
-                    pending.choice = ConfirmChoice.CANCEL
-                    pending.latch.countDown()
-                }
+            val cancelBtn = overlayButton(
+                label = "Cancel",
+                bgColor = service.getColor(R.color.maya_surface_hi),
+                textColor = service.getColor(R.color.maya_cream),
+                strokeColor = null,
+                endMarginDp = if (showReplyButton || showAllowButton) MayaTokens.SPACE_2 else 0,
+            ) {
+                lastCancelRequested.set(true)
+                pending.choice = ConfirmChoice.CANCEL
+                pending.latch.countDown()
             }
             val replyBtn = if (showReplyButton) {
-                Button(service).apply {
-                    text = "Reply"
-                    isAllCaps = false
-                    stateListAnimator = null
-                    typeface = service.resources.getFont(R.font.space_grotesk_medium)
-                    setTextColor(service.getColor(R.color.maya_cream))
-                    background = GradientDrawable().apply {
-                        setColor(service.getColor(R.color.maya_primary_container))
-                        cornerRadius = dp(24).toFloat()
-                        setStroke(dp(1), service.getColor(R.color.maya_divider))
-                    }
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        dp(48),
-                    ).apply {
-                        if (showAllowButton) marginEnd = dp(10)
-                    }
-                    setPadding(dp(20), 0, dp(20), 0)
-                    setOnClickListener {
-                        pending.choice = ConfirmChoice.REPLY
-                        pending.latch.countDown()
-                    }
+                overlayButton(
+                    label = "Reply",
+                    bgColor = service.getColor(R.color.maya_primary_container),
+                    textColor = service.getColor(R.color.maya_cream),
+                    strokeColor = service.getColor(R.color.maya_focus_border),
+                    endMarginDp = if (showAllowButton) MayaTokens.SPACE_2 else 0,
+                ) {
+                    pending.choice = ConfirmChoice.REPLY
+                    pending.latch.countDown()
                 }
             } else {
                 null
             }
             val allowBtn = if (showAllowButton) {
-                Button(service).apply {
-                    text = allowLabel
-                    isAllCaps = false
-                    stateListAnimator = null
-                    typeface = service.resources.getFont(R.font.space_grotesk_medium)
-                    setTextColor(service.getColor(R.color.maya_ink))
-                    background = GradientDrawable().apply {
-                        setColor(service.getColor(R.color.maya_cream_btn))
-                        cornerRadius = dp(24).toFloat()
-                    }
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        dp(48),
-                    )
-                    setPadding(dp(24), 0, dp(24), 0)
-                    setOnClickListener {
-                        pending.choice = ConfirmChoice.ALLOW
-                        pending.latch.countDown()
-                    }
+                overlayButton(
+                    label = allowLabel,
+                    bgColor = service.getColor(R.color.maya_cream_btn),
+                    textColor = service.getColor(R.color.maya_ink),
+                    strokeColor = null,
+                    endMarginDp = 0,
+                ) {
+                    pending.choice = ConfirmChoice.ALLOW
+                    pending.latch.countDown()
                 }
             } else {
                 null
@@ -413,15 +413,18 @@ class OverlayController(private val service: AccessibilityService) {
             card.addView(title)
             card.addView(row)
 
+            val cardWidth = (metrics.bounds.width() - dp(MayaTokens.SPACE_8))
+                .coerceAtMost(dp(MayaTokens.MAX_WIDTH_OVERLAY_DP))
+                .coerceAtLeast(dp(240))
             val params = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT,
+                cardWidth,
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                y = dp(32)
+                y = safeInsets.bottom + dp(MayaTokens.SPACE_4)
             }
             runCatching {
                 windowManager.addView(card, params)
@@ -433,6 +436,53 @@ class OverlayController(private val service: AccessibilityService) {
             }
         }
         return true
+    }
+
+    private fun overlayButton(
+        label: String,
+        bgColor: Int,
+        textColor: Int,
+        strokeColor: Int?,
+        endMarginDp: Int,
+        onClick: () -> Unit,
+    ): Button {
+        val shape = GradientDrawable().apply {
+            setColor(bgColor)
+            cornerRadius = dp(MayaTokens.RADIUS_PILL).toFloat()
+            if (strokeColor != null) setStroke(dp(1), strokeColor)
+        }
+        val ripple = RippleDrawable(
+            ColorStateList.valueOf((textColor and 0x00FFFFFF) or 0x26000000),
+            shape,
+            shape,
+        )
+        return Button(service).apply {
+            text = label
+            isAllCaps = false
+            stateListAnimator = null
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_LABEL)
+            typeface = service.resources.getFont(R.font.space_grotesk_medium)
+            setTextColor(textColor)
+            background = ripple
+            minHeight = dp(MayaTokens.MIN_TOUCH)
+            minimumHeight = dp(MayaTokens.MIN_TOUCH)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                marginEnd = dp(endMarginDp)
+            }
+            setPadding(
+                dp(MayaTokens.SPACE_5),
+                dp(MayaTokens.SPACE_2),
+                dp(MayaTokens.SPACE_5),
+                dp(MayaTokens.SPACE_2),
+            )
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onClick()
+            }
+        }
     }
 
     fun isConfirmPending(): Boolean {
@@ -532,9 +582,7 @@ class OverlayController(private val service: AccessibilityService) {
         return Settings.Global.getFloat(service.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     }
 
-    private fun dp(value: Int): Int {
-        return (value * service.resources.displayMetrics.density).toInt()
-    }
+    private fun dp(value: Int): Int = MayaTokens.dp(service, value)
 
     companion object {
         private const val IDLE_TO_REST_MS = 20_000L
