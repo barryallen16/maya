@@ -42,6 +42,11 @@ class AudioIOTest {
         assertTrue(spikyStats.gain > 8.0)
         assertTrue(spikyStats.gain <= 28000.0 / 2246.0 + 0.01)
         assertTrue(readSamples(spikyOut).maxOf { kotlin.math.abs(it) } <= 28001)
+
+        val lowBtSpeech = ShortArray(200) { if (it == 0) 1400 else if (it % 2 == 0) 20 else -20 }
+        val (_, lowStats) = AudioIO.analyzeAndNormalizePcm16(pcmOf(*lowBtSpeech.map { it.toInt() }.toIntArray()))
+        assertTrue(lowStats.rms in 95.0..115.0)
+        assertTrue(lowStats.gain > 8.0)
     }
 
     @Test

@@ -410,7 +410,7 @@ class AudioIO {
         private const val SILENCE_STOP_MS = 1_400L
         private const val NO_SPEECH_TIMEOUT_MS = 4_000L
         private const val SCO_CONNECT_TIMEOUT_MS = 1_200L
-        private const val MIN_NORMALIZE_RMS = 120.0
+        private const val MIN_NORMALIZE_RMS = 95.0
         private const val TARGET_NORMALIZE_RMS = 6_000.0
         private const val BASE_NORMALIZE_GAIN = 8.0
         private const val MAX_NORMALIZE_GAIN = 16.0

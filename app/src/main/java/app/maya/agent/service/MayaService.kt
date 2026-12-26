@@ -46,6 +46,7 @@ import app.maya.agent.core.ScreenTree
 import app.maya.agent.core.SensitiveApps
 import app.maya.agent.core.TargetInfo
 import app.maya.agent.core.VoiceConfirm
+import app.maya.agent.core.redactOtpLabel
 import app.maya.agent.sarvam.SarvamClient
 import app.maya.agent.sarvam.SarvamException
 import app.maya.agent.voice.AudioIO
@@ -491,10 +492,38 @@ class MayaService : AccessibilityService() {
             var revisionCount = 0
             var finalResult = LoopResult("stopped", 0, "Stopped")
             var lockedAlreadyHandled = false
+            var alreadySpokeFinal = false
 
             try {
                 while (!stopped.get() && session.isCurrentEpoch(epoch)) {
                     activeClient = client
+                    if (revisionCount > 0 && isBareEditUtterance(utterance)) {
+                        val promptText = "Enna maathanum?"
+                        session.recordMaya(promptText)
+                        val answer = promptAndListenUser(
+                            overlayCtrl = currentOverlay,
+                            client = client,
+                            apiKey = apiKey,
+                            cardText = promptText,
+                            spokenText = promptText,
+                            savedContacts = savedContacts,
+                            epoch = epoch,
+                            wantsSpeech = wantsSpeech,
+                        )
+                        if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+                            finalResult = LoopResult("stopped", 0, "Stopped")
+                            break
+                        }
+                        if (answer.isNullOrBlank()) {
+                            finalResult = LoopResult("needs_input", 0, promptText)
+                            alreadySpokeFinal = true
+                            break
+                        }
+                        session.recordUser(answer)
+                        utterance = answer
+                        epoch = session.bumpEpoch()
+                        continue
+                    }
                     val directQuick = QuickIntents.match(utterance)
                     if (directQuick != null) {
                         if (directQuick is QuickCommand.OpenSettings && !ensureUnlocked()) {
@@ -534,13 +563,23 @@ class MayaService : AccessibilityService() {
                         break
                     }
 
-                    val deviceContacts = readDeviceContacts()
-                    val contactMatch = ContactMatcher.match(utterance, savedContacts.toList() + deviceContacts)
+                    val launchableApps = currentExecutor.listLaunchableApps()
+                    val deviceContacts = if (shouldMatchContacts(utterance, launchableApps)) readDeviceContacts() else emptyList()
+                    val contactMatch = if (deviceContacts.isNotEmpty() || savedContacts.isNotEmpty()) {
+                        if (shouldMatchContacts(utterance, launchableApps)) {
+                            ContactMatcher.match(utterance, savedContacts.toList() + deviceContacts)
+                        } else {
+                            app.maya.agent.core.ContactMatchResult(utterance, emptyList())
+                        }
+                    } else {
+                        app.maya.agent.core.ContactMatchResult(utterance, emptyList())
+                    }
                     if (deviceContacts.isNotEmpty() || contactMatch.matchedNames.isNotEmpty()) {
                         RawLog.log("contacts", "localCount=${deviceContacts.size} matched=${contactMatch.matchedNames} corrected=\"${contactMatch.correctedText}\"")
                     }
 
                     val fgPkg = currentExecutor.currentPackageName()
+                    val screenSummary = buildScreenSummary(currentExecutor)
                     val plannerStart = System.currentTimeMillis()
                     val plannerPrompt = MayaPlanner.buildUserPrompt(
                         utterance = utterance,
@@ -548,6 +587,7 @@ class MayaService : AccessibilityService() {
                         matchedContacts = contactMatch.matchedNames,
                         foregroundPackage = fgPkg,
                         activeDraftOverride = if (revisionCount > 0) session.activeDraft else null,
+                        screenSummary = screenSummary,
                     )
                     RawLog.log("planner_req", "epoch=$epoch fg=$fgPkg rev=$revisionCount prompt=\n$plannerPrompt")
                     val decision = try {
@@ -606,7 +646,7 @@ class MayaService : AccessibilityService() {
                         break
                     }
 
-                    val resolvedDecision = decision ?: run {
+                    val rawDecision = decision ?: run {
                         if (revisionCount > 0) {
                             PlanDecision.Ask("Enna maathanum? Konjam clear-a sollunga.")
                         } else if (contactMatch.matchedNames.size == 1 || !looksLikeAmbiguousMessage(utterance)) {
@@ -622,6 +662,7 @@ class MayaService : AccessibilityService() {
                             PlanDecision.Ask("Puriyala, konjam detail-a sollunga?")
                         }
                     }
+                    val resolvedDecision = sanitizePlannerDecision(rawDecision, utterance, launchableApps)
 
                     when (resolvedDecision) {
                         is PlanDecision.Reply -> {
@@ -648,6 +689,7 @@ class MayaService : AccessibilityService() {
                         is PlanDecision.Ask -> {
                             if (!session.nextClarify()) {
                                 finalResult = LoopResult("needs_input", 0, resolvedDecision.question)
+                                alreadySpokeFinal = true
                                 break
                             }
                             val promptText = formatAskText(resolvedDecision.question, resolvedDecision.candidates)
@@ -668,6 +710,7 @@ class MayaService : AccessibilityService() {
                             }
                             if (answer.isNullOrBlank()) {
                                 finalResult = LoopResult("needs_input", 0, resolvedDecision.question)
+                                alreadySpokeFinal = true
                                 break
                             }
                             session.recordUser(answer)
@@ -867,11 +910,18 @@ class MayaService : AccessibilityService() {
 
                                 val loopContacts = listOfNotNull(task.contact).ifEmpty { contactMatch.matchedNames }
                                 val resolvedExpectedContact = task.contact ?: contactMatch.matchedNames.singleOrNull()
+                                val isMessagingTask = task.contact != null ||
+                                    task.app.equals("whatsapp", ignoreCase = true) ||
+                                    task.app.equals("instagram", ignoreCase = true) ||
+                                    task.app.equals("telegram", ignoreCase = true) ||
+                                    task.app.equals("messages", ignoreCase = true)
+                                val taskDraft = if (isMessagingTask) task.draft else null
                                 val taskResult = AgentLoop(
                                     runtime = runtime,
                                     trustedContacts = savedContacts,
                                     matchedContacts = loopContacts,
                                     expectedContact = resolvedExpectedContact,
+                                    pinnedDraft = taskDraft,
                                     maxClarifyTurns = session.remainingClarify(),
                                     screenWidth = metrics.widthPixels,
                                     screenHeight = metrics.heightPixels,
@@ -898,7 +948,7 @@ class MayaService : AccessibilityService() {
                                         session.updateContext(outcome = taskResult.summary)
                                     }
                                     else -> {
-                                        session.clearPendingTasks()
+                                        session.clearTaskContext()
                                         break
                                     }
                                 }
@@ -952,7 +1002,7 @@ class MayaService : AccessibilityService() {
             if (lockedAlreadyHandled) return@Thread
 
             postTaskResult(currentOverlay, finalResult, onFinished)
-            if (wantsSpeech && finalResult.summary.isNotBlank() && finalResult.status != "stopped" && !stopped.get()) {
+            if (!alreadySpokeFinal && wantsSpeech && finalResult.summary.isNotBlank() && finalResult.status != "stopped" && !stopped.get()) {
                 val online = finalResult.status != "offline" && finalResult.status != "api_error"
                 val cacheKey = outcomeCacheKey(finalResult)
                 val tone = if (finalResult.status == "done") null else AudioIO.Tone.ERROR
@@ -1003,6 +1053,82 @@ class MayaService : AccessibilityService() {
     private fun looksLikeAmbiguousMessage(text: String): Boolean {
         val lower = text.lowercase()
         return listOf("message", "msg", "whatsapp", "anuppu", "bhejo", "pampu", "tell ", "text ").any { lower.contains(it) }
+    }
+
+    private fun isBareEditUtterance(text: String): Boolean {
+        val tokens = text.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return false
+        val editOnly = setOf(
+            "change", "edit", "maathu", "maathunga", "modify", "update", "replace",
+            "no", "wait", "actually", "it", "that", "this", "draft", "message", "text",
+        )
+        return tokens.all { it in editOnly }
+    }
+
+    private fun shouldMatchContacts(text: String, apps: List<app.maya.agent.core.AppEntry>): Boolean {
+        val lower = text.lowercase()
+        val personCues = listOf(
+            "message", "msg", "whatsapp", "tell ", "ask ", "reply", "ping", "call", "dial",
+            "anuppu", "anuppunga", "bhejo", "pampu", "pampinchu", "kitta", "-ku", "kku",
+        )
+        if (personCues.any { lower.contains(it) }) return true
+        val nonMsgApps = apps.filter { app ->
+            val lbl = app.label.trim().lowercase()
+            lbl.length >= 4 && lbl !in setOf("maya", "whatsapp", "messages", "instagram", "telegram", "phone", "contacts")
+        }
+        return nonMsgApps.none { app ->
+            Regex("(^|[^\\p{L}\\p{N}])${Regex.escape(app.label.trim().lowercase())}([^\\p{L}\\p{N}]|$)")
+                .containsMatchIn(lower)
+        }
+    }
+
+    private fun sanitizePlannerDecision(
+        decision: PlanDecision,
+        utterance: String,
+        apps: List<app.maya.agent.core.AppEntry>,
+    ): PlanDecision {
+        if (decision !is PlanDecision.RunTasks) return decision
+        val lower = utterance.lowercase()
+        if (lower.contains("settings") || lower.contains("wi-fi") || lower.contains("wifi") || lower.contains("bluetooth") || lower.contains("brightness")) {
+            return decision
+        }
+        val explicitApp = apps.firstOrNull { app ->
+            val lbl = app.label.trim().lowercase()
+            lbl.length >= 4 && lbl !in setOf("maya", "settings", "phone", "files", "camera", "notes") &&
+                Regex("(^|[^\\p{L}\\p{N}])${Regex.escape(lbl)}([^\\p{L}\\p{N}]|$)").containsMatchIn(lower)
+        } ?: return decision
+        val cleaned = decision.tasks
+            .filterNot { it.quick is QuickCommand.OpenSettings }
+            .map { task ->
+                if (task.quick == null && task.app.equals("settings", ignoreCase = true)) {
+                    task.copy(app = explicitApp.label.lowercase())
+                } else {
+                    task
+                }
+            }
+        return if (cleaned.isEmpty()) {
+            PlanDecision.RunTasks(listOf(PlannedTask(goal = utterance, app = explicitApp.label.lowercase())), decision.spokenAck)
+        } else {
+            decision.copy(tasks = cleaned)
+        }
+    }
+
+    private fun buildScreenSummary(currentExecutor: ActionExecutor): String {
+        val captured = runCatching { currentExecutor.captureScreen() }.getOrNull() ?: return ""
+        return try {
+            val tree = captured.tree
+            if (tree.sensitiveMasked) return ""
+            tree.nodes
+                .asSequence()
+                .map { redactOtpLabel(it.label).replace('<', ' ').replace('>', ' ').replace(Regex("\\s+"), " ").trim() }
+                .filter { it.length >= 2 }
+                .distinct()
+                .take(25)
+                .map { it.take(80) }
+                .joinToString("\n")
+        } finally {
+            currentExecutor.recycleLiveNodes(captured.liveNodes.values.toList())
+        }
     }
 
     private fun promptAndListenUser(
@@ -1229,6 +1355,9 @@ class MayaService : AccessibilityService() {
         }
         RawLog.log("confirm", "start autoSend=$allowAutoSend voiceGrace=$voiceGrace revise=$allowRevise prompt=\"$prompt\" spoken=\"$spokenPrompt\"")
         return try {
+            speechSeq.incrementAndGet()
+            activeSpeechClient?.cancel()
+            audioIO.stopPlayback()
             if (voiceGrace) {
                 audioIO.playTone(AudioIO.Tone.CONFIRM)
                 val spokenOk = speakBlocking(
@@ -1410,10 +1539,10 @@ class MayaService : AccessibilityService() {
         val hasRecipient = recipient.isNotEmpty() && !recipient.equals("chat", ignoreCase = true)
         val hasBody = body.isNotEmpty() && !body.equals("this message", ignoreCase = true)
         return when {
-            hasRecipient && hasBody -> "$recipient-க்கு: $body. Send, cancel, இல்ல change?"
+            hasRecipient && hasBody -> "$recipient: $body. Send, cancel, change?"
             hasRecipient -> "$recipient-க்கு send?"
-            hasBody -> "$body. Send, cancel, இல்ல change?"
-            else -> "Send, cancel, இல்ல change?"
+            hasBody -> "$body. Send, cancel, change?"
+            else -> "Send, cancel, change?"
         }
     }
 
@@ -1458,6 +1587,7 @@ class MayaService : AccessibilityService() {
             }
             .toList()
         val joined = lines.joinToString(". ")
+            .replace(Regex("\\b(RecyclerView|LinearLayout|FrameLayout|ViewGroup|TextView|ImageView|ImageButton)\\b"), "item")
         return if (joined.endsWith("?") || joined.endsWith(".")) joined else "$joined."
     }
 
