@@ -614,6 +614,42 @@ class MayaService : AccessibilityService() {
                         finalResult = LoopResult("denied", 0, MayaPlanner.PAYMENT_REFUSAL)
                         break
                     }
+                    if (flowState !is FlowState.DraftingMessage && flowState !is FlowState.EditingDraft) {
+                        val fastQuick = QuickIntents.match(utterance)
+                        if (fastQuick != null) {
+                            if ((fastQuick is QuickCommand.OpenSettings || fastQuick is QuickCommand.Navigate) && !ensureUnlocked()) {
+                                lockedAlreadyHandled = true
+                                finishLocked(client, currentOverlay, wantsSpeech, apiKey, onFinished)
+                                return@Thread
+                            }
+                            val quickResult = executeQuickIntent(fastQuick)
+                            if (quickResult != null) {
+                                RawLog.log("quick", "cmd=${fastQuick.javaClass.simpleName} status=${quickResult.status}")
+                                pushModelTrace("quick intent")
+                                session.updateContext(outcome = quickResult.summary)
+                                finalResult = quickResult
+                                val cue = formatOutcomeSpeech(quickResult)
+                                session.recordMaya(cue)
+                                postTaskResult(currentOverlay, quickResult, null)
+                                if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get() && session.isCurrentEpoch(epoch)) {
+                                    speakBlocking(apiKey, cue, pace = CONFIRM_TTS_PACE)
+                                    val followUp = listenFollowUpWindow(apiKey, savedContacts, epoch)
+                                    if (followUp != null && !stopped.get()) {
+                                        epoch = session.bumpEpoch()
+                                        revisionCount = 0
+                                        flowState = FlowState.Idle
+                                        session.resetClarify()
+                                        session.recordUser(followUp)
+                                        utterance = followUp
+                                        currentOverlay?.setMood(MascotMood.THINKING)
+                                        continue
+                                    }
+                                }
+                                mainHandler.post { onFinished?.invoke(quickResult) }
+                                return@Thread
+                            }
+                        }
+                    }
                     val launchableApps = currentExecutor.listLaunchableApps()
                     val canMatchContacts = ConversationFlow.needsContactMatch(flowState, utterance) &&
                         (flowState is FlowState.DraftingMessage || flowState is FlowState.EditingDraft || shouldMatchContacts(utterance, launchableApps))
@@ -683,41 +719,6 @@ class MayaService : AccessibilityService() {
                                 )
                             }
                             is FlowAction.Plan -> Unit
-                        }
-                    }
-
-                    val directQuick = if (directMessageDecision == null) QuickIntents.match(utterance) else null
-                    if (directQuick != null) {
-                        if ((directQuick is QuickCommand.OpenSettings || directQuick is QuickCommand.Navigate) && !ensureUnlocked()) {
-                            lockedAlreadyHandled = true
-                            finishLocked(client, currentOverlay, wantsSpeech, apiKey, onFinished)
-                            return@Thread
-                        }
-                        val quickResult = executeQuickIntent(directQuick)
-                        if (quickResult != null) {
-                            RawLog.log("quick", "cmd=${directQuick.javaClass.simpleName} status=${quickResult.status}")
-                            pushModelTrace("quick intent")
-                            session.updateContext(outcome = quickResult.summary)
-                            finalResult = quickResult
-                            val cue = formatOutcomeSpeech(quickResult)
-                            session.recordMaya(cue)
-                            postTaskResult(currentOverlay, quickResult, null)
-                            if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get() && session.isCurrentEpoch(epoch)) {
-                                speakBlocking(apiKey, cue, pace = CONFIRM_TTS_PACE)
-                                val followUp = listenFollowUpWindow(apiKey, savedContacts, epoch)
-                                if (followUp != null && !stopped.get()) {
-                                    epoch = session.bumpEpoch()
-                                    revisionCount = 0
-                                    flowState = FlowState.Idle
-                                    session.resetClarify()
-                                    session.recordUser(followUp)
-                                    utterance = followUp
-                                    currentOverlay?.setMood(MascotMood.THINKING)
-                                    continue
-                                }
-                            }
-                            mainHandler.post { onFinished?.invoke(quickResult) }
-                            return@Thread
                         }
                     }
 
@@ -987,9 +988,25 @@ class MayaService : AccessibilityService() {
                                 var loopGoal = task.goal
                                 if (!openedDirect) {
                                     val searchLink = deriveSearchDeepLink(task, launchableApps)
+                                        ?: if (resolvedDecision.tasks.size == 1) {
+                                            deriveSearchDeepLink(task.copy(goal = utterance), launchableApps)
+                                        } else {
+                                            null
+                                        }
                                     if (searchLink != null &&
                                         openAppLink(searchLink.first, LinkAction.SEARCH, searchLink.second, currentExecutor, epoch)
                                     ) {
+                                        if (searchLink.third && !FOLLOW_UP_ACTION_REGEX.containsMatchIn(utterance) &&
+                                            !FOLLOW_UP_ACTION_REGEX.containsMatchIn(task.goal)
+                                        ) {
+                                            finalResult = LoopResult("done", 0, "Opened search for ${searchLink.second}")
+                                            completedSummary = finalResult.summary
+                                            session.updateContext(
+                                                app = task.app,
+                                                outcome = finalResult.summary,
+                                            )
+                                            continue
+                                        }
                                         loopGoal = DeepLinks.handoffGoal(LinkAction.SEARCH, searchLink.second, task.goal)
                                     } else {
                                         task.app?.let { openPlannedApp(it, currentExecutor, epoch) }
@@ -1692,7 +1709,7 @@ class MayaService : AccessibilityService() {
         }.getOrDefault(false)
     }
 
-    private fun deriveSearchDeepLink(task: PlannedTask, apps: List<app.maya.agent.core.AppEntry>): Pair<String, String>? {
+    private fun deriveSearchDeepLink(task: PlannedTask, apps: List<app.maya.agent.core.AppEntry>): Triple<String, String, Boolean>? {
         if (!task.contact.isNullOrBlank() || !task.draft.isNullOrBlank()) return null
         val appKey = task.app?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
         val target = apps.firstOrNull { app ->
@@ -1701,11 +1718,13 @@ class MayaService : AccessibilityService() {
         } ?: return null
         if (!DeepLinks.supports(target.packageName, LinkAction.SEARCH)) return null
         val match = SEARCH_GOAL_REGEX.find(task.goal.trim()) ?: return null
-        val query = match.groupValues[1].trim().trim('"', '\'', '.', '!', '?')
+        val verb = match.groupValues[1].lowercase()
+        val query = match.groupValues[2].trim().trim('"', '\'', '.', '!', '?')
         if (query.length < 2) return null
         val qLower = query.lowercase()
         if (qLower == target.label.trim().lowercase() || qLower == appKey || qLower in NON_SEARCH_DESTS) return null
-        return target.packageName to query
+        val pureSearch = verb.startsWith("search") || verb.startsWith("find") || verb.startsWith("look")
+        return Triple(target.packageName, query, pureSearch)
     }
 
     private fun openAppLink(
@@ -2396,7 +2415,11 @@ class MayaService : AccessibilityService() {
         private const val LINK_SETTLE_MS = 800L
         private val UNFINISHED_END_REGEX = Regex("(?:\\b(?:to|and|with|for|or|about|panni|nu|nnu|ku|kku)|க்கு)$", RegexOption.IGNORE_CASE)
         private val BARE_COMMAND_REGEX = Regex("^(?:hey |hi |ok |okay )?(?:maya )?(?:message|msg|call|call pannu|send)$", RegexOption.IGNORE_CASE)
-        private val SEARCH_GOAL_REGEX = Regex("^(?:search(?:\\s+for)?|find|look\\s+up|play|watch)\\s+(?:for\\s+)?(.+?)(?:\\s+(?:on|in)\\s+[\\w ]+)?$", RegexOption.IGNORE_CASE)
+        private val SEARCH_GOAL_REGEX = Regex(
+            "^(?:open\\s+[\\w ]+?\\s+(?:and\\s+|,\\s*)?)?(search(?:\\s+(?:on\\s+|in\\s+)?(?:youtube|spotify|swiggy|zomato|blinkit|maps|google(?:\\s+maps)?|netflix|play\\s+store|chrome))?(?:\\s+for)?|find|look\\s+up|play|watch)\\s+(?:for\\s+)?(.+?)(?:\\s+(?:on|in)\\s+(?:youtube|spotify|swiggy|zomato|blinkit|maps|google(?:\\s+maps)?|netflix|play\\s+store|chrome))?$",
+            RegexOption.IGNORE_CASE,
+        )
+        private val FOLLOW_UP_ACTION_REGEX = Regex("\\b(play|watch|first|tap|click|select|choose|order|add|buy|book|subscribe|download|like|comment|share|scroll)\\b", RegexOption.IGNORE_CASE)
         private val NON_SEARCH_DESTS = setOf("home", "shorts", "subscriptions", "library", "history", "settings", "downloads", "profile", "liked", "playlist", "playlists", "video", "song", "music")
         private const val FOLLOW_UP_WINDOW_MS = 6_000L
         private const val SHORT_SILENCE_STOP_MS = 850L

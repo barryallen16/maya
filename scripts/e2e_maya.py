@@ -219,12 +219,19 @@ def submit_goal(goal: str, controls: CachedControls, sent_goals: list[str]) -> i
     adb("shell", f"input text {shlex.quote(encoded)}")
     time.sleep(0.25)
     adb("shell", "input", "keyevent", "4")
-    time.sleep(0.35)
+    time.sleep(0.5)
     rx, ry = controls.run_center
     adb("shell", "input", "tap", str(rx), str(ry))
     controls.last_len = len(goal)
     sent_goals.append(goal)
-    deadline = time.monotonic() + 3.0
+    deadline = time.monotonic() + 3.5
+    while time.monotonic() < deadline:
+        full = read_raw_log()
+        if "[task] start " in (full[offset:] if len(full) >= offset else full):
+            return offset
+        time.sleep(0.2)
+    adb("shell", "input", "tap", str(rx), str(ry))
+    deadline = time.monotonic() + 2.5
     while time.monotonic() < deadline:
         full = read_raw_log()
         if "[task] start " in (full[offset:] if len(full) >= offset else full):
