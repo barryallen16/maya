@@ -158,7 +158,7 @@ class AgentLoop(
                 if (prompt != null) {
                     val autoSend = SafetyGate.allowsAutoSendConfirm(action, target)
                     val contextPrompt = if (autoSend) {
-                        val draft = lastTypedText ?: tree.findDraftMessage()
+                        val draft = tree.findDraftMessage() ?: lastTypedText
                         buildMessagePreviewPrompt(tree.packageName, target?.activeContact, draft)
                     } else {
                         buildConfirmPrompt(tree.packageName, prompt, cleanGoal, calledPrism && risk == null)

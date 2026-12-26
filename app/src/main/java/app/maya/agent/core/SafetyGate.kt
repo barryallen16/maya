@@ -12,15 +12,6 @@ object SafetyGate {
     private const val WHATSAPP_PACKAGE = "com.whatsapp"
     private const val WHATSAPP_SEND_ID = "com.whatsapp:id/send"
 
-    private val MESSAGING_PACKAGES = setOf(
-        WHATSAPP_PACKAGE,
-        "com.instagram.android",
-        "com.android.mms",
-        "com.google.android.apps.messaging",
-        "com.samsung.android.messaging",
-        "org.telegram.messenger",
-    )
-
     private val ALWAYS_CONFIRM_WORDS = listOf(
         "pay", "payment", "payments", "paying", "paid", "purchase", "checkout",
         "place order", "transfer", "withdraw", "book", "confirm", "delete",
@@ -51,8 +42,7 @@ object SafetyGate {
         if (!acts || target == null) return false
         val label = target.label.trim()
         if (ALWAYS_REGEX.any { it.containsMatchIn(label) }) return false
-        if (isMessageSend(target)) return true
-        return target.packageName in MESSAGING_PACKAGES && MESSAGE_REGEX.any { it.containsMatchIn(label) }
+        return isMessageSend(target)
     }
 
     fun needsPrismScore(
@@ -115,7 +105,7 @@ enum class VoiceReply {
 
 object VoiceConfirm {
     private val DENY_WORDS = setOf(
-        "no", "nope", "not", "cancel", "stop", "abort", "deny", "decline", "dont",
+        "no", "nope", "not", "never", "cancel", "stop", "abort", "deny", "decline", "dont",
         "wait", "wrong", "illa", "illai", "venda", "vendam", "vena", "venam",
         "niruthu", "niruthunga", "thappu",
     )
@@ -129,6 +119,7 @@ object VoiceConfirm {
     fun parse(raw: String): VoiceReply {
         val tokens = raw.lowercase()
             .replace("'", "")
+            .replace("\u2019", "")
             .split(Regex("[^\\p{L}\\p{N}]+"))
             .filter { it.isNotEmpty() }
         if (tokens.isEmpty()) return VoiceReply.UNKNOWN

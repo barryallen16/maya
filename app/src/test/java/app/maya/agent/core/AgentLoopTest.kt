@@ -725,4 +725,42 @@ class AgentLoopTest {
         assertEquals("done", result.status)
         assertEquals(Action.Tap(17), runtime.executed[1])
     }
+
+    @Test
+    fun sendPreviewPrefersComposerDraftOverEarlierSearchTyping() {
+        val searchScreen = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "Search", "EditText", "com.whatsapp:id/search_input", Bounds(0, 50, 900, 150), true, true, false),
+            ),
+        )
+        val chatWithOldDraft = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "old draft", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Amma"),
+                ScreenNode(2, "com.whatsapp", "Send", "ImageButton", "com.whatsapp:id/send", Bounds(800, 800, 950, 920), true, false, false, activeContact = "Amma"),
+            ),
+        )
+        val trees = ArrayDeque(listOf(searchScreen, chatWithOldDraft))
+        val replies = ArrayDeque(listOf("type 1 Amma", "tap 2"))
+        val seenConfirm = mutableListOf<String>()
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = if (trees.size > 1) trees.removeFirst() else trees.first()
+            override fun askModel(systemPrompt: String, userPrompt: String) = replies.removeFirst()
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.1
+            override fun confirm(prompt: String) = false
+            override fun confirm(prompt: String, allowAutoSend: Boolean): Boolean {
+                seenConfirm.add(prompt)
+                return false
+            }
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        val result = AgentLoop(runtime).run("message amma")
+        assertEquals("denied", result.status)
+        assertEquals(1, seenConfirm.size)
+        assertTrue(seenConfirm[0].contains("old draft"))
+        assertFalse(seenConfirm[0].contains("\"Amma\""))
+    }
 }

@@ -533,7 +533,7 @@ class MayaService : AccessibilityService() {
     ): Boolean {
         val voiceGrace = allowAutoSend && wantsSpeech && apiKey.isNotEmpty() &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val cardPrompt = if (voiceGrace) "$prompt\n(Auto-sending in ~3s unless cancelled)" else prompt
+        val cardPrompt = if (voiceGrace) "$prompt\n(Say send or cancel, or tap below)" else prompt
         val spokenPrompt = if (allowAutoSend) {
             formatMessagePreviewSpeech(prompt)
         } else {
@@ -563,7 +563,7 @@ class MayaService : AccessibilityService() {
                 }
                 if (!spokenOk) {
                     RawLog.log("confirm", "speech_failed_manual_wait prompt=\"$prompt\"")
-                    val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() || !overlayCtrl.isConfirmPending() }, timeoutMs = 30_000L)
+                    val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 30_000L)
                     RawLog.log("confirm", "end source=manual_no_speech allowed=$tapped")
                     return tapped
                 }
@@ -607,8 +607,8 @@ class MayaService : AccessibilityService() {
             return overlayCtrl.awaitConfirmPrompt({ true }, timeoutMs = 1L)
         }
         if (wav == null) {
-            overlayCtrl.finishConfirmPrompt(true)
-            return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+            RawLog.log("confirm", "mic_empty_manual_wait")
+            return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 30_000L)
         }
         val reply = runCatching {
             val raw = client.transcribe(wav, mode = "translate", keyterms = CONFIRM_KEYTERMS)
@@ -636,10 +636,10 @@ class MayaService : AccessibilityService() {
         val hasRecipient = recipient.isNotEmpty() && !recipient.equals("chat", ignoreCase = true)
         val hasBody = body.isNotEmpty() && !body.equals("this message", ignoreCase = true)
         return when {
-            hasRecipient && hasBody -> "$recipient-க்கு, $body, message அனுப்புறேன். Cancel-ன்னா இல்ல சொல்லுங்க."
-            hasRecipient -> "$recipient-க்கு message அனுப்புறேன். Cancel-ன்னா இல்ல சொல்லுங்க."
-            hasBody -> "$body, இந்த message அனுப்புறேன். Cancel-ன்னா இல்ல சொல்லுங்க."
-            else -> "இந்த message அனுப்புறேன். Cancel-ன்னா இல்ல சொல்லுங்க."
+            hasRecipient && hasBody -> "$recipient-க்கு, $body, message அனுப்புறேன். அனுப்ப send, இல்ல cancel சொல்லுங்க."
+            hasRecipient -> "$recipient-க்கு message அனுப்புறேன். அனுப்ப send, இல்ல cancel சொல்லுங்க."
+            hasBody -> "$body, இந்த message அனுப்புறேன். அனுப்ப send, இல்ல cancel சொல்லுங்க."
+            else -> "இந்த message அனுப்புறேன். அனுப்ப send, இல்ல cancel சொல்லுங்க."
         }
     }
 

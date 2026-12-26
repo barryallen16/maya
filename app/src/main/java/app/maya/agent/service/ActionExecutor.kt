@@ -133,6 +133,12 @@ class ActionExecutor(
         return matches.firstOrNull()?.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
     }
 
+    private fun hasWhatsAppContactChanged(snapshot: ScreenNode): Boolean {
+        if (snapshot.packageName != WHATSAPP_PACKAGE) return false
+        val root = service.rootInActiveWindow ?: return true
+        return snapshot.activeContact != findWhatsAppContact(root)
+    }
+
     private fun snapshotOf(
         id: Int,
         pkg: String,
@@ -200,14 +206,17 @@ class ActionExecutor(
             Log.d("Maya", "tap_abort reason=refresh_failed")
             return false
         }
-        val current = snapshotOf(snapshot.id, snapshot.packageName, liveNode)
+        val pkg = liveNode.packageName?.toString().orEmpty()
+        if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg)) {
+            Log.d("Maya", "tap_abort reason=sensitive")
+            return false
+        }
+        val current = snapshotOf(snapshot.id, pkg, liveNode)
         if (!snapshot.matchesSnapshot(current)) {
             Log.d("Maya", "tap_abort reason=mismatch labelChanged=${snapshot.label != current.label} boundsChanged=${snapshot.bounds != current.bounds}")
             return false
         }
-        if (snapshot.packageName == WHATSAPP_PACKAGE &&
-            snapshot.activeContact != findWhatsAppContact(service.rootInActiveWindow ?: return false)
-        ) {
+        if (hasWhatsAppContactChanged(snapshot)) {
             Log.d("Maya", "tap_abort reason=contact_changed")
             return false
         }
@@ -264,6 +273,10 @@ class ActionExecutor(
         if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) {
             return false
         }
+        if (snapshot != null && hasWhatsAppContactChanged(snapshot)) {
+            Log.d("Maya", "type_abort reason=contact_changed")
+            return false
+        }
         target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
@@ -302,6 +315,10 @@ class ActionExecutor(
         val pkg = target.packageName?.toString().orEmpty()
         if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg)) return false
         if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) {
+            return false
+        }
+        if (snapshot != null && hasWhatsAppContactChanged(snapshot)) {
+            Log.d("Maya", "scroll_abort reason=contact_changed")
             return false
         }
         return target.performAction(verb)
