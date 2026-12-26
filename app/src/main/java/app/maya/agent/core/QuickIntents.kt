@@ -8,12 +8,15 @@ sealed class QuickCommand {
 
 object QuickIntents {
     private val MULTI_STEP_REGEX = Regex("\\b(and|then|connect|turn|toggle|enable|disable|tap|scroll|type)\\b", RegexOption.IGNORE_CASE)
+    private val CONJUNCTION_REGEX = Regex("\\b(and|then|also|after that)\\b", RegexOption.IGNORE_CASE)
     private val TIMER_REGEX = Regex("(?:timer).*?(\\d+)\\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)|(\\d+)\\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours).*?(?:timer)", RegexOption.IGNORE_CASE)
     private val ALARM_REGEX = Regex("alarm.*?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?", RegexOption.IGNORE_CASE)
+    private val SETTINGS_REGEX = Regex("^(open |go to |show )?(the )?(wifi|wi-fi|bluetooth|display|brightness)( settings)?$", RegexOption.IGNORE_CASE)
 
     fun match(raw: String): QuickCommand? {
         val text = raw.trim().lowercase().replace(Regex("[.,!?]+$"), "")
         if (text.isEmpty()) return null
+        if (CONJUNCTION_REGEX.containsMatchIn(text)) return null
 
         TIMER_REGEX.find(text)?.let { m ->
             val count = (m.groupValues[1].ifEmpty { m.groupValues[3] }).toIntOrNull() ?: return@let
@@ -38,16 +41,20 @@ object QuickIntents {
         }
 
         if (MULTI_STEP_REGEX.containsMatchIn(text)) return null
-        return when {
-            text.contains("wifi") || text.contains("wi-fi") ->
-                QuickCommand.OpenSettings("android.settings.WIFI_SETTINGS", "Opened Wi-Fi settings")
-            text.contains("bluetooth") ->
-                QuickCommand.OpenSettings("android.settings.BLUETOOTH_SETTINGS", "Opened Bluetooth settings")
-            text.contains("display") || text.contains("brightness") ->
-                QuickCommand.OpenSettings("android.settings.DISPLAY_SETTINGS", "Opened Display settings")
-            text == "settings" || text == "open settings" || text == "go to settings" ->
-                QuickCommand.OpenSettings("android.settings.SETTINGS", "Opened Settings")
-            else -> null
+        if (SETTINGS_REGEX.matches(text)) {
+            return when {
+                text.contains("wifi") || text.contains("wi-fi") ->
+                    QuickCommand.OpenSettings("android.settings.WIFI_SETTINGS", "Opened Wi-Fi settings")
+                text.contains("bluetooth") ->
+                    QuickCommand.OpenSettings("android.settings.BLUETOOTH_SETTINGS", "Opened Bluetooth settings")
+                else ->
+                    QuickCommand.OpenSettings("android.settings.DISPLAY_SETTINGS", "Opened Display settings")
+            }
+        }
+        return if (text == "settings" || text == "open settings" || text == "go to settings") {
+            QuickCommand.OpenSettings("android.settings.SETTINGS", "Opened Settings")
+        } else {
+            null
         }
     }
 }
@@ -69,19 +76,12 @@ object AppMatcher {
     ): AppEntry? {
         val text = goal.trim().lowercase()
         if (text.isEmpty() || apps.isEmpty()) return null
-        val sorted = apps
-            .filter { it.label.trim().length >= 3 && !it.label.trim().equals("maya", ignoreCase = true) }
-            .sortedByDescending { it.label.trim().length }
-
-        for (app in sorted) {
+        val usable = apps.filter { it.label.trim().length >= 3 && !it.label.trim().equals("maya", ignoreCase = true) }
+        pickMentionedApp(text, usable.filter { app ->
             val label = app.label.trim().lowercase()
-            if (label in GENERIC_LABELS || label == "messages") continue
-            if (containsWholeWord(text, label)) return app
-        }
-        for (app in sorted) {
-            val label = app.label.trim().lowercase()
-            if (label in GENERIC_LABELS && containsWholeWord(text, label)) return app
-        }
+            label !in GENERIC_LABELS && label != "messages"
+        })?.let { return it }
+        pickMentionedApp(text, usable.filter { it.label.trim().lowercase() in GENERIC_LABELS })?.let { return it }
         if (containsWholeWord(text, "sms") || text.contains("open messages") || text.contains("messages app")) {
             return apps.firstOrNull {
                 it.label.trim().equals("messages", ignoreCase = true) || it.packageName == "com.android.mms"
@@ -90,7 +90,9 @@ object AppMatcher {
         val mentionsTrustedContact = trustedContacts.any { contact ->
             val clean = contact.trim().lowercase()
             clean.length >= 3 && containsWholeWord(text, clean)
-        } && !containsWholeWord(text, "call") && !containsWholeWord(text, "dial")
+        } && !containsWholeWord(text, "call") && !containsWholeWord(text, "dial") &&
+            !containsWholeWord(text, "email") && !containsWholeWord(text, "mail") &&
+            !containsWholeWord(text, "gmail")
         if (WHATSAPP_TRIGGERS.any { containsWholeWord(text, it) } || mentionsTrustedContact) {
             return apps.firstOrNull {
                 it.packageName == "com.whatsapp" || it.label.trim().equals("whatsapp", ignoreCase = true)
@@ -107,6 +109,24 @@ object AppMatcher {
         val words = clean.split(Regex("\\s+")).count { word -> word.any { it.isLetter() } }
         return letters >= 4 && (words >= 2 || letters >= 5)
     }
+
+    private fun pickMentionedApp(text: String, apps: List<AppEntry>): AppEntry? {
+        val mentions = apps.mapNotNull { app ->
+            val label = app.label.trim().lowercase()
+            val mention = Regex("(^|[^\\p{L}\\p{N}])${Regex.escape(label)}(?=[^\\p{L}\\p{N}]|$)", RegexOption.IGNORE_CASE)
+                .find(text) ?: return@mapNotNull null
+            val preferred = Regex("\\b(open|on|in|using)\\s+${Regex.escape(label)}(?=[^\\p{L}\\p{N}]|$)", RegexOption.IGNORE_CASE)
+                .containsMatchIn(text)
+            AppMention(app, preferred, mention.range.first)
+        }
+        return mentions.minWithOrNull(
+            compareByDescending<AppMention> { it.preferred }
+                .thenBy { it.mentionIndex }
+                .thenByDescending { it.app.label.trim().length },
+        )?.app
+    }
+
+    private data class AppMention(val app: AppEntry, val preferred: Boolean, val mentionIndex: Int)
 
     private fun containsWholeWord(haystack: String, word: String): Boolean {
         val pattern = "(^|[^\\p{L}\\p{N}])${Regex.escape(word)}([^\\p{L}\\p{N}]|\$)"

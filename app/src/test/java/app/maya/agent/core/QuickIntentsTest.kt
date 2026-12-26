@@ -21,6 +21,24 @@ class QuickIntentsTest {
     }
 
     @Test
+    fun skipsTimerAndAlarmFastPathOnConjunction() {
+        // B2-T1, B2-T2
+        assertNull(QuickIntents.match("set timer 5 minutes and message amma"))
+        assertNull(QuickIntents.match("set an alarm for 7 am then open whatsapp"))
+        assertNull(QuickIntents.match("set a timer for 5 minutes also open spotify"))
+        assertNull(QuickIntents.match("set an alarm for 8 am after that open whatsapp"))
+        assertNull(QuickIntents.match("set a 2 min timer then open whatsapp"))
+    }
+
+    @Test
+    fun keepsTimerAndAlarmWithoutConjunction() {
+        // B2-T3, B2-T4
+        assertEquals(QuickCommand.SetAlarm(7, 0), QuickIntents.match("turn on an alarm for 7 am"))
+        assertEquals(QuickCommand.SetTimer(300), QuickIntents.match("set a timer for 5 minutes"))
+        assertEquals(QuickCommand.SetAlarm(18, 0), QuickIntents.match("alarm at 6 pm"))
+    }
+
+    @Test
     fun matchesSingleSettingsIntentAndSkipsMultiStep() {
         assertEquals(
             QuickCommand.OpenSettings("android.settings.WIFI_SETTINGS", "Opened Wi-Fi settings"),
@@ -32,6 +50,96 @@ class QuickIntentsTest {
         )
         assertNull(QuickIntents.match("open Settings and tap Display"))
         assertNull(QuickIntents.match("connect to Rk-5G wifi"))
+    }
+
+    @Test
+    fun ignoresSettingsKeywordsInsideLongerSentences() {
+        // B3-T1, B3-T3
+        assertNull(QuickIntents.match("play music on my bluetooth speaker"))
+        assertNull(QuickIntents.match("is my wifi slow"))
+        assertNull(QuickIntents.match("change the display brightness"))
+        assertNull(QuickIntents.match("open wifi and check speed"))
+    }
+
+    @Test
+    fun matchesOnlyShortSettingsPhrases() {
+        // B3-T2
+        val wifi = QuickCommand.OpenSettings("android.settings.WIFI_SETTINGS", "Opened Wi-Fi settings")
+        val bluetooth = QuickCommand.OpenSettings("android.settings.BLUETOOTH_SETTINGS", "Opened Bluetooth settings")
+        val display = QuickCommand.OpenSettings("android.settings.DISPLAY_SETTINGS", "Opened Display settings")
+        assertEquals(wifi, QuickIntents.match("wifi"))
+        assertEquals(wifi, QuickIntents.match("open wifi"))
+        assertEquals(wifi, QuickIntents.match("wifi settings"))
+        assertEquals(bluetooth, QuickIntents.match("open the bluetooth settings"))
+        assertEquals(wifi, QuickIntents.match("go to the wi-fi settings"))
+        assertEquals(display, QuickIntents.match("show brightness"))
+        assertEquals(display, QuickIntents.match("display settings"))
+    }
+
+    @Test
+    fun excludesEmailIntentsFromTrustedContactWhatsAppRouting() {
+        // B3-T4
+        val apps = listOf(
+            AppEntry("WhatsApp", "com.whatsapp", "Main"),
+            AppEntry("Gmail", "com.google.android.gm", "MainActivity"),
+        )
+        val emailAmma = AppMatcher.findTargetApp("email amma", apps, setOf("Amma"))
+        assertTrue(emailAmma == null || emailAmma.label == "Gmail")
+        assertNull(AppMatcher.findTargetApp("mail amma", apps, setOf("Amma")))
+        assertEquals(
+            "com.google.android.gm",
+            AppMatcher.findTargetApp("send an email to amma using gmail", apps, setOf("Amma"))?.packageName,
+        )
+        assertEquals(
+            "com.whatsapp",
+            AppMatcher.findTargetApp("message amma", apps, setOf("Amma"))?.packageName,
+        )
+    }
+
+    @Test
+    fun prefersAppAfterOpenOnInUsingOverEarlierMention() {
+        // B3-T5, B3-T6
+        val apps = listOf(
+            AppEntry("Spotify", "com.spotify.music", "MainActivity"),
+            AppEntry("YouTube", "com.google.android.youtube", "MainActivity"),
+        )
+        assertEquals(
+            "com.google.android.youtube",
+            AppMatcher.findTargetApp("search spotify on youtube", apps)?.packageName,
+        )
+        assertEquals(
+            "com.spotify.music",
+            AppMatcher.findTargetApp("play despacito on spotify", apps)?.packageName,
+        )
+        assertEquals(
+            "com.spotify.music",
+            AppMatcher.findTargetApp("watch youtube using spotify", apps)?.packageName,
+        )
+        assertEquals(
+            "com.spotify.music",
+            AppMatcher.findTargetApp("spotify and youtube", apps)?.packageName,
+        )
+    }
+
+    @Test
+    fun prefersLongerLabelWhenPrepositionAndMentionTie() {
+        // B3-T7
+        val apps = listOf(
+            AppEntry("YouTube", "com.google.android.youtube", "MainActivity"),
+            AppEntry("YouTube Music", "com.google.android.apps.youtube.music", "MainActivity"),
+        )
+        assertEquals(
+            "com.google.android.apps.youtube.music",
+            AppMatcher.findTargetApp("open youtube music", apps)?.packageName,
+        )
+        assertEquals(
+            "com.google.android.apps.youtube.music",
+            AppMatcher.findTargetApp("youtube music", apps)?.packageName,
+        )
+        assertEquals(
+            "com.google.android.youtube",
+            AppMatcher.findTargetApp("open youtube", apps)?.packageName,
+        )
     }
 
     @Test
