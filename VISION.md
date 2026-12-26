@@ -7,15 +7,16 @@ It owns one thing: turning a spoken or typed conversation into verified actions 
 ## Sarvam only, end to end
 
 Every intelligence, speech, decision, and translation step runs on Sarvam AI products with no competing model provider.
-Saaras (`saaras:v4`) handles speech-to-text in `translit` mode so Tanglish, Hinglish, and Tenglish stay in romanized letters instead of being translated to English.
+Saaras (`saaras:v4`) streams speech-to-text over WebSocket (`/speech-to-text-realtime/ws`, with REST fallback) in `codemix` mode so English words, contact names, digits, and Tamil-script endings stay intact.
 `sarvam-105b` runs the `MayaPlanner` JSON turn with reasoning turned off and falls back to `sarvam-105b-conversations` on HTTP 400, while `sarvam-105b-conversations` runs the screen action loop.
-`qwen38-27b` handles JPEG screenshot fallback, Sarvam Prism (`sarvam-prism`) scores risky taps via `noul`, Bulbul (`bulbul:v4-flash` with `gokul_ta_narration`, `ta-IN`) speaks replies, and Mayura (`mayura:v1`) checks Indic-script confirm control words with `source_language_code: "auto"` without overwriting message drafts.
+`qwen38-27b` handles JPEG screenshot fallback, Sarvam Prism (`sarvam-prism`) scores risky taps via `noul`, Bulbul (`bulbul:v4-flash` with `gokul_ta_narration`, `ta-IN`) streams 24 kHz `linear16` replies over `/text-to-speech/stream` (with REST fallback), and Mayura (`mayura:v1`) checks Indic-script confirm control words with `source_language_code: "auto"` without overwriting message drafts.
 On rate limits or API errors, the app backs off, retries up to three attempts, or tells the user plainly instead of falling back to another vendor.
 
 ## Interactive session, planner, and executor
 
 `ConversationSession` tracks recent dialogue turns, active app/contact/draft context, queued sub-tasks, and a monotonic `turnEpoch` with a 90-second idle timeout.
-Exact English timer, alarm, and settings commands hit `QuickIntents` with zero model calls.
+`QuickIntents` runs before contact scanning and handles timers, alarms, relative alarms, time/date, media keys, volume, torch, Maps navigation, arithmetic, and settings with zero model calls.
+Pure search requests open straight to in-app search results via `DeepLinks` (including YouTube and Morphe YouTube) in zero agent steps so users skip home feeds.
 Other requests go through `MayaPlanner` first so Maya can reply directly, ask before guessing an ambiguous contact or missing message body, or queue multi-step tasks instead of forcing a single blind handoff.
 `AgentLoop` supports `Action.Ask` (capped at two clarify turns, always re-capturing the screen tree after the user speaks) and stops stale actions whenever `turnEpoch` changes.
 After a spoken task completes, Maya listens for a 6-second hands-free follow-up window and goes back to idle silently if nothing is said.
@@ -46,9 +47,9 @@ Sensitive apps including banking, payments, crypto wallets, DigiLocker, password
 
 ## Languages, contacts, and wake word
 
-Voice input uses `saaras:v4` in `translit` mode, and `VoiceConfirm` understands English, Tamil, Hindi, and Telugu allow and deny words alongside revision cues.
+Voice input uses `saaras:v4` in `codemix` mode over realtime WebSocket (REST fallback), and `VoiceConfirm` understands English, Tamil (including Tamil script), Hindi, and Telugu allow and deny words alongside revision cues.
 Optional `READ_CONTACTS` runs on-device only for fuzzy local contact matching (up to 5,000 entries); Sarvam `keyterms` receives only static app names and user-saved trusted contact names.
-Spoken replies currently use Tamil/Tanglish (`gokul_ta_narration`, `ta-IN`), and message bodies keep the language spoken by the user.
+Spoken replies currently use male Tamil/Tanglish (`gokul_ta_narration`, `ta-IN`), because no natural female Tamil voice character is available yet in `bulbul:v4-flash`, and message bodies keep the language spoken by the user.
 End-to-end multilingual testing for Hindi and Telugu spoken replies is not finished yet, so those replies are not claimed as verified.
 Hands-free wake word runs on-device using openWakeWord ONNX models (`melspectrogram.onnx`, `embedding_model.onnx`, `hey_maya.onnx`) with Silero VAD (`silero_vad.onnx`) inside a microphone foreground service on the phone mic, firing on a single high-score spike with a 2-second hangover and speaking a cached wake cue before switching to Bluetooth SCO.
 
