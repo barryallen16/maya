@@ -76,6 +76,7 @@ Measured on a OnePlus 7T (Android 12, API 31):
 - Android 11+ `arm64-v8a` devices with a Sarvam AI API key.
 - On-device `"Hey Maya"` wake word on the phone mic while keeping Bluetooth music audio clear.
 - Bluetooth headset mic routing for voice commands (`setCommunicationDevice` on API 31+, `startBluetoothSco` on API 30).
+- One bounded ~5 s follow-up turn after a completed task, so you can chain the next chore hands-free.
 - 12 cut-paper mascot expressions with a white-border toggle and a separate blushing bow launcher icon.
 - Tonal card and pill UI with cobalt and lavender palette.
 
@@ -86,7 +87,7 @@ Measured on a OnePlus 7T (Android 12, API 31):
 - Live playback of the Hindi, Telugu, and English Bulbul speaker names (unverified until checked against Sarvam TTS docs).
 - Final demo-video run of an untrusted WhatsApp confirm card.
 - `armeabi-v7a` or emulator x86_64 builds (`abiFilters` targets `arm64-v8a`).
-- Bounded follow-up turns and shortcut replay caching.
+- Shortcut replay caching.
 
 ## Privacy and data boundaries
 

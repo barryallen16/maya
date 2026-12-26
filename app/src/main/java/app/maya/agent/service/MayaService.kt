@@ -21,6 +21,7 @@ import app.maya.agent.core.Action
 import app.maya.agent.core.AgentLoop
 import app.maya.agent.core.AgentRuntime
 import app.maya.agent.core.AppMatcher
+import app.maya.agent.core.FollowUp
 import app.maya.agent.core.GraceCapture
 import app.maya.agent.core.GraceDecision
 import app.maya.agent.core.LoopResult
@@ -318,6 +319,7 @@ class MayaService : AccessibilityService() {
         goal: String,
         speakOutcome: Boolean = false,
         originalWords: String? = null,
+        followUpDepth: Int = 0,
         onFinished: ((LoopResult) -> Unit)? = null,
     ) {
         if (!running.compareAndSet(false, true)) {
@@ -393,7 +395,7 @@ class MayaService : AccessibilityService() {
                         speakBlocking(apiKey, Phrases.spoken(quickResult.summary, lang))
                     }
                     sttLanguageCode = null
-                    resumeWakeWordIfIdle()
+                    followUpAfterTask(quickResult.status, followUpDepth, apiKey)
                     return@Thread
                 }
             }
@@ -551,8 +553,61 @@ class MayaService : AccessibilityService() {
                 )
             }
             sttLanguageCode = null
-            resumeWakeWordIfIdle()
+            followUpAfterTask(result.status, followUpDepth, apiKey)
         }, "maya-agent-loop").start()
+    }
+
+    private fun followUpAfterTask(status: String, followUpDepth: Int, apiKey: String) {
+        val canListen = FollowUp.shouldListen(status, followUpDepth, stopped.get()) &&
+            apiKey.isNotEmpty() &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (!canListen || !recording.compareAndSet(false, true)) {
+            resumeWakeWordIfIdle()
+            return
+        }
+        wakeDetector?.pauseAndWait(timeoutMs = 1_000L, isCancelled = { stopped.get() })
+        overlay?.setMood(MascotMood.LISTENING)
+        RawLog.log("followup", "listen maxMs=${FollowUp.LISTEN_TIMEOUT_MS} depth=$followUpDepth")
+        val result = audioIO.recordWav(
+            context = this,
+            maxDurationMs = FollowUp.LISTEN_TIMEOUT_MS,
+            isCancelled = { stopped.get() },
+            onReady = { audioIO.playTone(AudioIO.Tone.LISTEN_START) },
+            onStats = { RawLog.log("followup_mic_stats", it) },
+        )
+        recording.set(false)
+        if (!stopped.get()) audioIO.playTone(AudioIO.Tone.LISTEN_END)
+        val audio = result as? AudioIO.RecordResult.Audio
+        val transcript = if (audio != null && !stopped.get()) {
+            val sttClient = SarvamClient(apiKey = apiKey, isCancelled = { stopped.get() })
+            activeClient = sttClient
+            try {
+                sttClient.transcribe(audio.wav, mode = "translate", keyterms = buildSttKeyterms())
+            } catch (e: Exception) {
+                RawLog.log("followup_stt", "error type=${e.javaClass.simpleName} msg=${e.message.orEmpty().take(160)}")
+                null
+            } finally {
+                if (activeClient === sttClient) activeClient = null
+            }
+        } else {
+            null
+        }
+        val action = FollowUp.afterListen(transcript, stopped.get())
+        RawLog.log("followup", "end result=${result.javaClass.simpleName} action=$action chars=${transcript?.length ?: 0} text=\"${transcript.orEmpty()}\"")
+        if (action == FollowUp.Action.RUN && transcript != null) {
+            sttLanguageCode = null
+            mainHandler.post {
+                if (stopped.get()) {
+                    resumeWakeWordIfIdle()
+                    return@post
+                }
+                Toast.makeText(this, transcript.take(60), Toast.LENGTH_SHORT).show()
+                runTask(transcript, speakOutcome = true, followUpDepth = followUpDepth + 1)
+            }
+            return
+        }
+        overlay?.setMood(MascotMood.IDLE)
+        resumeWakeWordIfIdle()
     }
 
     private fun preOpenTargetApp(goal: String, currentExecutor: ActionExecutor) {
