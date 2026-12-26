@@ -29,6 +29,7 @@ class WakeWordDetector(
     private var melSession: OrtSession? = null
     private var embSession: OrtSession? = null
     private var wakeSession: OrtSession? = null
+    private var vad: SileroVad? = null
 
     fun start() {
         val existing = worker
@@ -90,6 +91,8 @@ class WakeWordDetector(
             embSession = ort.createSession(readAsset("onnx/embedding_model.onnx"), opts)
             wakeSession = ort.createSession(readAsset("onnx/hey_maya.onnx"), opts)
             opts.close()
+            vad = SileroVad.create(context)
+            RawLog.log("wake_init", "ok vad=${vad != null}")
             true
         } catch (e: Exception) {
             Log.d(TAG, "wake_init_error type=${e.javaClass.simpleName}")
@@ -103,9 +106,11 @@ class WakeWordDetector(
     }
 
     private fun closeSessions() = synchronized(sessionLock) {
+        runCatching { vad?.close() }
         runCatching { wakeSession?.close() }
         runCatching { embSession?.close() }
         runCatching { melSession?.close() }
+        vad = null
         wakeSession = null
         embSession = null
         melSession = null
@@ -135,6 +140,7 @@ class WakeWordDetector(
                     ringFilled = 0
                     hitStreak = 0
                     hangoverRemaining = 0
+                    vad?.reset()
                     try {
                         Thread.sleep(120L)
                     } catch (_: InterruptedException) {
@@ -192,7 +198,9 @@ class WakeWordDetector(
                         val now = System.currentTimeMillis()
                         if (now < cooldownUntilMs) continue
                         val frameRms = rms(chunk, read)
-                        if (frameRms >= MIN_SPEECH_RMS) {
+                        val vadProb = vad?.updateShorts(chunk, read)
+                        val speechActive = if (vadProb != null) vadProb >= VAD_THRESHOLD else frameRms >= MIN_SPEECH_RMS
+                        if (speechActive) {
                             hangoverRemaining = HANGOVER_STEPS
                         } else if (hangoverRemaining > 0) {
                             hangoverRemaining--
@@ -203,7 +211,8 @@ class WakeWordDetector(
                         if (paused.get()) break
                         val score = scoreWindow(ring)
                         if (score >= 0.25f) {
-                            RawLog.log("wake_score", "score=${"%.3f".format(score)} rms=${frameRms.toInt()} streak=$hitStreak hang=$hangoverRemaining")
+                            val vadLabel = vadProb?.let { "%.2f".format(it) } ?: "na"
+                            RawLog.log("wake_score", "score=${"%.3f".format(score)} vad=$vadLabel rms=${frameRms.toInt()} streak=$hitStreak hang=$hangoverRemaining")
                         }
                         if (score >= THRESHOLD) {
                             hitStreak++
@@ -352,5 +361,6 @@ class WakeWordDetector(
         private const val HANGOVER_STEPS = 8
         private const val COOLDOWN_MS = 3_000L
         private const val MIN_SPEECH_RMS = 120.0
+        private const val VAD_THRESHOLD = 0.40f
     }
 }

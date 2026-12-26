@@ -74,10 +74,10 @@ class AudioIO {
 
     fun playTone(tone: Tone) {
         val pcm = when (tone) {
-            Tone.LISTEN_START -> buildTonePcm(listOf(523.25, 659.25), noteMs = 45)
-            Tone.LISTEN_END -> buildTonePcm(listOf(659.25, 523.25), noteMs = 55)
-            Tone.CONFIRM -> buildTonePcm(listOf(587.33, 783.99), noteMs = 65)
-            Tone.ERROR -> buildTonePcm(listOf(329.63, 246.94), noteMs = 90)
+            Tone.LISTEN_START -> buildTonePcm(listOf(523.25, 783.99), noteMs = 85, amplitude = 0.55)
+            Tone.LISTEN_END -> buildTonePcm(listOf(783.99, 523.25), noteMs = 70, amplitude = 0.45)
+            Tone.CONFIRM -> buildTonePcm(listOf(587.33, 880.0), noteMs = 80, amplitude = 0.50)
+            Tone.ERROR -> buildTonePcm(listOf(329.63, 246.94), noteMs = 100, amplitude = 0.50)
         }
         runCatching {
             val attrs = AudioAttributes.Builder()
@@ -161,6 +161,7 @@ class AudioIO {
                 null
             }
         }.getOrNull()
+        val vad = context?.let { SileroVad.create(it) }
         val pcm = ByteArrayOutputStream()
         val chunk = ByteArray(bufferSize)
         val startMs = System.currentTimeMillis()
@@ -177,13 +178,18 @@ class AudioIO {
                 if (now >= deadline) break
                 if (heardSpeech && now - lastSpeechMs >= SILENCE_STOP_MS) break
                 if (!heardSpeech && now - startMs >= noSpeechTimeoutMs) {
-                    onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech agc=${agc != null}")
+                    onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech vad=${vad != null} agc=${agc != null}")
                     return RecordResult.NoSpeech
                 }
                 val read = recorder.read(chunk, 0, chunk.size)
                 if (read > 0) {
                     pcm.write(chunk, 0, read)
-                    if (rmsPcm16(chunk, read) >= SPEECH_RMS_THRESHOLD) {
+                    val isSpeech = if (vad != null) {
+                        vad.updateBytes(chunk, read) >= VAD_SPEECH_THRESHOLD
+                    } else {
+                        rmsPcm16(chunk, read) >= SPEECH_RMS_THRESHOLD
+                    }
+                    if (isSpeech) {
                         heardSpeech = true
                         lastSpeechMs = System.currentTimeMillis()
                     }
@@ -195,7 +201,7 @@ class AudioIO {
             if (isCancelled()) return RecordResult.Cancelled
             if (readFailed && !heardSpeech) return RecordResult.Failed
             if (!heardSpeech) {
-                onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech agc=${agc != null}")
+                onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech vad=${vad != null} agc=${agc != null}")
                 return RecordResult.NoSpeech
             }
             val raw = pcm.toByteArray()
@@ -203,12 +209,13 @@ class AudioIO {
             val (normalized, stats) = analyzeAndNormalizePcm16(raw)
             val audioMs = raw.size / (SAMPLE_RATE * 2 / 1000)
             onStats?.invoke(
-                "bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=$audioMs rms=${stats.rms.toInt()} peak=${stats.peak} gain=${"%.2f".format(stats.gain)} agc=${agc != null}",
+                "bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=$audioMs rms=${stats.rms.toInt()} peak=${stats.peak} gain=${"%.2f".format(stats.gain)} vad=${vad != null} agc=${agc != null}",
             )
             return RecordResult.Audio(wrapWav(normalized, SAMPLE_RATE, 1, 16))
         } catch (_: Exception) {
             return RecordResult.Failed
         } finally {
+            runCatching { vad?.close() }
             runCatching { recorder.stop() }
             runCatching { agc?.release() }
             recorder.release()
@@ -396,6 +403,7 @@ class AudioIO {
         private const val CHANNEL_IN = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
         private const val SPEECH_RMS_THRESHOLD = 350.0
+        private const val VAD_SPEECH_THRESHOLD = 0.50f
         private const val SILENCE_STOP_MS = 1_400L
         private const val NO_SPEECH_TIMEOUT_MS = 4_000L
         private const val SCO_CONNECT_TIMEOUT_MS = 1_200L
@@ -436,7 +444,12 @@ class AudioIO {
             return out to PcmStats(rms, peak, gain)
         }
 
-        fun buildTonePcm(freqsHz: List<Double>, noteMs: Int, sampleRate: Int = SAMPLE_RATE): ByteArray {
+        fun buildTonePcm(
+            freqsHz: List<Double>,
+            noteMs: Int,
+            sampleRate: Int = SAMPLE_RATE,
+            amplitude: Double = 0.50,
+        ): ByteArray {
             val noteSamples = (sampleRate * noteMs) / 1000
             if (freqsHz.isEmpty() || noteSamples <= 0) return ByteArray(0)
             val totalSamples = freqsHz.size * noteSamples
@@ -449,7 +462,7 @@ class AudioIO {
                         i >= noteSamples - fadeSamples -> (noteSamples - i).toDouble() / fadeSamples
                         else -> 1.0
                     }
-                    val amp = sin(2.0 * PI * freq * i / sampleRate) * env * 0.25
+                    val amp = sin(2.0 * PI * freq * i / sampleRate) * env * amplitude
                     val s = (amp * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                     out.putShort(s.toShort())
                 }

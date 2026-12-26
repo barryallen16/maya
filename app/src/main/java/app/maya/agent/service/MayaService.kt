@@ -87,6 +87,24 @@ class MayaService : AccessibilityService() {
         }
         wakeEnabled = prefs.getBoolean(MainActivity.KEY_WAKE_WORD, false)
         if (wakeEnabled) startWakeWordIfPermitted()
+        precacheWakeCue()
+    }
+
+    private fun precacheWakeCue() {
+        val apiKey = readApiKey()
+        if (apiKey.isEmpty()) return
+        val cacheFile = File(cacheDir, "maya_cue_$WAKE_CUE_KEY.wav")
+        if (cacheFile.exists() && cacheFile.length() > 44L) return
+        Thread({
+            runCatching {
+                val client = SarvamClient(apiKey = apiKey)
+                val bytes = client.synthesize(WAKE_CUE_TEXT, pace = CONFIRM_TTS_PACE)
+                if (bytes.isNotEmpty()) {
+                    cacheFile.writeBytes(bytes)
+                    RawLog.log("wake_cue", "cached=true bytes=${bytes.size}")
+                }
+            }
+        }, "maya-wake-cue-cache").start()
     }
 
     fun setMascotBorderless(borderless: Boolean) {
@@ -176,9 +194,10 @@ class MayaService : AccessibilityService() {
         Toast.makeText(this, "Listening...", Toast.LENGTH_SHORT).show()
 
         Thread({
-            audioIO.playTone(AudioIO.Tone.LISTEN_START)
+            val wakeCueThread = startWakeCue(apiKey)
             wakeDetector?.pauseAndWait(timeoutMs = 1_500L, isCancelled = { stopped.get() })
             if (stopped.get()) {
+                audioIO.stopPlayback()
                 recording.set(false)
                 resumeWakeWordIfIdle()
                 return@Thread
@@ -189,7 +208,10 @@ class MayaService : AccessibilityService() {
                 context = this,
                 maxDurationMs = 7_000L,
                 isCancelled = { stopped.get() },
-                onReady = { vibrateWake(durationMs = 20L, amplitude = 120) },
+                onReady = {
+                    runCatching { wakeCueThread.join(1_500L) }
+                    vibrateWake(durationMs = 20L, amplitude = 120)
+                },
                 onStats = { RawLog.log("mic_stats", it) },
             )
             val audio = result as? AudioIO.RecordResult.Audio
@@ -282,6 +304,35 @@ class MayaService : AccessibilityService() {
                 transcribing.set(false)
             }
         }, "maya-voice-in").start()
+    }
+
+    private fun startWakeCue(apiKey: String): Thread {
+        val expectedSeq = speechSeq.incrementAndGet()
+        val cacheFile = File(cacheDir, "maya_cue_$WAKE_CUE_KEY.wav")
+        return Thread({
+            val start = System.currentTimeMillis()
+            val bytes = if (cacheFile.exists() && cacheFile.length() > 44L) {
+                runCatching { cacheFile.readBytes() }.getOrNull()
+            } else {
+                precacheWakeCue()
+                null
+            }
+            if (isSpeechAborted(expectedSeq) { false }) return@Thread
+            val playedVoice = if (bytes != null && bytes.isNotEmpty()) {
+                audioIO.playAudio(
+                    context = this,
+                    audioBytes = bytes,
+                    waitForCompletion = true,
+                    isCancelled = { isSpeechAborted(expectedSeq) { false } },
+                )
+            } else {
+                false
+            }
+            if (!playedVoice && !isSpeechAborted(expectedSeq) { false }) {
+                audioIO.playTone(AudioIO.Tone.LISTEN_START)
+            }
+            RawLog.log("wake_cue", "voice=$playedVoice ms=${System.currentTimeMillis() - start}")
+        }, "maya-wake-cue").also { it.start() }
     }
 
     @Suppress("DEPRECATION")
@@ -1122,6 +1173,8 @@ class MayaService : AccessibilityService() {
         private const val RISK_QUESTION = "risky"
         private const val ACTION_MAX_TOKENS = 256
         private const val CONFIRM_TTS_PACE = 1.2
+        private const val WAKE_CUE_KEY = "wake_ack_v1"
+        private const val WAKE_CUE_TEXT = "சொல்லுங்க?"
         private const val VISION_MAX_WIDTH = 720
         private const val VISION_JPEG_QUALITY = 75
         private const val MAX_DEVICE_CONTACTS = 1000
