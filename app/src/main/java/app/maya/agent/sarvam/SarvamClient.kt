@@ -9,6 +9,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.UnknownHostException
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
@@ -50,7 +51,7 @@ data class PrismDecision(
 class SarvamClient(
     private val apiKey: String,
     private val baseUrl: String = DEFAULT_BASE_URL,
-    private val http: OkHttpClient = defaultHttpClient(),
+    internal val http: OkHttpClient = sharedHttpClient,
     private val isCancelled: () -> Boolean = { false },
     private val onChatMeta: ((String) -> Unit)? = null,
 ) {
@@ -281,6 +282,13 @@ class SarvamClient(
                     }
                     throw SarvamException(response.code, "sarvam api error ${response.code}: $raw")
                 }
+            } catch (e: IOException) {
+                if (e is SarvamException) throw e
+                if (isCancelled() || call.isCanceled()) throw SarvamException(499, "cancelled")
+                if (e is UnknownHostException) throw e
+                if (attempt >= MAX_ATTEMPTS) throw e
+                sleepInterruptible(delayMs)
+                delayMs *= 2
             } finally {
                 if (activeCall === call) activeCall = null
             }
@@ -310,8 +318,8 @@ class SarvamClient(
         private const val MAX_ATTEMPTS = 3
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
-        private fun defaultHttpClient(): OkHttpClient {
-            return OkHttpClient.Builder()
+        private val sharedHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(45, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
