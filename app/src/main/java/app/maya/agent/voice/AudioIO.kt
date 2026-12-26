@@ -116,6 +116,7 @@ class AudioIO {
         context: Context? = null,
         maxDurationMs: Long = 7_000L,
         noSpeechTimeoutMs: Long = NO_SPEECH_TIMEOUT_MS,
+        silenceStopMs: Long = SILENCE_STOP_MS,
         isCancelled: () -> Boolean = { false },
         onReady: (() -> Unit)? = null,
         onStats: ((String) -> Unit)? = null,
@@ -162,16 +163,22 @@ class AudioIO {
             }
         }.getOrNull()
         val vad = context?.let { SileroVad.create(it) }
+        val preRoll = ByteArrayOutputStream()
         val pcm = ByteArrayOutputStream()
         val chunk = ByteArray(bufferSize)
         var startMs = System.currentTimeMillis()
         var deadline = startMs + maxDurationMs
         var heardSpeech = false
         var lastSpeechMs = startMs
+        var rawCapturedBytes = 0
+        var maxVadSeen = 0f
+        var sumVadMean = 0f
+        var vadChunks = 0
         var readFailed = false
         try {
             onReady?.invoke()
             if (isCancelled()) return RecordResult.Cancelled
+            vad?.reset()
             startMs = System.currentTimeMillis()
             deadline = startMs + maxDurationMs
             lastSpeechMs = startMs
@@ -179,22 +186,37 @@ class AudioIO {
             while (!stopFlag.get() && !isCancelled()) {
                 val now = System.currentTimeMillis()
                 if (now >= deadline) break
-                if (heardSpeech && now - lastSpeechMs >= SILENCE_STOP_MS) break
+                if (heardSpeech && now - lastSpeechMs >= silenceStopMs) break
                 if (!heardSpeech && now - startMs >= noSpeechTimeoutMs) {
                     onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech elapsedMs=${now - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null}")
                     return RecordResult.NoSpeech
                 }
                 val read = recorder.read(chunk, 0, chunk.size)
                 if (read > 0) {
-                    pcm.write(chunk, 0, read)
+                    rawCapturedBytes += read
                     val isSpeech = if (vad != null) {
-                        vad.updateBytes(chunk, read) >= VAD_SPEECH_THRESHOLD
+                        val stats = vad.updateBytesDetailed(chunk, read, VAD_SPEECH_THRESHOLD)
+                        if (stats.maxProb > maxVadSeen) maxVadSeen = stats.maxProb
+                        sumVadMean += stats.meanProb
+                        vadChunks++
+                        stats.isSustainedSpeech()
                     } else {
                         rmsPcm16(chunk, read) >= SPEECH_RMS_THRESHOLD
                     }
-                    if (isSpeech) {
-                        heardSpeech = true
-                        lastSpeechMs = System.currentTimeMillis()
+                    if (!heardSpeech) {
+                        appendPreRoll(preRoll, chunk, read, PRE_ROLL_BYTES)
+                        if (isSpeech) {
+                            heardSpeech = true
+                            lastSpeechMs = System.currentTimeMillis()
+                            val head = preRoll.toByteArray()
+                            pcm.write(head, 0, head.size)
+                            preRoll.reset()
+                        }
+                    } else {
+                        pcm.write(chunk, 0, read)
+                        if (isSpeech) {
+                            lastSpeechMs = System.currentTimeMillis()
+                        }
                     }
                 } else if (read < 0) {
                     readFailed = true
@@ -211,8 +233,10 @@ class AudioIO {
             if (raw.isEmpty()) return RecordResult.Failed
             val (normalized, stats) = analyzeAndNormalizePcm16(raw)
             val audioMs = raw.size / (SAMPLE_RATE * 2 / 1000)
+            val rawMs = rawCapturedBytes / (SAMPLE_RATE * 2 / 1000)
+            val vadMean = if (vadChunks > 0) sumVadMean / vadChunks else 0f
             onStats?.invoke(
-                "bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=$audioMs rms=${stats.rms.toInt()} peak=${stats.peak} gain=${"%.2f".format(stats.gain)} vad=${vad != null} agc=${agc != null}",
+                "bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=$audioMs rawMs=$rawMs rms=${stats.rms.toInt()} peak=${stats.peak} gain=${"%.2f".format(stats.gain)} vadMax=${"%.2f".format(maxVadSeen)} vadMean=${"%.2f".format(vadMean)} vad=${vad != null} agc=${agc != null}",
             )
             return RecordResult.Audio(wrapWav(normalized, SAMPLE_RATE, 1, 16))
         } catch (_: Exception) {
@@ -407,8 +431,19 @@ class AudioIO {
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
         private const val SPEECH_RMS_THRESHOLD = 350.0
         private const val VAD_SPEECH_THRESHOLD = 0.50f
-        private const val SILENCE_STOP_MS = 1_400L
+        private const val SILENCE_STOP_MS = 1_100L
+        private const val PRE_ROLL_BYTES = SAMPLE_RATE * 2 * 250 / 1000
         private const val NO_SPEECH_TIMEOUT_MS = 4_000L
+
+        internal fun appendPreRoll(buffer: ByteArrayOutputStream, chunk: ByteArray, length: Int, maxBytes: Int) {
+            if (length <= 0 || maxBytes <= 0) return
+            buffer.write(chunk, 0, length)
+            val current = buffer.toByteArray()
+            if (current.size > maxBytes) {
+                buffer.reset()
+                buffer.write(current, current.size - maxBytes, maxBytes)
+            }
+        }
         private const val SCO_CONNECT_TIMEOUT_MS = 1_200L
         private const val MIN_NORMALIZE_RMS = 95.0
         private const val TARGET_NORMALIZE_RMS = 6_000.0

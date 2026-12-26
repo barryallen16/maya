@@ -70,4 +70,12 @@ class AudioIOTest {
         assertEquals(1.0, stats.gain, 0.001)
         assertTrue(readSamples(out)[0] == Short.MIN_VALUE.toInt())
     }
+
+    @Test
+    fun capsPreRollBufferToMostRecentBytes() {
+        val buf = java.io.ByteArrayOutputStream()
+        AudioIO.appendPreRoll(buf, byteArrayOf(1, 2, 3, 4), 4, maxBytes = 6)
+        AudioIO.appendPreRoll(buf, byteArrayOf(5, 6, 7, 8), 4, maxBytes = 6)
+        assertEquals(listOf<Byte>(3, 4, 5, 6, 7, 8), buf.toByteArray().toList())
+    }
 }
