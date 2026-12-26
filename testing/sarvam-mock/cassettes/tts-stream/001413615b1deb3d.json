@@ -1,0 +1,59 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "001413615b1deb3de412070fc4739c778f0da3f11b1842b91821fbd834d1329d",
+ "env_key": "001413615b1deb3de412070fc4739c778f0da3f11b1842b91821fbd834d1329d",
+ "fingerprint": {
+  "text": "4541785807f8",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "77ac319bfe19",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:18:46Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Naga-க்கு call பண்ணட்டுமா?",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.2,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 350,
+  "chunks": [
+   [
+    263,
+    12800
+   ],
+   [
+    320,
+    12800
+   ],
+   [
+    349,
+    16378
+   ],
+   [
+    350,
+    16384
+   ],
+   [
+    350,
+    1388
+   ]
+  ],
+  "body_file": "001413615b1deb3d.bin",
+  "size": 59750
+ }
+}

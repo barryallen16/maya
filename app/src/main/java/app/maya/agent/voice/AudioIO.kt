@@ -40,6 +40,17 @@ class AudioIO {
         object Cancelled : RecordResult()
     }
 
+    /**
+     * Audio that stands in for the microphone, for tests: PCM16 mono 16 kHz, delivered at the pace a
+     * microphone would deliver it.
+     */
+    interface PcmInput {
+        /** Blocks like [AudioRecord.read] until [size] bytes are ready; returns the count, or -1 on failure. */
+        fun read(buffer: ByteArray, size: Int): Int
+
+        fun close() {}
+    }
+
     private val stopFlag = AtomicBoolean(false)
     private val playerLock = Any()
     private var activePlayer: MediaPlayer? = null
@@ -127,8 +138,9 @@ class AudioIO {
     ): RecordResult {
         stopFlag.set(false)
         if (isCancelled()) return RecordResult.Cancelled
+        val injected = inputOverride?.invoke()
         val audioManager = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        val btResult = if (context != null && audioManager != null) {
+        val btResult = if (injected == null && context != null && audioManager != null) {
             enableBtMic(context, audioManager, isCancelled)
         } else {
             BtRouteResult(false, 0L)
@@ -136,16 +148,18 @@ class AudioIO {
         val btRouted = btResult.routed
         if (isCancelled()) {
             if (btRouted) audioManager?.let { disableBtMic(it) }
+            injected?.close()
             return RecordResult.Cancelled
         }
-        val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_IN, ENCODING)
+        val minBuf = if (injected != null) INPUT_OVERRIDE_MIN_BUFFER else AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_IN, ENCODING)
         if (minBuf <= 0) {
             if (btRouted) audioManager?.let { disableBtMic(it) }
+            injected?.close()
             return RecordResult.Failed
         }
         val bufferSize = maxOf(minBuf * 2, 4096)
         val audioSource = if (btRouted) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
-        val recorder = runCatching {
+        val recorder = if (injected != null) null else runCatching {
             AudioRecord(
                 audioSource,
                 SAMPLE_RATE,
@@ -154,18 +168,20 @@ class AudioIO {
                 bufferSize,
             )
         }.getOrNull()
-        if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+        if (injected == null && (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED)) {
             recorder?.release()
             if (btRouted) audioManager?.let { disableBtMic(it) }
             return RecordResult.Failed
         }
-        val agc = runCatching {
-            if (AutomaticGainControl.isAvailable()) {
-                AutomaticGainControl.create(recorder.audioSessionId)?.apply { enabled = true }
-            } else {
-                null
-            }
-        }.getOrNull()
+        val agc = recorder?.let { rec ->
+            runCatching {
+                if (AutomaticGainControl.isAvailable()) {
+                    AutomaticGainControl.create(rec.audioSessionId)?.apply { enabled = true }
+                } else {
+                    null
+                }
+            }.getOrNull()
+        }
         val vad = context?.let { SileroVad.create(it) }
         val pcm = ByteArrayOutputStream()
         val chunk = ByteArray(bufferSize)
@@ -180,7 +196,7 @@ class AudioIO {
             startMs = System.currentTimeMillis()
             deadline = startMs + maxDurationMs
             lastSpeechMs = startMs
-            recorder.startRecording()
+            recorder?.startRecording()
             while (!stopFlag.get() && !isCancelled()) {
                 val now = System.currentTimeMillis()
                 if (now >= deadline) break
@@ -191,7 +207,7 @@ class AudioIO {
                     onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech elapsedMs=${now - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null}")
                     return RecordResult.NoSpeech
                 }
-                val read = recorder.read(chunk, 0, chunk.size)
+                val read = injected?.read(chunk, chunk.size) ?: recorder?.read(chunk, 0, chunk.size) ?: -1
                 if (read > 0) {
                     pcm.write(chunk, 0, read)
                     onPcm?.invoke(chunk.copyOf(read))
@@ -227,9 +243,10 @@ class AudioIO {
             return RecordResult.Failed
         } finally {
             runCatching { vad?.close() }
-            runCatching { recorder.stop() }
+            runCatching { recorder?.stop() }
             runCatching { agc?.release() }
-            recorder.release()
+            recorder?.release()
+            runCatching { injected?.close() }
             if (btRouted) audioManager?.let { disableBtMic(it) }
         }
     }
@@ -414,6 +431,13 @@ class AudioIO {
     data class PcmStats(val rms: Double, val peak: Int, val gain: Double)
 
     companion object {
+        /**
+         * Test hook, set only by debug builds: when it returns an input, the next recording reads it
+         * instead of the microphone, through the same VAD and end-of-speech logic. Null otherwise.
+         */
+        @Volatile
+        var inputOverride: (() -> PcmInput?)? = null
+
         /** A phone call (ringing, active or screening) or a VoIP call such as WhatsApp is in progress. */
         fun isCallActive(am: AudioManager): Boolean {
             return when (am.mode) {
@@ -439,6 +463,9 @@ class AudioIO {
         private const val TARGET_NORMALIZE_RMS = 6_000.0
         private const val MAX_NORMALIZE_GAIN = 8.0
         private const val MAX_PLAYBACK_WAIT_MS = 15_000L
+
+        /** An injected input is read in the chunk size most phones get: 4096 bytes, 128 ms. */
+        private const val INPUT_OVERRIDE_MIN_BUFFER = 2_048
 
         fun analyzeAndNormalizePcm16(pcm: ByteArray): Pair<ByteArray, PcmStats> {
             val samples = pcm.size / 2

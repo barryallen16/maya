@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Build
 import app.maya.agent.sarvam.SarvamClient
+import app.maya.agent.sarvam.SarvamEndpoint
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -26,7 +27,7 @@ import java.io.IOException
 class StreamingTts(
     private val apiKey: String,
     private val http: OkHttpClient = SarvamClient.sharedHttpClient,
-    private val baseUrl: String = SarvamClient.DEFAULT_BASE_URL,
+    private val baseUrl: String = SarvamEndpoint.baseUrl,
     private val onLog: ((String) -> Unit)? = null,
 ) {
     /**

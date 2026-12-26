@@ -1,0 +1,43 @@
+{
+ "schema": 1,
+ "group": "stt",
+ "label": "stt vikram message",
+ "key": "698326b332365f5ec43431a9f25a6e00cbbc63b859853a7988b82b1c2bb63385",
+ "env_key": "698326b332365f5ec43431a9f25a6e00cbbc63b859853a7988b82b1c2bb63385",
+ "fingerprint": {
+  "file": "ac52898fd8b5",
+  "mode": "b9cb4956e1cf",
+  "model": "56a059f89946"
+ },
+ "recorded_at": "2026-12-26T16:10:34Z",
+ "request": {
+  "method": "POST",
+  "path": "/speech-to-text",
+  "parts": [
+   [
+    "file",
+    "sha256:b5f14af571933e0893769f8f7520e0d3b3b961c5bfe2a9360e9144aeb33a201d:94764"
+   ],
+   [
+    "mode",
+    "codemix"
+   ],
+   [
+    "model",
+    "saaras:v4"
+   ]
+  ]
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 265,
+  "json": {
+   "language_code": "ta-IN",
+   "language_probability": 1,
+   "request_id": "20261226_3caf8881-524f-4296-bebd-f5ec67117894",
+   "transcript": "Vikram-க்கு message பண்ணு, நான் late-ஆ வரேன்."
+  },
+  "size": 211
+ }
+}

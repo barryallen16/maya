@@ -17,3 +17,10 @@ Thumbs.db
 # Device test runs: personal test data and generated reports stay local
 tools/device-tests/local.json
 tools/device-tests/reports/
+__pycache__/
+*.pyc
+
+# Test-run outputs
+testing/e2e/artifacts/
+testing/voice/runs/
+testing/sarvam-mock/reports/

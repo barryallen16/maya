@@ -276,7 +276,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             if (!inBody && (!onlyTalking || PAYMENT_APP.containsMatchIn(transcript))) return Plan("", listOf(PlanStep.Say(PAYMENT_REFUSAL)))
         }
         // "Instagram open pannu" means open it, nothing more; models sometimes add a screen task.
-        if (transcript != null && PLAIN_OPEN.matches(transcript.trim().trimEnd('.', '!')) && steps.any { it is PlanStep.OpenApp }) {
+        if (transcript != null && plainOpenTarget(transcript) != null && steps.any { it is PlanStep.OpenApp }) {
             steps.removeAll { it is PlanStep.UiTask }
         }
         // A WhatsApp-style message with nobody named is a question, not a screen task that guesses.
@@ -336,6 +336,24 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         "^(?:please\\s+)?(?:open|launch|start)\\s+[\\p{L}\\p{N} .'&-]{2,30}$|^[\\p{L}\\p{N} .'&-]{2,30}\\s+(?:open|launch)(?:\\s+(?:pannu|panni|pannunga|karo|kar do|பண்ணு|பண்ணுங்க))?$",
         RegexOption.IGNORE_CASE,
     )
+    /**
+     * The app named in a plain "open X" command ("open YouTube", "Instagram open pannu"), or null.
+     * Lets Maya open an installed app by its exact name without a model call.
+     */
+    fun plainOpenTarget(transcript: String): String? {
+        val t = transcript.trim().trimEnd('.', '!')
+        if (!PLAIN_OPEN.matches(t)) return null
+        val name = t.replace(Regex("^(?:please\\s+)?(?:open|launch|start)\\s+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s+(?:open|launch)(?:\\s+(?:pannu|panni|pannunga|karo|kar do|பண்ணு|பண்ணுங்க))?$", RegexOption.IGNORE_CASE), "")
+            .trim()
+        // "open the door and call amma" is not an app name.
+        val words = name.lowercase().split(Regex("\\s+"))
+        if (words.size > 3 || words.any { it in NOT_APP_WORDS }) return null
+        return name.takeIf { it.length >= 2 }
+    }
+
+    private val NOT_APP_WORDS = setOf("and", "then", "call", "message", "send", "play", "search", "the", "my", "to", "for", "with")
+
     private val CORRECTION = Regex("^(?:illa|illai|no|not|nahi|instead|vendam|appadiye|athe|same|maathi)\\b|\\binstead\\b", RegexOption.IGNORE_CASE)
 
     /** Most of the message's words were spoken in [source] (light clean-up by the model is fine). */

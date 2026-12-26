@@ -1,0 +1,159 @@
+{
+ "schema": 1,
+ "group": "stt-realtime",
+ "label": "realtime vikram message",
+ "key": "0eb28c4b28ee32432f9eddf3a0dd5d592b118ce6163b219b1a45179fc0fcc608",
+ "env_key": "0eb28c4b28ee32432f9eddf3a0dd5d592b118ce6163b219b1a45179fc0fcc608",
+ "fingerprint": {
+  "query": "42d36c0c226f",
+  "query.env": "42d36c0c226f",
+  "audio": "d9fc102c66b0"
+ },
+ "recorded_at": "2026-12-26T16:10:38Z",
+ "request": {
+  "method": "GET",
+  "path": "/speech-to-text-realtime/ws",
+  "query": [
+   [
+    "encoding",
+    "linear16"
+   ],
+   [
+    "endpointing",
+    "vad"
+   ],
+   [
+    "language_code",
+    "auto"
+   ],
+   [
+    "min_speech_duration_ms",
+    "200"
+   ],
+   [
+    "mode",
+    "codemix"
+   ],
+   [
+    "model",
+    "saaras:v4"
+   ],
+   [
+    "sample_rate",
+    "16000"
+   ],
+   [
+    "silence_duration_ms",
+    "1000"
+   ],
+   [
+    "stream_type",
+    "fast"
+   ]
+  ]
+ },
+ "session": {
+  "audio_bytes": 133120,
+  "audio_prefix_sha256": "d9fc102c66b09f9e29c2f2eef226ad3f4de56452111dcc4043dcab7fc7e301f1",
+  "audio_sha256": "5bf6861943baa940e4e8d23e83dbfefaa50ed4a5fc8033c707553e78319c909e",
+  "end_ms": null,
+  "duration_ms": 4829,
+  "events": [
+   {
+    "t_ms": 1660,
+    "after_bytes": 51200,
+    "after_end": false,
+    "text": "{\"event\":\"session.begin\",\"request_id\":\"20261226_001cda54-fb43-4b20-a01f-4d2c43cc69b1\",\"config\":{\"model\":\"saaras:v4\",\"language_code\":\"auto\",\"encoding\":\"linear16\",\"sample_rate\":16000,\"stream_type\":\"fast\",\"mode\":\"codemix\",\"prompt\":null,\"keyterms\":null,\"turn_detection\":\"vad\",\"threshold\":0.3,\"prefix_padding_ms\":300,\"silence_duration_ms\":1000,\"min_speech_duration_ms\":200,\"return_timestamps\":false}}"
+   },
+   {
+    "t_ms": 1665,
+    "after_bytes": 51200,
+    "after_end": false,
+    "text": "{\"event\":\"vad.speech_start\",\"utterance_idx\":0,\"confidence\":0.96}"
+   },
+   {
+    "t_ms": 1707,
+    "after_bytes": 51200,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"The\",\"language\":\"en-IN\",\"speech_start_s\":0.032,\"speech_end_s\":1.28}"
+   },
+   {
+    "t_ms": 1746,
+    "after_bytes": 54400,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"The Kram\",\"language\":\"en-IN\",\"speech_start_s\":0.032,\"speech_end_s\":1.6}"
+   },
+   {
+    "t_ms": 1766,
+    "after_bytes": 54400,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"The Kramku\",\"language\":\"en-IN\",\"speech_start_s\":0.032,\"speech_end_s\":1.696}"
+   },
+   {
+    "t_ms": 1788,
+    "after_bytes": 54400,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"The Kramku messa\",\"language\":\"en-IN\",\"speech_start_s\":0.032,\"speech_end_s\":1.696}"
+   },
+   {
+    "t_ms": 1991,
+    "after_bytes": 60800,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"The Kramku message pan\",\"language\":\"en-IN\",\"speech_start_s\":0.032,\"speech_end_s\":1.888}"
+   },
+   {
+    "t_ms": 2298,
+    "after_bytes": 70400,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"The Kramku message pannu\",\"language\":\"en-IN\",\"speech_start_s\":0.032,\"speech_end_s\":2.176}"
+   },
+   {
+    "t_ms": 2783,
+    "after_bytes": 83200,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"The Kramku message pannu naan\",\"language\":\"en-IN\",\"speech_start_s\":0.032,\"speech_end_s\":2.592}"
+   },
+   {
+    "t_ms": 3054,
+    "after_bytes": 92800,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"The Kramku message pannu naan late\",\"language\":\"en-IN\",\"speech_start_s\":0.032,\"speech_end_s\":2.88}"
+   },
+   {
+    "t_ms": 3382,
+    "after_bytes": 101120,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"The Kramku message pannu naan late-aa vara\",\"language\":\"en-IN\",\"speech_start_s\":0.032,\"speech_end_s\":2.88}"
+   },
+   {
+    "t_ms": 3801,
+    "after_bytes": 113920,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"The Kramku message pannu naan late-aa varan\",\"language\":\"en-IN\",\"speech_start_s\":0.032,\"speech_end_s\":2.88}"
+   },
+   {
+    "t_ms": 4691,
+    "after_bytes": 133120,
+    "after_end": false,
+    "text": "{\"event\":\"vad.speech_end\",\"utterance_idx\":0,\"confidence\":0.01,\"speech_end_s\":2.88}"
+   },
+   {
+    "t_ms": 4734,
+    "after_bytes": 133120,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"The Kramku message pannu naan late-aa varan.\",\"language\":\"en-IN\",\"speech_start_s\":0.032,\"speech_end_s\":2.88}"
+   },
+   {
+    "t_ms": 4800,
+    "after_bytes": 133120,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.final\",\"utterance_idx\":0,\"text\":\"Vikram-க்கு message பண்ணு, நான் late-ஆ வரேன்.\",\"language\":\"ta-IN\",\"language_confidence\":1.0,\"speech_start_s\":0.032,\"speech_end_s\":2.88}"
+   }
+  ],
+  "close": {
+   "by": "client",
+   "code": 1000,
+   "t_ms": 4801
+  }
+ }
+}

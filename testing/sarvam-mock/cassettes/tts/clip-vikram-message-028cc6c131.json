@@ -1,0 +1,35 @@
+{
+ "schema": 1,
+ "group": "tts",
+ "label": "clip vikram message",
+ "key": "028cc6c131749f4c15b56fb811850d259a6c3691ad0b0f1150aaab2cd967b5f3",
+ "env_key": "028cc6c131749f4c15b56fb811850d259a6c3691ad0b0f1150aaab2cd967b5f3",
+ "fingerprint": {
+  "text": "69a63b8d3708",
+  "target_language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T16:10:20Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech",
+  "json": {
+   "text": "விக்ரம்-க்கு message பண்ணு, நான் late-ஆ வரேன்",
+   "target_language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.0,
+   "speech_sample_rate": 24000,
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 573,
+  "body_file": "clip-vikram-message-028cc6c131.bin",
+  "size": 189576
+ }
+}

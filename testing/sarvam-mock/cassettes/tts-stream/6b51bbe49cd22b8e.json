@@ -1,0 +1,83 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "6b51bbe49cd22b8ee4ad320f0847a1e0c2fde06d5569d8f30c58ddb8982779a6",
+ "env_key": "6b51bbe49cd22b8ee4ad320f0847a1e0c2fde06d5569d8f30c58ddb8982779a6",
+ "fingerprint": {
+  "text": "7f618571a8a4",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "77ac319bfe19",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:24:01Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Appa-க்கு, naan veetuku varen, அனுப்பட்டுமா?",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.2,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 519,
+  "chunks": [
+   [
+    263,
+    12800
+   ],
+   [
+    441,
+    12800
+   ],
+   [
+    471,
+    16378
+   ],
+   [
+    471,
+    16383
+   ],
+   [
+    491,
+    16377
+   ],
+   [
+    492,
+    16384
+   ],
+   [
+    492,
+    7
+   ],
+   [
+    500,
+    16378
+   ],
+   [
+    519,
+    16384
+   ],
+   [
+    519,
+    6
+   ],
+   [
+    519,
+    8615
+   ]
+  ],
+  "body_file": "6b51bbe49cd22b8e.bin",
+  "size": 132512
+ }
+}

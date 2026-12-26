@@ -1,0 +1,35 @@
+{
+ "schema": 1,
+ "group": "tts",
+ "label": "phrase on_it",
+ "key": "0d31318c03ab737ea10ea0ebd139a64d651f46fc849f2f79cd0576d425ccb424",
+ "env_key": "0d31318c03ab737ea10ea0ebd139a64d651f46fc849f2f79cd0576d425ccb424",
+ "fingerprint": {
+  "text": "3d97997b4ccd",
+  "target_language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T16:10:49Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech",
+  "json": {
+   "text": "சரி, பண்றேன்.",
+   "target_language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.0,
+   "speech_sample_rate": 24000,
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 397,
+  "body_file": "phrase-on-it-0d31318c03.bin",
+  "size": 71816
+ }
+}

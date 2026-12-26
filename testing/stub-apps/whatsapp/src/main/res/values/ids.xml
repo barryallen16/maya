@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ids Maya reads (MayaService.sendWhatsApp, AgentLoop, ActionExecutor, SafetyGate). -->
+    <item name="entry" type="id" />
+    <item name="send" type="id" />
+    <item name="conversation_contact" type="id" />
+    <item name="conversation_contact_photo" type="id" />
+    <item name="conversation_contact_name" type="id" />
+    <item name="conversation_contact_status" type="id" />
+    <!-- Other ids, named after the real app where known; nothing in Maya depends on them. -->
+    <item name="voice_note_btn" type="id" />
+    <item name="emoji_picker_btn" type="id" />
+    <item name="input_attach_button" type="id" />
+    <item name="camera_btn" type="id" />
+    <item name="menuitem_search" type="id" />
+    <item name="search_input" type="id" />
+    <item name="conversations_row_contact_name" type="id" />
+</resources>

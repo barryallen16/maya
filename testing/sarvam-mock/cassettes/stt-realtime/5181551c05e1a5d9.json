@@ -1,0 +1,161 @@
+{
+ "schema": 1,
+ "group": "stt-realtime",
+ "label": null,
+ "key": "5181551c05e1a5d9bcb980587a02838de24140257eded8d0472fefaff696df91",
+ "env_key": "d4a7163cf495fbd6e74c191090c7b2b805ab10b710288c496b67279cb9c71795",
+ "fingerprint": {
+  "query": "0cf905cbf2e4",
+  "query.env": "42d36c0c226f",
+  "audio": "5bd2b2e8b4a6"
+ },
+ "recorded_at": "2026-12-26T18:27:27Z",
+ "request": {
+  "method": "GET",
+  "path": "/speech-to-text-realtime/ws",
+  "query": [
+   [
+    "encoding",
+    "linear16"
+   ],
+   [
+    "endpointing",
+    "vad"
+   ],
+   [
+    "keyterms",
+    "[\"YouTube\",\"WhatsApp\",\"Instagram\",\"Rapido\",\"Spotify\",\"Messages\",\"Chrome\",\"Play Store\",\"Maya\",\"Settings\",\"Wi-Fi\",\"Bluetooth\",\"Google Maps\",\"PhonePe\",\"Google Pay\",\"Gmail\",\"Camera\",\"Gallery\",\"Torch\",\"Alarm\",\"Timer\",\"Vikram\",\"Naga\",\"Amma\",\"Jaya Akka\",\"Ravi Kumar Office\",\"Jaya\",\"Appa\"]"
+   ],
+   [
+    "language_code",
+    "auto"
+   ],
+   [
+    "min_speech_duration_ms",
+    "200"
+   ],
+   [
+    "mode",
+    "codemix"
+   ],
+   [
+    "model",
+    "saaras:v4"
+   ],
+   [
+    "sample_rate",
+    "16000"
+   ],
+   [
+    "silence_duration_ms",
+    "1000"
+   ],
+   [
+    "stream_type",
+    "fast"
+   ]
+  ]
+ },
+ "session": {
+  "audio_bytes": 167936,
+  "audio_prefix_sha256": "5bd2b2e8b4a62ad99c5ce62228b525004cf944f93638c8ba3bd659bc929949b9",
+  "audio_sha256": "38beb415698d83a426a3bb184697b7c91ff96f0f25dd7bfd2620aa0964c6dcc5",
+  "end_ms": 6065,
+  "duration_ms": 6233,
+  "events": [
+   {
+    "t_ms": 1824,
+    "after_bytes": 36864,
+    "after_end": false,
+    "text": "{\"event\":\"session.begin\",\"request_id\":\"20261226_ffa31c48-2e6b-49fc-94e8-4dace9d6bd3b\",\"config\":{\"model\":\"saaras:v4\",\"language_code\":\"auto\",\"encoding\":\"linear16\",\"sample_rate\":16000,\"stream_type\":\"fast\",\"mode\":\"codemix\",\"prompt\":null,\"keyterms\":[\"YouTube\",\"WhatsApp\",\"Instagram\",\"Rapido\",\"Spotify\",\"Messages\",\"Chrome\",\"Play Store\",\"Maya\",\"Settings\",\"Wi-Fi\",\"Bluetooth\",\"Google Maps\",\"PhonePe\",\"Google Pay\",\"Gmail\",\"Camera\",\"Gallery\",\"Torch\",\"Alarm\",\"Timer\",\"Vikram\",\"Naga\",\"Amma\",\"Jaya Akka\",\"Ravi Kumar Office\",\"Jaya\",\"Appa\"],\"turn_detection\":\"vad\",\"threshold\":0.3,\"prefix_padding_ms\":300,\"silence_duration_ms\":1000,\"min_speech_duration_ms\":200,\"return_timestamps\":false}}"
+   },
+   {
+    "t_ms": 1868,
+    "after_bytes": 36864,
+    "after_end": false,
+    "text": "{\"event\":\"vad.speech_start\",\"utterance_idx\":0,\"confidence\":0.94}"
+   },
+   {
+    "t_ms": 1970,
+    "after_bytes": 40960,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Send a\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.28}"
+   },
+   {
+    "t_ms": 2347,
+    "after_bytes": 53248,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Send a message to\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.664}"
+   },
+   {
+    "t_ms": 2597,
+    "after_bytes": 61440,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Send a message to Vi\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.92}"
+   },
+   {
+    "t_ms": 2988,
+    "after_bytes": 73728,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Send a message to Vikram\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":2.304}"
+   },
+   {
+    "t_ms": 3242,
+    "after_bytes": 81920,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Send a message to Vikram saying\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":2.336}"
+   },
+   {
+    "t_ms": 4525,
+    "after_bytes": 122880,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Send a message to Vikram saying, I will\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":3.84}"
+   },
+   {
+    "t_ms": 4906,
+    "after_bytes": 135168,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Send a message to Vikram saying, I will be\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":4.224}"
+   },
+   {
+    "t_ms": 5161,
+    "after_bytes": 143360,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Send a message to Vikram saying, I will be late\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":4.256}"
+   },
+   {
+    "t_ms": 6098,
+    "after_bytes": 167936,
+    "after_end": true,
+    "since_end_ms": 33,
+    "text": "{\"event\":\"vad.speech_end\",\"utterance_idx\":0,\"confidence\":0.0,\"speech_end_s\":4.256}"
+   },
+   {
+    "t_ms": 6119,
+    "after_bytes": 167936,
+    "after_end": true,
+    "since_end_ms": 54,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Send a message to Vikram saying, I will be late.\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":4.256}"
+   },
+   {
+    "t_ms": 6193,
+    "after_bytes": 167936,
+    "after_end": true,
+    "since_end_ms": 128,
+    "text": "{\"event\":\"transcript.final\",\"utterance_idx\":0,\"text\":\"Send a message to Vikram saying, I will be late.\",\"language\":\"en-IN\",\"language_confidence\":1.0,\"speech_start_s\":0.416,\"speech_end_s\":4.256}"
+   },
+   {
+    "t_ms": 6220,
+    "after_bytes": 167936,
+    "after_end": true,
+    "since_end_ms": 155,
+    "text": "{\"event\":\"session.end\",\"request_id\":\"20261226_ffa31c48-2e6b-49fc-94e8-4dace9d6bd3b\",\"total_duration_s\":4.4,\"total_utterances\":1,\"audio_duration_s\":5.25}"
+   }
+  ],
+  "close": {
+   "by": "client",
+   "code": 1000,
+   "t_ms": 6196
+  }
+ }
+}

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Ids Maya's screen agent reads (AgentLoop: search_query on results, linearLayout/text for suggestion rows). -->
+    <item name="search_query" type="id" />
+    <item name="linearLayout" type="id" />
+    <item name="text" type="id" />
+    <!-- Other ids; nothing in Maya depends on them. -->
+    <item name="search_edit_text" type="id" />
+    <item name="menu_item_search" type="id" />
+    <item name="results" type="id" />
+    <item name="player_control_play_pause_replay_button" type="id" />
+</resources>

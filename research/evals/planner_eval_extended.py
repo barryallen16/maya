@@ -1,21 +1,36 @@
 #!/usr/bin/env python3 -I
 """Runs Maya's planner prompt against Sarvam with synthetic contacts/apps and checks the plans.
 
-usage: planner_eval.py <Planner.kt> <out.jsonl> [--ids id1,id2,...] [--cats msg,call]
+usage: SARVAM_API_KEY=... python3 research/evals/planner_eval_extended.py [Planner.kt] [out.jsonl] [--ids id1,id2,...] [--cats msg,call]
 Strictly one request at a time, >= 1.5 s apart, exponential backoff on HTTP 429 (not counted as failures).
 Never prints the API key. Uses made-up contacts only. The parser mirrors Planner.parse and the
 sensitive-app refusal in MayaService.runPlan.
 """
 import json, os, re, sys, time, textwrap, unicodedata, urllib.request, urllib.error
 
-PLANNER_KT, OUT = sys.argv[1], sys.argv[2]
-ARGS = sys.argv[3:]
+_HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def _split_args(argv):
+    """Positional paths, then "--flag value" pairs (kept in ARGS for the option parsing below)."""
+    positional, options, i = [], [], 0
+    while i < len(argv):
+        if argv[i].startswith("--"):
+            options.extend(argv[i:i + 2])
+            i += 2
+        else:
+            positional.append(argv[i])
+            i += 1
+    return positional, options
+
+
+_POS, ARGS = _split_args(sys.argv[1:])
+PLANNER_KT = _POS[0] if _POS else os.path.join(_HERE, "..", "..", "app", "src", "main", "java", "app", "maya", "agent", "core", "Planner.kt")
+OUT = _POS[1] if len(_POS) > 1 else os.path.join(_HERE, "planner-results-extended.jsonl")
 IDS = set(ARGS[ARGS.index("--ids") + 1].split(",")) if "--ids" in ARGS else None
 VARIANT = "--variant" in ARGS
 CATS = set(ARGS[ARGS.index("--cats") + 1].split(",")) if "--cats" in ARGS else None
 KEY = os.environ.get("SARVAM_API_KEY", "").strip()
-if not KEY:
-    sys.exit("Set SARVAM_API_KEY to run the planner evaluation.")
 
 src = open(PLANNER_KT, encoding="utf-8").read()
 SYSTEM = textwrap.dedent(re.search(r'val SYSTEM_PROMPT = """\n(.*?)""".trimIndent\(\)', src, re.S).group(1)).strip()
@@ -784,6 +799,8 @@ def run(case):
 
 
 if __name__ == "__main__":
+    if not KEY:
+        sys.exit("Set SARVAM_API_KEY to run the planner evaluation.")
     todo = [c for c in CASES if (IDS is None or c[0] in IDS) and (CATS is None or c[1] in CATS)]
     print(f"{len(todo)} cases", flush=True)
     with open(OUT, "w", encoding="utf-8") as f:

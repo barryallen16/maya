@@ -1,0 +1,124 @@
+{
+ "schema": 1,
+ "group": "stt-realtime",
+ "label": null,
+ "key": "66e0cd914fe47c78b4e861502c29e214e7b991779dd53051a793c5ee7d20962d",
+ "env_key": "62ffeff278dde2dfaaca4df8a163b8dace66fcb1613a7408d5f615bcbd587bbf",
+ "fingerprint": {
+  "query": "0cf905cbf2e4",
+  "query.env": "42d36c0c226f",
+  "audio": "77a14bca3289"
+ },
+ "recorded_at": "2026-12-26T18:26:39Z",
+ "request": {
+  "method": "GET",
+  "path": "/speech-to-text-realtime/ws",
+  "query": [
+   [
+    "encoding",
+    "linear16"
+   ],
+   [
+    "endpointing",
+    "vad"
+   ],
+   [
+    "keyterms",
+    "[\"YouTube\",\"WhatsApp\",\"Instagram\",\"Rapido\",\"Spotify\",\"Messages\",\"Chrome\",\"Play Store\",\"Maya\",\"Settings\",\"Wi-Fi\",\"Bluetooth\",\"Google Maps\",\"PhonePe\",\"Google Pay\",\"Gmail\",\"Camera\",\"Gallery\",\"Torch\",\"Alarm\",\"Timer\",\"Vikram\",\"Naga\",\"Amma\",\"Jaya Akka\",\"Ravi Kumar Office\",\"Jaya\",\"Appa\"]"
+   ],
+   [
+    "language_code",
+    "auto"
+   ],
+   [
+    "min_speech_duration_ms",
+    "200"
+   ],
+   [
+    "mode",
+    "codemix"
+   ],
+   [
+    "model",
+    "saaras:v4"
+   ],
+   [
+    "sample_rate",
+    "16000"
+   ],
+   [
+    "silence_duration_ms",
+    "1000"
+   ],
+   [
+    "stream_type",
+    "fast"
+   ]
+  ]
+ },
+ "session": {
+  "audio_bytes": 73728,
+  "audio_prefix_sha256": "77a14bca3289d7c31309ff77ef23ceafe1f201a824400af1f0bfd36619260735",
+  "audio_sha256": "8b9db0f0c6e6bce7d88ac022f57dee056953e1704958ac24b02c36b09f2a19f1",
+  "end_ms": 3122,
+  "duration_ms": 3249,
+  "events": [
+   {
+    "t_ms": 1993,
+    "after_bytes": 40960,
+    "after_end": false,
+    "text": "{\"event\":\"session.begin\",\"request_id\":\"20261226_4d9da8ef-9f9e-4376-8090-ccef8dd3e42f\",\"config\":{\"model\":\"saaras:v4\",\"language_code\":\"auto\",\"encoding\":\"linear16\",\"sample_rate\":16000,\"stream_type\":\"fast\",\"mode\":\"codemix\",\"prompt\":null,\"keyterms\":[\"YouTube\",\"WhatsApp\",\"Instagram\",\"Rapido\",\"Spotify\",\"Messages\",\"Chrome\",\"Play Store\",\"Maya\",\"Settings\",\"Wi-Fi\",\"Bluetooth\",\"Google Maps\",\"PhonePe\",\"Google Pay\",\"Gmail\",\"Camera\",\"Gallery\",\"Torch\",\"Alarm\",\"Timer\",\"Vikram\",\"Naga\",\"Amma\",\"Jaya Akka\",\"Ravi Kumar Office\",\"Jaya\",\"Appa\"],\"turn_detection\":\"vad\",\"threshold\":0.3,\"prefix_padding_ms\":300,\"silence_duration_ms\":1000,\"min_speech_duration_ms\":200,\"return_timestamps\":false}}"
+   },
+   {
+    "t_ms": 2022,
+    "after_bytes": 40960,
+    "after_end": false,
+    "text": "{\"event\":\"vad.speech_start\",\"utterance_idx\":0,\"confidence\":0.95}"
+   },
+   {
+    "t_ms": 2095,
+    "after_bytes": 45056,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"What\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.28}"
+   },
+   {
+    "t_ms": 2116,
+    "after_bytes": 45056,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"What time is\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.28}"
+   },
+   {
+    "t_ms": 2354,
+    "after_bytes": 53248,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"What time is it\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.28}"
+   },
+   {
+    "t_ms": 3149,
+    "after_bytes": 73728,
+    "after_end": true,
+    "since_end_ms": 27,
+    "text": "{\"event\":\"vad.speech_end\",\"utterance_idx\":0,\"confidence\":0.0,\"speech_end_s\":1.28}"
+   },
+   {
+    "t_ms": 3213,
+    "after_bytes": 73728,
+    "after_end": true,
+    "since_end_ms": 91,
+    "text": "{\"event\":\"transcript.final\",\"utterance_idx\":0,\"text\":\"What time is it?\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.28}"
+   },
+   {
+    "t_ms": 3243,
+    "after_bytes": 73728,
+    "after_end": true,
+    "since_end_ms": 121,
+    "text": "{\"event\":\"session.end\",\"request_id\":\"20261226_4d9da8ef-9f9e-4376-8090-ccef8dd3e42f\",\"total_duration_s\":1.25,\"total_utterances\":1,\"audio_duration_s\":2.3}"
+   }
+  ],
+  "close": {
+   "by": "client",
+   "code": 1000,
+   "t_ms": 3216
+  }
+ }
+}

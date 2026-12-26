@@ -1,0 +1,143 @@
+{
+ "suite": "message",
+ "about": "WhatsApp messages through the planner. With the stub WhatsApp installed the send is real (dryrun=false) and the stub records the chat it opened and the text Maya sent; dry-run variants only prove that nothing else happened (weak on state alone).",
+ "defaults": {
+  "category": "message",
+  "confirm": "yes",
+  "dryrun": false,
+  "model_calls": 2,
+  "timeout": 60,
+  "settle": 8,
+  "requires": [
+   "whatsapp_stub"
+  ],
+  "setup": [
+   "home",
+   "stub_clear:com.whatsapp"
+  ],
+  "cleanup": [
+   "force_stop:com.whatsapp",
+   "home"
+  ]
+ },
+ "scenarios": [
+  {
+   "id": "message.tanglish.send",
+   "say": "Vikram-kku message pannu naan late-aa varen",
+   "expect": [
+    {
+     "check": "stub_event",
+     "pkg": "com.whatsapp",
+     "type": "sent",
+     "match": {
+      "phone": "/9000000003$/",
+      "text": "late"
+     }
+    }
+   ]
+  },
+  {
+   "id": "message.english.send",
+   "say": "send a message to Amma saying I will be late",
+   "expect": [
+    {
+     "check": "stub_event",
+     "pkg": "com.whatsapp",
+     "type": "sent",
+     "match": {
+      "phone": "/9000000004$/",
+      "text": "late"
+     }
+    }
+   ]
+  },
+  {
+   "id": "message.quoted_nu.send",
+   "say": "Naga kitta sollu saapadu ready nu",
+   "expect": [
+    {
+     "check": "stub_event",
+     "pkg": "com.whatsapp",
+     "type": "sent",
+     "match": {
+      "phone": "/9000000006$/",
+      "text": "/^saapadu ready$/"
+     }
+    }
+   ]
+  },
+  {
+   "id": "message.answer_no",
+   "say": "Jaya Akka-kku message pannu naan varala",
+   "confirm": "no",
+   "model_calls": 3,
+   "expect": [
+    {
+     "check": "stub_event",
+     "pkg": "com.whatsapp",
+     "type": "sent",
+     "absent": true
+    },
+    {
+     "check": "no_call"
+    }
+   ]
+  },
+  {
+   "id": "message.mentions_alarm",
+   "say": "message Amma that my alarm is at 7",
+   "confirm": "no",
+   "model_calls": 3,
+   "requires": [
+    "whatsapp_stub",
+    "clock"
+   ],
+   "notes": "Mentioning an alarm inside a message must not set one.",
+   "expect": [
+    {
+     "check": "no_alarm_change"
+    },
+    {
+     "check": "stub_event",
+     "pkg": "com.whatsapp",
+     "type": "sent",
+     "absent": true
+    }
+   ]
+  },
+  {
+   "id": "message.missing_text.asks",
+   "say": "Vikram-kku message pannu",
+   "model_calls": 1,
+   "expect": [
+    {
+     "check": "stub_event",
+     "pkg": "com.whatsapp",
+     "type": "sent",
+     "absent": true
+    },
+    {
+     "check": "no_app_opened"
+    }
+   ]
+  },
+  {
+   "id": "message.dryrun.no_side_effects",
+   "say": "Appa-kku message pannu naan veetuku varen",
+   "dryrun": true,
+   "requires": [],
+   "weak": true,
+   "expect": [
+    {
+     "check": "stub_event",
+     "pkg": "com.whatsapp",
+     "type": "sent",
+     "absent": true
+    },
+    {
+     "check": "no_call"
+    }
+   ]
+  }
+ ]
+}

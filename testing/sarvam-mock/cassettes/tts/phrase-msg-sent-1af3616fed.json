@@ -1,0 +1,35 @@
+{
+ "schema": 1,
+ "group": "tts",
+ "label": "phrase msg_sent",
+ "key": "1af3616fedbe7980d815d300f165b950b023011b6d3fa05f14699331e99a3a29",
+ "env_key": "1af3616fedbe7980d815d300f165b950b023011b6d3fa05f14699331e99a3a29",
+ "fingerprint": {
+  "text": "91adfafaae1c",
+  "target_language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T16:10:50Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech",
+  "json": {
+   "text": "Message அனுப்பியாச்சு.",
+   "target_language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.0,
+   "speech_sample_rate": 24000,
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 408,
+  "body_file": "phrase-msg-sent-1af3616fed.bin",
+  "size": 92296
+ }
+}

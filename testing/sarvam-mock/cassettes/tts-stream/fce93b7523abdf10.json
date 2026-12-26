@@ -1,0 +1,79 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "fce93b7523abdf10af98a1b788c74cd00d417c19fed0524147e9a3c6c7d14455",
+ "env_key": "fce93b7523abdf10af98a1b788c74cd00d417c19fed0524147e9a3c6c7d14455",
+ "fingerprint": {
+  "text": "1a663f343163",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:24:28Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "யாருக்கு message அனுப்பணும்? திரும்ப சொல்லுங்க.",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 419,
+  "chunks": [
+   [
+    216,
+    15360
+   ],
+   [
+    220,
+    15360
+   ],
+   [
+    381,
+    16378
+   ],
+   [
+    382,
+    16383
+   ],
+   [
+    410,
+    16377
+   ],
+   [
+    418,
+    16384
+   ],
+   [
+    418,
+    7
+   ],
+   [
+    419,
+    16378
+   ],
+   [
+    419,
+    7576
+   ],
+   [
+    419,
+    2677
+   ]
+  ],
+  "body_file": "fce93b7523abdf10.bin",
+  "size": 122880
+ }
+}

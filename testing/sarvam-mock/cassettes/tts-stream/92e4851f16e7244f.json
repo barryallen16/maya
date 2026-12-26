@@ -1,0 +1,71 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "92e4851f16e7244f47e120a77d5d2754d34cbd3b33a1a0a54f92368ac5d6b5e5",
+ "env_key": "92e4851f16e7244f47e120a77d5d2754d34cbd3b33a1a0a54f92368ac5d6b5e5",
+ "fingerprint": {
+  "text": "50f36e5b09ae",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:24:14Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "என்ன பண்ணணும்? திரும்ப சொல்லுங்க.",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 333,
+  "chunks": [
+   [
+    228,
+    15360
+   ],
+   [
+    230,
+    15360
+   ],
+   [
+    306,
+    16378
+   ],
+   [
+    306,
+    1514
+   ],
+   [
+    307,
+    16378
+   ],
+   [
+    332,
+    16384
+   ],
+   [
+    332,
+    6
+   ],
+   [
+    333,
+    3100
+   ]
+  ],
+  "body_file": "92e4851f16e7244f.bin",
+  "size": 84480
+ }
+}

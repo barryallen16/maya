@@ -11,8 +11,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PLANNER_KT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "..", "app", "src", "main", "java", "app", "maya", "agent", "core", "Planner.kt")
 FILTER = sys.argv[2] if len(sys.argv) > 2 else ""
 KEY = os.environ.get("SARVAM_API_KEY", "").strip()
-if not KEY:
-    sys.exit("Set SARVAM_API_KEY to run the planner evaluation.")
 
 src = open(PLANNER_KT, encoding="utf-8").read()
 m = re.search(r'val SYSTEM_PROMPT = """\n(.*?)""".trimIndent\(\)', src, re.S)
@@ -313,12 +311,19 @@ def run(case):
     return cmd, ok, ms, (err or ""), f"{desc}  | say={say!r} fin={fin}"
 
 
-cases = [c for c in CASES if FILTER.lower() in c[0].lower()]
-with cf.ThreadPoolExecutor(1) as ex:
-    results = list(ex.map(run, cases))
-oks = sum(r[1] for r in results)
-lat = sorted(r[2] for r in results if r[2])
-for cmd, ok, ms, err, desc in results:
-    print(f"{'PASS' if ok else 'FAIL'} {ms:5d}ms  {cmd}\n      {err+' ' if err else ''}{desc}")
-if lat:
-    print(f"\n{oks}/{len(results)} passed; latency p50={lat[len(lat)//2]}ms p90={lat[int(len(lat)*0.9)-1]}ms max={lat[-1]}ms")
+def main():
+    if not KEY:
+        sys.exit("Set SARVAM_API_KEY to run the planner evaluation.")
+    cases = [c for c in CASES if FILTER.lower() in c[0].lower()]
+    with cf.ThreadPoolExecutor(1) as ex:
+        results = list(ex.map(run, cases))
+    oks = sum(r[1] for r in results)
+    lat = sorted(r[2] for r in results if r[2])
+    for cmd, ok, ms, err, desc in results:
+        print(f"{'PASS' if ok else 'FAIL'} {ms:5d}ms  {cmd}\n      {err+' ' if err else ''}{desc}")
+    if lat:
+        print(f"\n{oks}/{len(results)} passed; latency p50={lat[len(lat)//2]}ms p90={lat[int(len(lat)*0.9)-1]}ms max={lat[-1]}ms")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,71 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "1c29c3268051ddf1bd73e3f93b6bd623bce2a76c497c3963f6c27a37080b212a",
+ "env_key": "1c29c3268051ddf1bd73e3f93b6bd623bce2a76c497c3963f6c27a37080b212a",
+ "fingerprint": {
+  "text": "e03e14055fd1",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "77ac319bfe19",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:27:10Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Jaya-க்கு, நான் late-ஆ வரேன், அனுப்பட்டுமா?",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.2,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 502,
+  "chunks": [
+   [
+    262,
+    12800
+   ],
+   [
+    448,
+    12800
+   ],
+   [
+    476,
+    16378
+   ],
+   [
+    477,
+    16383
+   ],
+   [
+    477,
+    16377
+   ],
+   [
+    478,
+    16384
+   ],
+   [
+    478,
+    7
+   ],
+   [
+    502,
+    13115
+   ]
+  ],
+  "body_file": "1c29c3268051ddf1.bin",
+  "size": 104244
+ }
+}

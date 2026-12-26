@@ -1,0 +1,436 @@
+{
+ "suite": "instant",
+ "about": "Instant rules (QuickIntents): no model call, no Sarvam request when speak=false. Latin-script commands only; Indic script needs a translate request and lives in questions.json.",
+ "defaults": {
+  "category": "instant",
+  "model_calls": 0,
+  "timeout": 25
+ },
+ "scenarios": [
+  {
+   "id": "instant.time.english",
+   "say": "what time is it",
+   "weak": true,
+   "expect": [
+    {
+     "check": "no_app_opened"
+    },
+    {
+     "check": "no_alarm_change"
+    }
+   ]
+  },
+  {
+   "id": "instant.date.tanglish",
+   "say": "innaikku enna date",
+   "weak": true,
+   "expect": [
+    {
+     "check": "no_app_opened"
+    },
+    {
+     "check": "no_alarm_change"
+    }
+   ]
+  },
+  {
+   "id": "instant.arithmetic.tanglish",
+   "say": "12 into 3 evlo",
+   "weak": true,
+   "expect": [
+    {
+     "check": "no_app_opened"
+    }
+   ]
+  },
+  {
+   "id": "instant.timer.english",
+   "say": "set a timer for 5 minutes",
+   "requires": [
+    "timer"
+   ],
+   "setup": [
+    "home",
+    "clear_clock"
+   ],
+   "cleanup": [
+    "clear_clock",
+    "home"
+   ],
+   "expect": [
+    {
+     "check": "timer_set",
+     "seconds": 300
+    }
+   ]
+  },
+  {
+   "id": "instant.timer.compound",
+   "say": "timer for 1 hour 30 minutes",
+   "requires": [
+    "timer"
+   ],
+   "setup": [
+    "home",
+    "clear_clock"
+   ],
+   "cleanup": [
+    "clear_clock",
+    "home"
+   ],
+   "expect": [
+    {
+     "check": "timer_set",
+     "seconds": 5400
+    }
+   ]
+  },
+  {
+   "id": "instant.alarm.english",
+   "say": "set an alarm for 7:30 am",
+   "requires": [
+    "clock"
+   ],
+   "setup": [
+    "home",
+    "clear_clock"
+   ],
+   "cleanup": [
+    "clear_clock",
+    "home"
+   ],
+   "expect": [
+    {
+     "check": "alarm_set",
+     "hour": 7,
+     "minute": 30
+    }
+   ]
+  },
+  {
+   "id": "instant.alarm.wake_pm",
+   "say": "wake me up at 6 pm",
+   "requires": [
+    "clock"
+   ],
+   "setup": [
+    "home",
+    "clear_clock"
+   ],
+   "cleanup": [
+    "clear_clock",
+    "home"
+   ],
+   "expect": [
+    {
+     "check": "alarm_set",
+     "hour": 18,
+     "minute": 0
+    }
+   ]
+  },
+  {
+   "id": "instant.alarm.relative",
+   "say": "alarm in 10 minutes",
+   "requires": [
+    "clock"
+   ],
+   "setup": [
+    "home",
+    "clear_clock"
+   ],
+   "cleanup": [
+    "clear_clock",
+    "home"
+   ],
+   "expect": [
+    {
+     "check": "alarm_in",
+     "minutes": 10
+    }
+   ]
+  },
+  {
+   "id": "instant.volume.up",
+   "say": "volume up",
+   "setup": [
+    "home",
+    "volume:5"
+   ],
+   "cleanup": [
+    "volume:5"
+   ],
+   "expect": [
+    {
+     "check": "volume",
+     "change": "up"
+    }
+   ]
+  },
+  {
+   "id": "instant.volume.down.tanglish",
+   "say": "volume kammi pannu",
+   "setup": [
+    "home",
+    "volume:8"
+   ],
+   "cleanup": [
+    "volume:5"
+   ],
+   "expect": [
+    {
+     "check": "volume",
+     "change": "down"
+    }
+   ]
+  },
+  {
+   "id": "instant.volume.max.tanglish",
+   "say": "full volume vai",
+   "setup": [
+    "home",
+    "volume:5"
+   ],
+   "cleanup": [
+    "volume:5"
+   ],
+   "expect": [
+    {
+     "check": "volume",
+     "change": "max"
+    }
+   ]
+  },
+  {
+   "id": "instant.volume.mute",
+   "say": "mute",
+   "setup": [
+    "home",
+    "volume:5"
+   ],
+   "cleanup": [
+    "shell:cmd media_session volume --stream 3 --adj unmute",
+    "volume:5"
+   ],
+   "expect": [
+    {
+     "check": "volume",
+     "change": "mute"
+    }
+   ]
+  },
+  {
+   "id": "instant.torch.on.tanglish",
+   "say": "torch on pannu",
+   "requires": [
+    "torch"
+   ],
+   "setup": [
+    "home",
+    "torch:off"
+   ],
+   "cleanup": [
+    "torch:off"
+   ],
+   "expect": [
+    {
+     "check": "torch",
+     "on": true
+    }
+   ]
+  },
+  {
+   "id": "instant.torch.off.english",
+   "say": "turn off the flashlight",
+   "requires": [
+    "torch"
+   ],
+   "setup": [
+    "home",
+    "torch:on"
+   ],
+   "cleanup": [
+    "torch:off"
+   ],
+   "expect": [
+    {
+     "check": "torch",
+     "on": false
+    }
+   ]
+  },
+  {
+   "id": "instant.settings.wifi",
+   "say": "open wifi settings",
+   "requires": [
+    "settings"
+   ],
+   "expect": [
+    {
+     "check": "foreground",
+     "pkg": "com.android.settings",
+     "activity": "(?i)wifi|network|internet"
+    }
+   ],
+   "setup": [
+    "home",
+    "force_stop:com.android.settings"
+   ],
+   "cleanup": [
+    "force_stop:com.android.settings",
+    "home"
+   ]
+  },
+  {
+   "id": "instant.settings.bluetooth",
+   "say": "bluetooth settings",
+   "requires": [
+    "settings"
+   ],
+   "expect": [
+    {
+     "check": "foreground",
+     "pkg": "com.android.settings",
+     "activity": "(?i)bluetooth|connected|SubSettings"
+    }
+   ],
+   "setup": [
+    "home",
+    "force_stop:com.android.settings"
+   ],
+   "cleanup": [
+    "force_stop:com.android.settings",
+    "home"
+   ]
+  },
+  {
+   "id": "instant.settings.display",
+   "say": "display settings",
+   "requires": [
+    "settings"
+   ],
+   "expect": [
+    {
+     "check": "foreground",
+     "pkg": "com.android.settings",
+     "activity": "(?i)display|SubSettings"
+    }
+   ],
+   "setup": [
+    "home",
+    "force_stop:com.android.settings"
+   ],
+   "cleanup": [
+    "force_stop:com.android.settings",
+    "home"
+   ]
+  },
+  {
+   "id": "instant.settings.main",
+   "say": "open settings",
+   "requires": [
+    "settings"
+   ],
+   "expect": [
+    {
+     "check": "foreground",
+     "pkg": "com.android.settings"
+    }
+   ],
+   "setup": [
+    "home",
+    "force_stop:com.android.settings"
+   ],
+   "cleanup": [
+    "force_stop:com.android.settings",
+    "home"
+   ]
+  },
+  {
+   "id": "instant.navigate.english",
+   "say": "navigate to Chennai Central",
+   "requires": [
+    "maps"
+   ],
+   "cleanup": [
+    "force_stop:com.google.android.apps.maps",
+    "home"
+   ],
+   "settle": 8,
+   "expect": [
+    {
+     "check": "foreground",
+     "pkg": "com.google.android.apps.maps"
+    }
+   ]
+  },
+  {
+   "id": "instant.navigate.tanglish",
+   "say": "T Nagar-ku vazhi kaattu",
+   "requires": [
+    "maps"
+   ],
+   "cleanup": [
+    "force_stop:com.google.android.apps.maps",
+    "home"
+   ],
+   "settle": 8,
+   "expect": [
+    {
+     "check": "foreground",
+     "pkg": "com.google.android.apps.maps"
+    }
+   ]
+  },
+  {
+   "id": "instant.media.pause",
+   "say": "pause",
+   "requires": [
+    "youtube_stub"
+   ],
+   "setup": [
+    "home",
+    "shell:am start -a android.intent.action.VIEW -d 'https://www.youtube.com/watch?v=e2epause' -p com.google.android.youtube",
+    "wait:3"
+   ],
+   "cleanup": [
+    "force_stop:com.google.android.youtube",
+    "home"
+   ],
+   "notes": "Needs a media session: the stub YouTube app plays silence in a real MediaSession.",
+   "expect": [
+    {
+     "check": "media",
+     "state": "paused",
+     "pkg": "com.google.android.youtube"
+    }
+   ]
+  },
+  {
+   "id": "instant.media.play",
+   "say": "play",
+   "requires": [
+    "youtube_stub"
+   ],
+   "setup": [
+    "home",
+    "shell:am start -a android.intent.action.VIEW -d 'https://www.youtube.com/watch?v=e2eplay' -p com.google.android.youtube",
+    "wait:3",
+    "media_key:pause",
+    "wait:1",
+    "home"
+   ],
+   "cleanup": [
+    "force_stop:com.google.android.youtube",
+    "home"
+   ],
+   "expect": [
+    {
+     "check": "media",
+     "state": "playing",
+     "pkg": "com.google.android.youtube"
+    }
+   ]
+  }
+ ]
+}

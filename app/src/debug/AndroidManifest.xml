@@ -1,14 +1,21 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Debug builds only: lets adb run a typed command through the full pipeline for testing.
+    <!-- Debug builds only: lets adb run a typed command through the full pipeline for testing,
+         and point Sarvam requests at the host's Sarvam mock (testing/sarvam-mock).
          Protected by DUMP, which only the shell (adb) and the system hold. -->
-    <application>
+    <application android:networkSecurityConfig="@xml/network_security_config">
         <receiver
             android:name="app.maya.agent.debug.DebugCommandReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP">
             <intent-filter>
                 <action android:name="app.maya.agent.DEBUG_RUN" />
+                <action android:name="app.maya.agent.DEBUG_SARVAM" />
             </intent-filter>
         </receiver>
+        <!-- Applies a saved Sarvam mock URL at process start; serves no data. -->
+        <provider
+            android:name="app.maya.agent.debug.SarvamEndpointInitializer"
+            android:authorities="${applicationId}.debug-sarvam-endpoint"
+            android:exported="false" />
     </application>
 </manifest>

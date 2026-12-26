@@ -1,0 +1,91 @@
+{
+ "suite": "callcontrol",
+ "about": "Hands-free call control while the emulator modem rings. No model call when the command is understood.",
+ "defaults": {
+  "category": "callcontrol",
+  "dryrun": false,
+  "model_calls": 0,
+  "requires": [
+   "modem",
+   "key"
+  ],
+  "cleanup": [
+   "hang_up",
+   "home"
+  ],
+  "timeout": 30
+ },
+ "scenarios": [
+  {
+   "id": "callcontrol.answer.english",
+   "say": "answer the call",
+   "setup": [
+    "home",
+    "hang_up",
+    "incoming_call:9000000003"
+   ],
+   "expect": [
+    {
+     "check": "incoming",
+     "state": "active"
+    }
+   ]
+  },
+  {
+   "id": "callcontrol.decline.tanglish",
+   "say": "call cut pannu",
+   "setup": [
+    "home",
+    "hang_up",
+    "incoming_call:9000000004"
+   ],
+   "expect": [
+    {
+     "check": "incoming",
+     "state": "none"
+    }
+   ]
+  },
+  {
+   "id": "callcontrol.end_active",
+   "say": "end the call",
+   "setup": [
+    "home",
+    "hang_up",
+    "incoming_call:9000000005",
+    "shell:input keyevent KEYCODE_CALL",
+    "wait:2"
+   ],
+   "expect": [
+    {
+     "check": "incoming",
+     "state": "none"
+    }
+   ]
+  },
+  {
+   "id": "callcontrol.other_command_refused",
+   "say": "open youtube",
+   "model_calls": 1,
+   "setup": [
+    "home",
+    "hang_up",
+    "incoming_call:9000000006"
+   ],
+   "expect": [
+    {
+     "check": "incoming",
+     "state": "incoming"
+    },
+    {
+     "check": "foreground",
+     "pkg": [
+      "com.google.android.dialer",
+      "com.android.server.telecom",
+      "com.google.android.apps.nexuslauncher"
+     ]
+    }
+   ]
+  }
+ ]
+}

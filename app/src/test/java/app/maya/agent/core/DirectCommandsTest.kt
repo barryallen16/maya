@@ -135,7 +135,7 @@ class DirectCommandsTest {
         assertNull(DirectCommands.parse("youtube la songs podu"))
     }
     @Test
-    fun detectsCommandsThatStopMidway() {
+    fun detectsCommandsThatStopPartway() {
         listOf("send a message to Vikram saying", "Vikram-kku message pannu", "Jaya kitta sollu", "call",
             "message Amma that", "Hey Maya, Vikram ko message karo ki").forEach { assertTrue(it, DirectCommands.looksUnfinished(it)) }
         listOf("Jaya-kku call pannu", "naan late-aa varen nu Jaya-kku anuppu", "set a timer for 5 minutes",

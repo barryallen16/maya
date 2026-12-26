@@ -1,0 +1,80 @@
+{
+ "call_jaya_tamil": {
+  "source": "stt-bench/t06_nila.wav",
+  "s": 1.44
+ },
+ "msg_jaya_late_ta": {
+  "source": "stt-bench/t01_arun.wav",
+  "s": 3.12
+ },
+ "msg_jaya_pause1s_ta": {
+  "source": "stt-bench/pause1s.wav",
+  "s": 3.72
+ },
+ "alarm_630_en": {
+  "source": "stt-bench/e02_arun.wav",
+  "s": 3.36
+ },
+ "timer_2min_en": {
+  "lang": "en-IN",
+  "speaker": "nila_ta_customer",
+  "text": "set a timer for 2 minutes",
+  "s": 1.69
+ },
+ "time_en": {
+  "lang": "en-IN",
+  "speaker": "arun_ta_customer",
+  "text": "what time is it",
+  "s": 0.85
+ },
+ "call_jaya_tanglish": {
+  "lang": "ta-IN",
+  "speaker": "nila_ta_customer",
+  "text": "Jaya-kku call pannu",
+  "s": 1.07
+ },
+ "yes_en": {
+  "lang": "en-IN",
+  "speaker": "arun_ta_customer",
+  "text": "yes",
+  "s": 0.57
+ },
+ "no_en": {
+  "lang": "en-IN",
+  "speaker": "nila_ta_customer",
+  "text": "no",
+  "s": 0.42
+ },
+ "yes_ta": {
+  "lang": "ta-IN",
+  "speaker": "nila_ta_customer",
+  "text": "ஆமா",
+  "s": 0.58
+ },
+ "no_ta": {
+  "lang": "ta-IN",
+  "speaker": "arun_ta_customer",
+  "text": "வேண்டாம்",
+  "s": 0.47
+ },
+ "part_msg_vikram_a": {
+  "lang": "en-IN",
+  "speaker": "arun_ta_customer",
+  "text": "send a message to Vikram saying",
+  "s": 1.91
+ },
+ "part_msg_vikram_b": {
+  "lang": "en-IN",
+  "speaker": "arun_ta_customer",
+  "text": "I will be late",
+  "s": 0.93
+ },
+ "msg_vikram_pause1s_en": {
+  "parts": [
+   "part_msg_vikram_a",
+   "1.0 s silence",
+   "part_msg_vikram_b"
+  ],
+  "s": 3.85
+ }
+}

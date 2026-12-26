@@ -244,4 +244,11 @@ class QuickIntentsTest {
             assertTrue("$it -> $m", m == null || m is QuickCommand.Navigate && it.startsWith("navigate to the settings").not())
         }
     }
+
+    @Test
+    fun tanglishSettingsScreensAreInstant() {
+        assertEquals("android.settings.BLUETOOTH_SETTINGS", (QuickIntents.match("bluetooth settings open pannu") as QuickCommand.OpenSettings).action)
+        assertEquals("android.settings.WIFI_SETTINGS", (QuickIntents.match("wifi settings kaattu") as QuickCommand.OpenSettings).action)
+        assertNull(QuickIntents.match("bluetooth settings open panni headset connect pannu"))
+    }
 }

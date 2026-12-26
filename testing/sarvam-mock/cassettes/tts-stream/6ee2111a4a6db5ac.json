@@ -1,0 +1,71 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "6ee2111a4a6db5ac7ba434a0e2fbbe82c261310669ae0efbafb203db7068e71b",
+ "env_key": "6ee2111a4a6db5ac7ba434a0e2fbbe82c261310669ae0efbafb203db7068e71b",
+ "fingerprint": {
+  "text": "80f1f8af9b6b",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:17:22Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Call வருது. Answer இல்ல decline?",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 389,
+  "chunks": [
+   [
+    244,
+    15360
+   ],
+   [
+    246,
+    15360
+   ],
+   [
+    361,
+    16378
+   ],
+   [
+    362,
+    16383
+   ],
+   [
+    388,
+    16377
+   ],
+   [
+    389,
+    16384
+   ],
+   [
+    389,
+    7
+   ],
+   [
+    389,
+    7431
+   ]
+  ],
+  "body_file": "6ee2111a4a6db5ac.bin",
+  "size": 103680
+ }
+}

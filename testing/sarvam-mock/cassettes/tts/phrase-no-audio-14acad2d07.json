@@ -1,0 +1,35 @@
+{
+ "schema": 1,
+ "group": "tts",
+ "label": "phrase no_audio",
+ "key": "14acad2d073d0510996e54a5069181f8b4471d64df1973f5da54adb835d83501",
+ "env_key": "14acad2d073d0510996e54a5069181f8b4471d64df1973f5da54adb835d83501",
+ "fingerprint": {
+  "text": "5d137c3a5df5",
+  "target_language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T16:10:41Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech",
+  "json": {
+   "text": "கேக்கல, திரும்ப சொல்லுங்க.",
+   "target_language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.0,
+   "speech_sample_rate": 24000,
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 434,
+  "body_file": "phrase-no-audio-14acad2d07.bin",
+  "size": 102536
+ }
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nothing in Maya depends on these ids; they give tests stable handles. -->
+    <item name="query" type="id" />
+    <item name="results" type="id" />
+    <item name="now_playing_bar" type="id" />
+    <item name="play_pause_button" type="id" />
+</resources>

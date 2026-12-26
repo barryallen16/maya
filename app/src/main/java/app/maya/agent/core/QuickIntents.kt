@@ -57,9 +57,11 @@ object QuickIntents {
     private val NAVIGATE = Regex("^(?:navigate|directions?|route|show (?:me )?the way|take me|show route) to (.+)$|^(.+?)\\s*-?\\s*(?:ku|kku|ukku|ikku) (?:vazhi|route|direction|way|map)(?: kaattu| kaatu| sollu| podu| kaami)?$")
     private val ARITHMETIC = Regex("^(?:what is |what's |how much is |calculate )?(-?\\d+(?:\\.\\d+)?) ?(plus|\\+|minus|-|into|times|x|\\*|multiplied by|divided by|by|/) ?(-?\\d+(?:\\.\\d+)?)(?: evlo| enna| how much| equals| =)?$")
     private val MERIDIEM_REGEX = Regex("\\b([ap])\\.?\\s?m\\b\\.?", RegexOption.IGNORE_CASE)
-    private val WIFI_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?wi-?fi(?:\\s+settings)?$", RegexOption.IGNORE_CASE)
-    private val BT_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?bluetooth(?:\\s+settings)?$", RegexOption.IGNORE_CASE)
-    private val DISPLAY_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?(?:display|brightness)(?:\\s+settings)?$", RegexOption.IGNORE_CASE)
+    // "wifi settings", "open bluetooth settings", Tanglish "bluetooth settings open pannu".
+    private const val SETTINGS_OPEN_TAIL = "(?:\\s+(?:open|kaattu|kaatu|show)(?:\\s+(?:pannu|panni|pannunga|karo|kar do|பண்ணு|பண்ணுங்க))?)?"
+    private val WIFI_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?wi-?fi(?:\\s+settings)?$SETTINGS_OPEN_TAIL$", RegexOption.IGNORE_CASE)
+    private val BT_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?bluetooth(?:\\s+settings)?$SETTINGS_OPEN_TAIL$", RegexOption.IGNORE_CASE)
+    private val DISPLAY_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?(?:display|brightness)(?:\\s+settings)?$SETTINGS_OPEN_TAIL$", RegexOption.IGNORE_CASE)
 
     private fun arithmetic(m: MatchResult): QuickCommand? {
         val a = m.groupValues[1].toDoubleOrNull() ?: return null

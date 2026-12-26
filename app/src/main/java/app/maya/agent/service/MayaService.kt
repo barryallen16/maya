@@ -61,6 +61,7 @@ import app.maya.agent.core.TargetInfo
 import app.maya.agent.core.VoiceConfirm
 import app.maya.agent.core.VoiceReply
 import app.maya.agent.sarvam.SarvamClient
+import app.maya.agent.sarvam.SarvamEndpoint
 import app.maya.agent.sarvam.SarvamException
 import app.maya.agent.voice.AudioIO
 import app.maya.agent.voice.StreamingStt
@@ -265,6 +266,16 @@ class MayaService : AccessibilityService() {
         overlay?.showModelTrace(text)
     }
 
+    /**
+     * Starts listening exactly as a mascot tap does, but only when Maya is idle, so it never stops a
+     * running task. Used by the debug voice test hook.
+     */
+    internal fun listenIfIdle(): Boolean {
+        if (running.get() || recording.get() || transcribing.get()) return false
+        onMascotTapped()
+        return true
+    }
+
     private fun onMascotTapped() {
         if (running.get() || transcribing.get()) {
             stopTask()
@@ -308,11 +319,15 @@ class MayaService : AccessibilityService() {
             // ready about when they stop. The REST upload below is the fallback. The socket opens
             // during the wake cue, so it is ready when recording starts.
             val sttKeyterms = buildSttKeyterms(readTrustedContacts())
+            // The latest partial sentence: a pause right after "Vikram-kku message pannu" comes
+            // before the server's final, so the unfinished-sentence wait must look at partials too.
+            val latestPartial = AtomicReference("")
             val stream = StreamingStt(
                 apiKey = apiKey,
                 mode = STT_MODE,
                 languageCode = "auto",
                 keyterms = sttKeyterms,
+                onPartial = { latestPartial.set(it) },
                 onLog = { RawLog.log("stt_stream", it) },
             ).also { it.start() }
             playWakeCue(apiKey)
@@ -336,7 +351,10 @@ class MayaService : AccessibilityService() {
                 externalStop = { stream.hasFinal() && !DirectCommands.looksUnfinished(stream.currentText()) },
                 silenceStopMs = LOCAL_SILENCE_STOP_MS,
                 silenceStopProvider = {
-                    if (stream.hasFinal() && DirectCommands.looksUnfinished(stream.currentText())) UNFINISHED_SILENCE_STOP_MS
+                    // Once every sentence is final the last partial is stale; before that it is the
+                    // sentence still being spoken.
+                    val heard = if (stream.hasFinal()) stream.currentText() else "${stream.currentText()} ${latestPartial.get()}".trim()
+                    if (heard.isNotEmpty() && DirectCommands.looksUnfinished(heard)) UNFINISHED_SILENCE_STOP_MS
                     else LOCAL_SILENCE_STOP_MS
                 },
             )
@@ -412,7 +430,9 @@ class MayaService : AccessibilityService() {
                 resumeWakeWordIfIdle()
                 return@Thread
             }
-            if (!AppMatcher.isUsableCommand(transcript)) {
+            // An answer to Maya's own question can be one short word ("yes", "Akka").
+            val answeringQuestion = pendingQuestion && transcript.any { it.isLetter() }
+            if (!answeringQuestion && !AppMatcher.isUsableCommand(transcript)) {
                 transcribing.set(false)
                 RawLog.log("stt", "rejected chars=${transcript.length}")
                 overlay?.setMood(MascotMood.CONFUSED, autoResetMs = 2_000L)
@@ -477,7 +497,8 @@ class MayaService : AccessibilityService() {
 
     private fun readApiKey(): String {
         val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getString(MainActivity.KEY_API, "").orEmpty().trim()
+        // A debug build pointed at the Sarvam mock sends a placeholder: the real key never reaches the mock.
+        return SarvamEndpoint.keyFor(prefs.getString(MainActivity.KEY_API, "").orEmpty().trim())
     }
 
     private fun readTrustedContacts(): Set<String> {
@@ -573,6 +594,7 @@ class MayaService : AccessibilityService() {
         }
 
         stopped.set(false)
+        callPreApproved = false
         val callPhase = CallControl.phaseOf(audioMode())
         if (callPhase != CallPhase.IDLE) {
             wakeDetector?.pause()
@@ -693,6 +715,19 @@ class MayaService : AccessibilityService() {
                 if (directResult != null) {
                     pushModelTrace("direct call")
                     finishWith(directResult, "direct")
+                    return@Thread
+                }
+            }
+
+            // Plain "open X" for an installed app needs no model.
+            Planner.plainOpenTarget(goal)?.let { name ->
+                val app = findInstalledApp(name, currentExecutor)
+                if (app != null && !SensitiveApps.isSensitive(app.packageName, readExtraSensitiveApps()) &&
+                    performDeviceStep(PlanStep.OpenApp(app.packageName))
+                ) {
+                    pushModelTrace("instant open")
+                    if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) speakBlocking(apiKey, toTanglish("Opened ${app.label}"))
+                    finishWith(LoopResult("done", 1, "Opened ${app.label}"), "quick")
                     return@Thread
                 }
             }
@@ -823,6 +858,17 @@ class MayaService : AccessibilityService() {
                         // Automated tests must never send, call or pay through the screen agent.
                         RawLog.log("confirm", "DRYRUN denied autoSend=$allowAutoSend")
                         return false
+                    }
+                    // The user already said yes to this WhatsApp call; do not ask again at its button.
+                    if (callPreApproved && prompt.contains("call", ignoreCase = true)) {
+                        callPreApproved = false
+                        RawLog.log("confirm", "pre_approved kind=whatsapp_call")
+                        return true
+                    }
+                    // Debug builds on an emulator: the test hook answers screen-agent confirmations too.
+                    debugConfirm?.let { answer ->
+                        RawLog.log("confirm", "debug answer=$answer")
+                        return answer
                     }
                     val overlayCtrl = currentOverlay ?: return false
                     return runConfirmInteraction(overlayCtrl, client, apiKey, prompt, allowAutoSend, wantsSpeech)
@@ -1327,6 +1373,10 @@ class MayaService : AccessibilityService() {
         pendingQuestion = false
     }
 
+    /** The user said yes to a WhatsApp call; its one call-button confirmation is already answered. */
+    @Volatile
+    private var callPreApproved = false
+
     /** Maya just asked a question; the next command is the answer and joins the previous one. */
     @Volatile
     private var pendingQuestion = false
@@ -1599,6 +1649,15 @@ class MayaService : AccessibilityService() {
 
     private class PlanOutcome(val result: LoopResult?, val uiGoal: String?)
 
+    /** The installed app whose name is exactly [spoken] (ignoring case, symbols and spacing), if exactly one. */
+    private fun findInstalledApp(spoken: String, exec: ActionExecutor): AppEntry? {
+        val want = ContactResolver.normalize(spoken).replace(" ", "")
+        if (want.length < 2) return null
+        val matches = exec.listLaunchableApps().distinctBy { it.packageName }
+            .filter { ContactResolver.normalize(it.label).replace(" ", "") == want }
+        return matches.singleOrNull()
+    }
+
     /** Waits briefly for any app to start playing audio. */
     private fun waitForPlayback(): Boolean {
         val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
@@ -1797,6 +1856,7 @@ class MayaService : AccessibilityService() {
                 )
                 Thread.sleep(PLAN_SETTLE_MS)
                 rememberPerson(c.name)
+                callPreApproved = true
                 return PlanOutcome(
                     null,
                     "This is the WhatsApp chat with ${spokenName(c.name)}. Tap the Voice call button (phone icon at the top). " +
@@ -2013,7 +2073,8 @@ class MayaService : AccessibilityService() {
                     "notifications" -> android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
                     else -> android.provider.Settings.ACTION_SETTINGS
                 }
-                launch(Intent(action)) || launch(Intent(android.provider.Settings.ACTION_SETTINGS))
+                val fresh = Intent.FLAG_ACTIVITY_CLEAR_TASK
+                launch(Intent(action).addFlags(fresh)) || launch(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(fresh))
             }
             is PlanStep.Global -> performGlobalAction(
                 when (step.action) {
@@ -2207,7 +2268,8 @@ class MayaService : AccessibilityService() {
                 }
                 is QuickCommand.OpenSettings -> {
                     verify("settings", "panel" to cmd.action.substringAfterLast('.').lowercase())
-                    val intent = Intent(cmd.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // CLEAR_TASK: a Settings task left on another page would otherwise be resumed there.
+                    val intent = Intent(cmd.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                     val resolved = intent.resolveActivity(packageManager) ?: return null
                     startActivity(intent)
                     if (resolved.packageName == "android") {

@@ -1,0 +1,39 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:allowBackup="false"
+        android:icon="@android:drawable/ic_menu_camera"
+        android:label="${stubLabel}"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name="app.maya.stubs.instagram.MainActivity"
+            android:exported="false"
+            android:launchMode="singleTask" />
+
+        <activity-alias
+            android:name="com.instagram.android.activity.MainTabActivity"
+            android:exported="true"
+            android:targetActivity="app.maya.stubs.instagram.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- www.instagram.com/<handle>/ (DeepLinks.kt entity) and instagram://user?username=. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="www.instagram.com" />
+                <data android:host="instagram.com" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="instagram" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

@@ -1,0 +1,75 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "ec55df223348e8ebbdf5c1081dff89ae2b4ec6abe0fc840d4bf085addfd81b44",
+ "env_key": "ec55df223348e8ebbdf5c1081dff89ae2b4ec6abe0fc840d4bf085addfd81b44",
+ "fingerprint": {
+  "text": "cb714c6b4bda",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "77ac319bfe19",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:27:28Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Vikram-க்கு, I will be late, அனுப்பட்டுமா?",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.2,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 512,
+  "chunks": [
+   [
+    255,
+    12800
+   ],
+   [
+    454,
+    12800
+   ],
+   [
+    483,
+    16378
+   ],
+   [
+    485,
+    16383
+   ],
+   [
+    485,
+    16377
+   ],
+   [
+    487,
+    16384
+   ],
+   [
+    487,
+    7
+   ],
+   [
+    511,
+    16378
+   ],
+   [
+    512,
+    4115
+   ]
+  ],
+  "body_file": "ec55df223348e8eb.bin",
+  "size": 111622
+ }
+}

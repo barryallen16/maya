@@ -55,6 +55,7 @@ listens for the answer without the wake word.
 | [docs/architecture.md](docs/architecture.md) | Pipeline, components and safety model, with diagrams |
 | [research/](research/README.md) | Evidence behind each design choice: device-log analysis, benchmarks, evaluations, references |
 | [tools/device-tests/](tools/device-tests/README.md) | End-to-end phone tests that check real outcomes (dry run; nobody is called or messaged) |
+| [testing/](research/13-e2e-test-automation.md) | Emulator test loop for CI: scenarios, stub apps, Sarvam record/replay mock, voice input |
 
 Everything runs inside one `AccessibilityService` (`app.maya.agent.service.MayaService`), plus an
 optional notification listener (`MessageListener`) for reading and replying to messages by voice.

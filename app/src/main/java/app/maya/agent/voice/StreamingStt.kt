@@ -1,5 +1,6 @@
 package app.maya.agent.voice
 
+import app.maya.agent.sarvam.SarvamEndpoint
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -35,6 +36,7 @@ class StreamingStt(
     private val silenceMs: Int = 1000,
     private val onPartial: ((String) -> Unit)? = null,
     private val onLog: ((String) -> Unit)? = null,
+    private val baseUrl: String = SarvamEndpoint.baseUrl,
 ) {
     data class Result(val text: String, val language: String?)
 
@@ -67,21 +69,8 @@ class StreamingStt(
 
     fun start() {
         startMs = System.currentTimeMillis()
-        val url = buildString {
-            append("wss://api.sarvam.ai/speech-to-text-realtime/ws")
-            append("?model=saaras:v4&stream_type=fast&encoding=linear16&sample_rate=16000")
-            append("&language_code=").append(languageCode)
-            append("&mode=").append(mode)
-            append("&endpointing=vad&silence_duration_ms=").append(silenceMs)
-            append("&min_speech_duration_ms=200")
-            if (keyterms.isNotEmpty()) {
-                val arr = JSONArray()
-                keyterms.take(50).forEach { t -> t.trim().take(64).takeIf { it.isNotEmpty() }?.let(arr::put) }
-                append("&keyterms=").append(URLEncoder.encode(arr.toString(), "UTF-8"))
-            }
-        }
         val request = Request.Builder()
-            .url(url)
+            .url(realtimeUrl(baseUrl, languageCode, mode, silenceMs, keyterms))
             .header("API-SUBSCRIPTION-KEY", apiKey)
             .build()
         socket = client.newWebSocket(request, object : WebSocketListener() {
@@ -188,6 +177,22 @@ class StreamingStt(
     }
 
     companion object {
+        /** The session URL; [base] is the API origin (wss for https, ws for the debug mock's http). */
+        fun realtimeUrl(base: String, languageCode: String, mode: String, silenceMs: Int, keyterms: List<String>): String =
+            buildString {
+                append(SarvamEndpoint.realtimeSttUrl(base))
+                append("?model=saaras:v4&stream_type=fast&encoding=linear16&sample_rate=16000")
+                append("&language_code=").append(languageCode)
+                append("&mode=").append(mode)
+                append("&endpointing=vad&silence_duration_ms=").append(silenceMs)
+                append("&min_speech_duration_ms=200")
+                if (keyterms.isNotEmpty()) {
+                    val arr = JSONArray()
+                    keyterms.take(50).forEach { t -> t.trim().take(64).takeIf { it.isNotEmpty() }?.let(arr::put) }
+                    append("&keyterms=").append(URLEncoder.encode(arr.toString(), "UTF-8"))
+                }
+            }
+
         private val client: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .connectTimeout(5, TimeUnit.SECONDS)

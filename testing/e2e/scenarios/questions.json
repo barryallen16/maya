@@ -1,0 +1,34 @@
+{
+ "suite": "questions",
+ "about": "Questions answered by voice. State can only show that nothing else happened, so these are weak on the first pass.",
+ "defaults": {
+  "category": "questions",
+  "model_calls": 1,
+  "timeout": 45,
+  "weak": true
+ },
+ "scenarios": [
+  {
+   "id": "questions.general.english",
+   "say": "who wrote Thirukkural",
+   "expect": [
+    {
+     "check": "no_app_opened"
+    }
+   ]
+  },
+  {
+   "id": "questions.tamil_script.date",
+   "say": "இன்னைக்கு என்ன கிழமை",
+   "notes": "Tamil script goes through mayura translate, then the instant date rule.",
+   "expect": [
+    {
+     "check": "no_app_opened"
+    },
+    {
+     "check": "no_alarm_change"
+    }
+   ]
+  }
+ ]
+}

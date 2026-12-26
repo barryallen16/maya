@@ -1,0 +1,63 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "e652a8a0f2dfc5bbdc3f22614d3479fc9661bd4a5b6c56120f19a61cb3538404",
+ "env_key": "e652a8a0f2dfc5bbdc3f22614d3479fc9661bd4a5b6c56120f19a61cb3538404",
+ "fingerprint": {
+  "text": "7b392a65e339",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "77ac319bfe19",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:19:19Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Vikram-க்கு WhatsApp call பண்ணட்டுமா?",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.2,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 415,
+  "chunks": [
+   [
+    281,
+    12800
+   ],
+   [
+    384,
+    12800
+   ],
+   [
+    413,
+    16378
+   ],
+   [
+    414,
+    16384
+   ],
+   [
+    414,
+    16376
+   ],
+   [
+    415,
+    3354
+   ]
+  ],
+  "body_file": "e652a8a0f2dfc5bb.bin",
+  "size": 78092
+ }
+}

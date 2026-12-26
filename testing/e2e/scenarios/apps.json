@@ -1,0 +1,170 @@
+{
+ "suite": "apps",
+ "about": "Opening apps and in-app search through the planner (one chat request each).",
+ "defaults": {
+  "category": "apps",
+  "model_calls": 1,
+  "timeout": 45,
+  "settle": 8
+ },
+ "scenarios": [
+  {
+   "id": "apps.open.youtube.tanglish",
+   "say": "YouTube open pannu",
+   "requires": [
+    "youtube"
+   ],
+   "cleanup": [
+    "force_stop:com.google.android.youtube",
+    "home"
+   ],
+   "expect": [
+    {
+     "check": "launched",
+     "pkg": "com.google.android.youtube"
+    }
+   ],
+   "notes": "Real YouTube may show its notification-permission prompt first; bootstrap pre-grants it."
+  },
+  {
+   "id": "apps.open.chrome.english",
+   "say": "open chrome",
+   "requires": [
+    "chrome"
+   ],
+   "cleanup": [
+    "force_stop:com.android.chrome",
+    "home"
+   ],
+   "expect": [
+    {
+     "check": "foreground",
+     "pkg": "com.android.chrome"
+    }
+   ]
+  },
+  {
+   "id": "apps.open.calendar.hinglish",
+   "say": "calendar kholo",
+   "requires": [
+    "calendar"
+   ],
+   "cleanup": [
+    "force_stop:com.google.android.calendar",
+    "home"
+   ],
+   "expect": [
+    {
+     "check": "launched",
+     "pkg": "com.google.android.calendar"
+    }
+   ],
+   "notes": "Calendar hands off to a Google account screen (com.google.android.gms) on a fresh emulator."
+  },
+  {
+   "id": "apps.youtube.search",
+   "say": "YouTube-la Anirudh songs search pannu",
+   "requires": [
+    "youtube_stub"
+   ],
+   "model_calls": 2,
+   "setup": [
+    "home",
+    "stub_clear:com.google.android.youtube"
+   ],
+   "cleanup": [
+    "force_stop:com.google.android.youtube",
+    "home"
+   ],
+   "expect": [
+    {
+     "check": "foreground",
+     "pkg": "com.google.android.youtube"
+    },
+    {
+     "check": "stub_event",
+     "pkg": "com.google.android.youtube",
+     "type": "search",
+     "match": {
+      "query": "anirudh"
+     }
+    }
+   ]
+  },
+  {
+   "id": "apps.open.whatsapp",
+   "say": "WhatsApp open pannu",
+   "requires": [
+    "whatsapp"
+   ],
+   "cleanup": [
+    "force_stop:com.whatsapp",
+    "home"
+   ],
+   "expect": [
+    {
+     "check": "foreground",
+     "pkg": "com.whatsapp"
+    }
+   ]
+  },
+  {
+   "id": "apps.youtube.real.play",
+   "category": "apps",
+   "say": "YouTube-la Anirudh songs podu",
+   "requires": [
+    "youtube_real",
+    "youtube_playable"
+   ],
+   "model_calls": 3,
+   "min_settle": 5,
+   "timeout": 90,
+   "setup": [
+    "home",
+    "force_stop:com.google.android.youtube"
+   ],
+   "cleanup": [
+    "shell:input keyevent KEYCODE_MEDIA_PAUSE",
+    "force_stop:com.google.android.youtube",
+    "home"
+   ],
+   "expect": [
+    {
+     "check": "foreground",
+     "pkg": "com.google.android.youtube"
+    },
+    {
+     "check": "media",
+     "pkg": "com.google.android.youtube",
+     "state": "playing"
+    }
+   ],
+   "notes": "Real YouTube needs an image whose YouTube can update (a Play Store image signed in to a test account): the YouTube bundled in Google APIs images shows a forced 'Update your app' screen. Opt in with MAYA_E2E_YOUTUBE_PLAYABLE=1."
+  },
+  {
+   "id": "apps.maps.real.navigate",
+   "category": "apps",
+   "say": "Chennai Central-ku vazhi kaattu",
+   "requires": [
+    "maps_real"
+   ],
+   "model_calls": 0,
+   "min_settle": 4,
+   "setup": [
+    "home",
+    "force_stop:com.google.android.apps.maps"
+   ],
+   "cleanup": [
+    "force_stop:com.google.android.apps.maps",
+    "home"
+   ],
+   "expect": [
+    {
+     "check": "foreground",
+     "pkg": "com.google.android.apps.maps"
+    }
+   ],
+   "notes": "Real Google Maps from the image: the instant navigation rule must bring Maps to the front."
+  }
+ ]
+}

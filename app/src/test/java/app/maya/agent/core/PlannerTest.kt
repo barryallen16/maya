@@ -322,3 +322,14 @@ class PlannerCandidateTest {
         assertEquals("Appa", Planner.contactCandidates(listOf("Appa-kku call pannu"), book).single().contact.name)
     }
 }
+
+class PlannerPlainOpenTest {
+    @Test
+    fun plainOpenNamesTheApp() {
+        assertEquals("YouTube", Planner.plainOpenTarget("YouTube open pannu"))
+        assertEquals("youtube", Planner.plainOpenTarget("open youtube"))
+        assertEquals("Google Maps", Planner.plainOpenTarget("please open Google Maps."))
+        assertNull(Planner.plainOpenTarget("YouTube la anirudh songs podu"))
+        assertNull(Planner.plainOpenTarget("open the door and call amma"))
+    }
+}

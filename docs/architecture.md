@@ -230,6 +230,7 @@ flowchart LR
 | Unit | grammar, contact resolution, plan parsing and repair, instant rules, deep links, plan cache, call control, message store, safety gate, screen tree, agent loop, streaming TTS | `app/src/test`, run with `./gradlew testDebugUnitTest` |
 | Planner vs real model | 550+ realistic commands checked against expectations | [`research/evals`](../research/evals) |
 | Device, end to end | dry-run scenarios checked against `[verify]` records and real phone state, with safety invariants on every run | [`tools/device-tests`](../tools/device-tests) |
+| Emulator, end to end (CI) | scenario loop judged from device state; stub apps for WhatsApp, YouTube and others; Sarvam record/replay; spoken input through the real recognition path | [`testing/`](../testing) |
 
 The device runner never trusts Maya's own "done". When a check fails but Maya reported success,
 it is counted as a **false success**.

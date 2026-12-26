@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nothing in Maya depends on these ids; they give tests stable handles. -->
+    <item name="feed" type="id" />
+    <item name="profile_header" type="id" />
+</resources>

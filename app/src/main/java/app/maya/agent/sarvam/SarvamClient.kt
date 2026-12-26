@@ -50,7 +50,7 @@ data class PrismDecision(
 
 class SarvamClient(
     private val apiKey: String,
-    private val baseUrl: String = DEFAULT_BASE_URL,
+    private val baseUrl: String = SarvamEndpoint.baseUrl,
     internal val http: OkHttpClient = sharedHttpClient,
     private val isCancelled: () -> Boolean = { false },
     private val onChatMeta: ((String) -> Unit)? = null,
@@ -318,7 +318,7 @@ class SarvamClient(
     }
 
     companion object {
-        const val DEFAULT_BASE_URL = "https://api.sarvam.ai"
+        const val DEFAULT_BASE_URL = SarvamEndpoint.DEFAULT_BASE_URL
         const val MODEL_SAARAS = "saaras:v4"
         const val MODEL_BULBUL = "bulbul:v4-flash"
         const val DEFAULT_TTS_LANGUAGE = "ta-IN"
@@ -357,7 +357,7 @@ class SarvamClient(
          * list, which needs no key, so nothing secret is sent. Failures are ignored: the real call
          * simply connects by itself.
          */
-        fun prewarm(baseUrl: String = DEFAULT_BASE_URL, http: OkHttpClient = sharedHttpClient, nowMs: Long = System.currentTimeMillis()): Boolean {
+        fun prewarm(baseUrl: String = SarvamEndpoint.baseUrl, http: OkHttpClient = sharedHttpClient, nowMs: Long = System.currentTimeMillis()): Boolean {
             if (!shouldPrewarm(lastPrewarmMs, nowMs)) return false
             lastPrewarmMs = nowMs
             val request = Request.Builder().url("$baseUrl/v2/models").get().build()
