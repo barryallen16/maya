@@ -46,6 +46,14 @@ class ScreenTreeTest {
     @Test
     fun masksSensitiveApps() {
         assertTrue(SensitiveApps.isSensitive("net.one97.paytm"))
+        assertTrue(SensitiveApps.isSensitive("com.snapwork.IDBI"))
+        assertTrue(SensitiveApps.isSensitive("com.snapwork.hdfc"))
+        assertTrue(SensitiveApps.isSensitive("com.sbi.lotusintouch"))
+        assertTrue(SensitiveApps.isSensitive("com.axis.mobile"))
+        assertTrue(SensitiveApps.isSensitive("com.msf.kbank.mobile"))
+        assertTrue(SensitiveApps.isSensitive("com.dreamplug.androidapp"))
+        assertTrue(SensitiveApps.isSensitive("io.metamask"))
+        assertTrue(SensitiveApps.isSensitive("com.digilocker.android"))
         assertTrue(SensitiveApps.isSensitive("com.example.mobilebanking"))
         assertTrue(SensitiveApps.isSensitive("com.x8bit.bitwarden"))
         assertFalse(SensitiveApps.isSensitive("com.whatsapp"))

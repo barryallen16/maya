@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.ResolveInfo
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
@@ -55,12 +56,31 @@ class ActionExecutor(
     }
 
     fun isForegroundSensitive(): Boolean {
+        val windows = runCatching { service.windows }.getOrNull()
+        if (!windows.isNullOrEmpty()) {
+            for (window in windows) {
+                val wRoot = window.root ?: continue
+                val wPkg = wRoot.packageName?.toString().orEmpty()
+                if (SensitiveApps.isSensitive(wPkg)) {
+                    recycleIfNeeded(wRoot)
+                    return true
+                }
+                recycleIfNeeded(wRoot)
+            }
+        }
         val root = service.rootInActiveWindow ?: return true
         val pkg = root.packageName?.toString().orEmpty()
         return pkg.isEmpty() || SensitiveApps.isSensitive(pkg)
     }
 
     fun captureScreen(): CapturedScreen {
+        if (isForegroundSensitive()) {
+            val pkg = runCatching { service.rootInActiveWindow?.packageName?.toString().orEmpty() }.getOrDefault("")
+            return CapturedScreen(
+                tree = ScreenTree(packageName = pkg, nodes = emptyList(), sensitiveMasked = true),
+                liveNodes = emptyMap(),
+            )
+        }
         val root = service.rootInActiveWindow ?: return CapturedScreen(
             tree = ScreenTree(packageName = "", nodes = emptyList(), sensitiveMasked = true),
             liveNodes = emptyMap(),
@@ -352,29 +372,34 @@ class ActionExecutor(
 
     private fun openApp(appName: String): Boolean {
         val query = appName.trim().lowercase()
-        if (query.isEmpty()) return false
+        if (query.isEmpty() || SensitiveApps.isSensitive(query)) return false
         val pm = service.packageManager
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val candidates = pm.queryIntentActivities(launcher, 0).filter { info ->
             val pkg = info.activityInfo?.packageName?.lowercase().orEmpty()
-            pkg != service.packageName
+            pkg != service.packageName && !SensitiveApps.isSensitive(pkg)
         }
         val match = candidates.firstOrNull { info ->
             val label = info.loadLabel(pm).toString().trim().lowercase()
             val pkg = info.activityInfo.packageName.lowercase()
             label == query || pkg == query
-        } ?: candidates.firstOrNull { info ->
-            val label = info.loadLabel(pm).toString().trim().lowercase()
-            val pkg = info.activityInfo.packageName.lowercase()
-            label.contains(query) || pkg.contains(query)
         }
         if (match != null && launchResolveInfo(match)) return true
         val direct = pm.getLaunchIntentForPackage(query) ?: return false
+        val resolvedPkg = direct.component?.packageName ?: query
+        if (SensitiveApps.isSensitive(resolvedPkg)) return false
         direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         return runCatching {
             service.startActivity(direct)
             true
         }.getOrDefault(false)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun recycleIfNeeded(node: AccessibilityNodeInfo?) {
+        if (node != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            runCatching { node.recycle() }
+        }
     }
 
     private fun launchResolveInfo(info: ResolveInfo): Boolean {
