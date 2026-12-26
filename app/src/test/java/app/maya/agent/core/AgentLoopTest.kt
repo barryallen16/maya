@@ -352,6 +352,13 @@ class AgentLoopTest {
         AgentLoop(settingsRuntime).run("open display")
         assertTrue(settingsRuntime.lastUserPrompt.contains("App tip:"))
 
+        val oplusRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.oplus.wirelesssettings", label = "Wi-Fi"))),
+            modelReplies = ArrayDeque(listOf("done Opened")),
+        )
+        AgentLoop(oplusRuntime).run("open wifi settings")
+        assertTrue(oplusRuntime.lastUserPrompt.contains("Never toggle Wi-Fi or Bluetooth off"))
+
         val otherRuntime = FakeRuntime(
             trees = ArrayDeque(listOf(sampleTree(pkg = "com.example.other", label = "Home"))),
             modelReplies = ArrayDeque(listOf("done Opened")),

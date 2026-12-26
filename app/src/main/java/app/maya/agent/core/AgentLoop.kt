@@ -848,7 +848,8 @@ class AgentLoop(
 
         private val APP_RULES = mapOf(
             "android" to "App tip: System chooser. Tap the matching app row (avoid Clone unless asked); never emit open here.",
-            "com.android.settings" to "App tip: Reply done if target screen is open; else scroll or tap Search.",
+            "com.android.settings" to "App tip: Reply done if target screen is open; else scroll or tap Search. Never toggle Wi-Fi or Bluetooth off unless asked.",
+            "com.oplus.wirelesssettings" to "App tip: Reply done if the requested Wi-Fi or wireless screen is open. Never toggle Wi-Fi or Bluetooth off unless asked.",
             "com.whatsapp" to "App tip: Tap Search or the matching chat row (never profile photo or another person's row). Use type <id> <message> directly on Message, then tap Send. Emit back if two taps loop.",
             "com.instagram.android" to "App tip: Reply done once Messages/Requests/DM list is open if viewing DMs. Emit back if tabs loop.",
             "com.google.android.youtube" to YOUTUBE_RULE,
