@@ -860,6 +860,7 @@ class MayaService : AccessibilityService() {
                     startActivity(intent)
                     LoopResult("done", 0, cmd.summary)
                 }
+                is QuickCommand.Ask -> LoopResult("done", 0, cmd.question)
             }
         }.getOrNull()
     }

@@ -21,6 +21,46 @@ class QuickIntentsTest {
     }
 
     @Test
+    fun matchesAlarmWithDottedAndSpacedTimes() {
+        // B1-T1, B1-T2, B1-T3, B1-T4
+        assertEquals(QuickCommand.SetAlarm(19, 30), QuickIntents.match("set an alarm for 7:30 p.m"))
+        assertEquals(QuickCommand.SetAlarm(19, 30), QuickIntents.match("set alarm at 7.30 pm"))
+        assertEquals(QuickCommand.SetAlarm(19, 30), QuickIntents.match("alarm 7 30 pm"))
+        assertEquals(QuickCommand.SetAlarm(6, 0), QuickIntents.match("set an alarm for 6 a.m."))
+    }
+
+    @Test
+    fun handlesNoonAndMidnightMeridiem() {
+        // B1-T5
+        assertEquals(QuickCommand.SetAlarm(0, 0), QuickIntents.match("alarm at 12 am"))
+        assertEquals(QuickCommand.SetAlarm(12, 0), QuickIntents.match("alarm at 12 pm"))
+    }
+
+    @Test
+    fun asksClarificationForRelativeAlarm() {
+        // B1-T6 (Q3)
+        val cmd = QuickIntents.match("set an alarm in 10 minutes")
+        assertFalse(cmd is QuickCommand.SetAlarm)
+        assertFalse(cmd is QuickCommand.SetTimer)
+        assertTrue("expected Ask but was $cmd", cmd is QuickCommand.Ask)
+        assertTrue((cmd as QuickCommand.Ask).question.isNotBlank())
+    }
+
+    @Test
+    fun sumsCompoundTimerDurations() {
+        // B1-T7, B1-T8, B1-T9
+        assertEquals(QuickCommand.SetTimer(5400), QuickIntents.match("set a timer for 1 hour 30 minutes"))
+        assertEquals(QuickCommand.SetTimer(5400), QuickIntents.match("timer 1.5 hours"))
+        assertEquals(QuickCommand.SetTimer(90), QuickIntents.match("set a timer for 90 seconds"))
+    }
+
+    @Test
+    fun rejectsOutOfRangeAlarmTime() {
+        // B1-T10
+        assertNull(QuickIntents.match("alarm at 25:00"))
+    }
+
+    @Test
     fun skipsTimerAndAlarmFastPathOnConjunction() {
         // B2-T1, B2-T2
         assertNull(QuickIntents.match("set timer 5 minutes and message amma"))

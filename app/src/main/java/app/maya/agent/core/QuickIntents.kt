@@ -4,13 +4,17 @@ sealed class QuickCommand {
     data class SetTimer(val seconds: Int, val label: String = "Maya timer") : QuickCommand()
     data class SetAlarm(val hour: Int, val minute: Int, val label: String = "Maya alarm") : QuickCommand()
     data class OpenSettings(val action: String, val summary: String) : QuickCommand()
+    data class Ask(val question: String) : QuickCommand()
 }
 
 object QuickIntents {
     private val MULTI_STEP_REGEX = Regex("\\b(and|then|connect|turn|toggle|enable|disable|tap|scroll|type)\\b", RegexOption.IGNORE_CASE)
     private val CONJUNCTION_REGEX = Regex("\\b(and|then|also|after that)\\b", RegexOption.IGNORE_CASE)
-    private val TIMER_REGEX = Regex("(?:timer).*?(\\d+)\\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)|(\\d+)\\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours).*?(?:timer)", RegexOption.IGNORE_CASE)
-    private val ALARM_REGEX = Regex("alarm.*?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?", RegexOption.IGNORE_CASE)
+    private const val DURATION_UNITS = "seconds|second|secs|sec|minutes|minute|mins|min|hours|hour|hrs|hr|s|m|h"
+    private val RELATIVE_ALARM_REGEX = Regex("\\balarm\\b.*?\\bin\\s+\\d+(?:\\.\\d+)?\\s*(?:${DURATION_UNITS})\\b", RegexOption.IGNORE_CASE)
+    private val TIMER_WORD_REGEX = Regex("\\btimer\\b", RegexOption.IGNORE_CASE)
+    private val DURATION_PAIR_REGEX = Regex("(\\d+(?:\\.\\d+)?)\\s*(${DURATION_UNITS})\\b", RegexOption.IGNORE_CASE)
+    private val ALARM_REGEX = Regex("alarm.*?(\\d{1,2})(?:[:.](\\d{2})| (\\d{2}))?\\s*(?:([ap])\\.?m\\.?)?", RegexOption.IGNORE_CASE)
     private val SETTINGS_REGEX = Regex("^(open |go to |show )?(the )?(wifi|wi-fi|bluetooth|display|brightness)( settings)?$", RegexOption.IGNORE_CASE)
 
     fun match(raw: String): QuickCommand? {
@@ -18,24 +22,32 @@ object QuickIntents {
         if (text.isEmpty()) return null
         if (CONJUNCTION_REGEX.containsMatchIn(text)) return null
 
-        TIMER_REGEX.find(text)?.let { m ->
-            val count = (m.groupValues[1].ifEmpty { m.groupValues[3] }).toIntOrNull() ?: return@let
-            val unit = (m.groupValues[2].ifEmpty { m.groupValues[4] }).lowercase()
-            val seconds = when {
-                unit.startsWith("h") -> count * 3600
-                unit.startsWith("m") -> count * 60
-                else -> count
+        if (RELATIVE_ALARM_REGEX.containsMatchIn(text)) {
+            return QuickCommand.Ask("Do you want a timer or an alarm?")
+        }
+
+        if (TIMER_WORD_REGEX.containsMatchIn(text)) {
+            var totalSeconds = 0.0
+            DURATION_PAIR_REGEX.findAll(text).forEach { m ->
+                val value = m.groupValues[1].toDoubleOrNull() ?: return@forEach
+                val unit = m.groupValues[2].lowercase()
+                totalSeconds += when {
+                    unit.startsWith("h") -> value * 3600
+                    unit.startsWith("m") -> value * 60
+                    else -> value
+                }
             }
+            val seconds = Math.round(totalSeconds).toInt()
             if (seconds in 1..86400) return QuickCommand.SetTimer(seconds)
         }
 
         if (text.contains("alarm")) {
             ALARM_REGEX.find(text)?.let { m ->
                 var hour = m.groupValues[1].toIntOrNull() ?: return@let
-                val minute = m.groupValues[2].toIntOrNull() ?: 0
-                val meridiem = m.groupValues[3].lowercase()
-                if (meridiem == "pm" && hour in 1..11) hour += 12
-                if (meridiem == "am" && hour == 12) hour = 0
+                val minute = (m.groupValues[2].ifEmpty { m.groupValues[3] }).toIntOrNull() ?: 0
+                val meridiem = m.groupValues[4].lowercase()
+                if (meridiem == "p" && hour in 1..11) hour += 12
+                if (meridiem == "a" && hour == 12) hour = 0
                 if (hour in 0..23 && minute in 0..59) return QuickCommand.SetAlarm(hour, minute)
             }
         }
