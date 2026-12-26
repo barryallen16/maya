@@ -31,11 +31,17 @@ class AudioIOTest {
     }
 
     @Test
-    fun respectsEightTimesGainCapOnVeryQuietAudio() {
+    fun respectsSixteenTimesGainCapAndPeakLimitOnQuietAudio() {
         val input = pcmOf(300, -300, 300, -300)
         val (out, stats) = AudioIO.analyzeAndNormalizePcm16(input)
-        assertEquals(8.0, stats.gain, 0.01)
-        assertEquals(listOf(2400, -2400, 2400, -2400), readSamples(out))
+        assertEquals(16.0, stats.gain, 0.01)
+        assertEquals(listOf(4800, -4800, 4800, -4800), readSamples(out))
+
+        val spikyQuiet = ShortArray(200) { if (it == 0) 2246 else if (it % 2 == 0) 150 else -150 }
+        val (spikyOut, spikyStats) = AudioIO.analyzeAndNormalizePcm16(pcmOf(*spikyQuiet.map { it.toInt() }.toIntArray()))
+        assertTrue(spikyStats.gain > 8.0)
+        assertTrue(spikyStats.gain <= 28000.0 / 2246.0 + 0.01)
+        assertTrue(readSamples(spikyOut).maxOf { kotlin.math.abs(it) } <= 28001)
     }
 
     @Test

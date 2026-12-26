@@ -412,7 +412,9 @@ class AudioIO {
         private const val SCO_CONNECT_TIMEOUT_MS = 1_200L
         private const val MIN_NORMALIZE_RMS = 120.0
         private const val TARGET_NORMALIZE_RMS = 6_000.0
-        private const val MAX_NORMALIZE_GAIN = 8.0
+        private const val BASE_NORMALIZE_GAIN = 8.0
+        private const val MAX_NORMALIZE_GAIN = 16.0
+        private const val MAX_NORMALIZE_PEAK = 28_000.0
         private const val MAX_PLAYBACK_WAIT_MS = 15_000L
 
         fun analyzeAndNormalizePcm16(pcm: ByteArray): Pair<ByteArray, PcmStats> {
@@ -430,7 +432,13 @@ class AudioIO {
             }
             val rms = kotlin.math.sqrt(sumSq / samples)
             val gain = if (rms >= MIN_NORMALIZE_RMS && rms < TARGET_NORMALIZE_RMS) {
-                (TARGET_NORMALIZE_RMS / rms).coerceAtMost(MAX_NORMALIZE_GAIN)
+                val rawGain = (TARGET_NORMALIZE_RMS / rms).coerceAtMost(MAX_NORMALIZE_GAIN)
+                if (rawGain > BASE_NORMALIZE_GAIN && peak > 0) {
+                    val peakCap = MAX_NORMALIZE_PEAK / peak.toDouble()
+                    rawGain.coerceAtMost(maxOf(BASE_NORMALIZE_GAIN, peakCap))
+                } else {
+                    rawGain
+                }
             } else {
                 1.0
             }

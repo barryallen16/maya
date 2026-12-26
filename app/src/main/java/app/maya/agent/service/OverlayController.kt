@@ -41,13 +41,19 @@ enum class MascotMood(val drawableRes: Int, val borderlessRes: Int) {
     fun res(borderless: Boolean): Int = if (borderless) borderlessRes else drawableRes
 }
 
+enum class ConfirmChoice {
+    ALLOW,
+    CANCEL,
+    REPLY,
+}
+
 class OverlayController(private val service: AccessibilityService) {
     private val windowManager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private val easeOut = PathInterpolator(0.23f, 1f, 0.32f, 1f)
     private class PendingConfirm(
         val latch: CountDownLatch = CountDownLatch(1),
-        val decision: AtomicBoolean = AtomicBoolean(false),
+        @Volatile var choice: ConfirmChoice = ConfirmChoice.CANCEL,
     )
 
     private var mascotView: ImageView? = null
@@ -62,6 +68,8 @@ class OverlayController(private val service: AccessibilityService) {
 
     @Volatile
     private var pendingConfirm: PendingConfirm? = null
+
+    private val lastCancelRequested = AtomicBoolean(false)
 
     @Volatile
     private var destroyed: Boolean = false
@@ -283,15 +291,18 @@ class OverlayController(private val service: AccessibilityService) {
         message: String,
         spokenAnnouncement: String = message,
         allowLabel: String = "Allow",
+        showAllowButton: Boolean = true,
+        showReplyButton: Boolean = false,
         isStopped: () -> Boolean,
     ): Boolean {
         if (destroyed || isStopped()) return false
         val pending = PendingConfirm()
+        lastCancelRequested.set(false)
         pendingConfirm = pending
 
         mainHandler.post {
-            if (destroyed || isStopped()) {
-                pending.decision.set(false)
+            if (destroyed || isStopped() || pendingConfirm !== pending || pending.latch.count == 0L) {
+                pending.choice = ConfirmChoice.CANCEL
                 pending.latch.countDown()
                 return@post
             }
@@ -340,32 +351,65 @@ class OverlayController(private val service: AccessibilityService) {
                 }
                 setPadding(dp(20), 0, dp(20), 0)
                 setOnClickListener {
-                    pending.decision.set(false)
+                    lastCancelRequested.set(true)
+                    pending.choice = ConfirmChoice.CANCEL
                     pending.latch.countDown()
                 }
             }
-            val allowBtn = Button(service).apply {
-                text = allowLabel
-                isAllCaps = false
-                stateListAnimator = null
-                typeface = service.resources.getFont(R.font.space_grotesk_medium)
-                setTextColor(service.getColor(R.color.maya_ink))
-                background = GradientDrawable().apply {
-                    setColor(service.getColor(R.color.maya_cream_btn))
-                    cornerRadius = dp(24).toFloat()
+            val replyBtn = if (showReplyButton) {
+                Button(service).apply {
+                    text = "Reply"
+                    isAllCaps = false
+                    stateListAnimator = null
+                    typeface = service.resources.getFont(R.font.space_grotesk_medium)
+                    setTextColor(service.getColor(R.color.maya_cream))
+                    background = GradientDrawable().apply {
+                        setColor(service.getColor(R.color.maya_primary_container))
+                        cornerRadius = dp(24).toFloat()
+                        setStroke(dp(1), service.getColor(R.color.maya_divider))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        dp(48),
+                    ).apply {
+                        if (showAllowButton) marginEnd = dp(10)
+                    }
+                    setPadding(dp(20), 0, dp(20), 0)
+                    setOnClickListener {
+                        pending.choice = ConfirmChoice.REPLY
+                        pending.latch.countDown()
+                    }
                 }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    dp(48),
-                )
-                setPadding(dp(24), 0, dp(24), 0)
-                setOnClickListener {
-                    pending.decision.set(true)
-                    pending.latch.countDown()
+            } else {
+                null
+            }
+            val allowBtn = if (showAllowButton) {
+                Button(service).apply {
+                    text = allowLabel
+                    isAllCaps = false
+                    stateListAnimator = null
+                    typeface = service.resources.getFont(R.font.space_grotesk_medium)
+                    setTextColor(service.getColor(R.color.maya_ink))
+                    background = GradientDrawable().apply {
+                        setColor(service.getColor(R.color.maya_cream_btn))
+                        cornerRadius = dp(24).toFloat()
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        dp(48),
+                    )
+                    setPadding(dp(24), 0, dp(24), 0)
+                    setOnClickListener {
+                        pending.choice = ConfirmChoice.ALLOW
+                        pending.latch.countDown()
+                    }
                 }
+            } else {
+                null
             }
             row.addView(cancelBtn)
-            row.addView(allowBtn)
+            if (replyBtn != null) row.addView(replyBtn)
+            if (allowBtn != null) row.addView(allowBtn)
             card.addView(title)
             card.addView(row)
 
@@ -384,7 +428,7 @@ class OverlayController(private val service: AccessibilityService) {
                 confirmView = card
                 card.announceForAccessibility(spokenAnnouncement)
             }.onFailure {
-                pending.decision.set(false)
+                pending.choice = ConfirmChoice.CANCEL
                 pending.latch.countDown()
             }
         }
@@ -395,9 +439,16 @@ class OverlayController(private val service: AccessibilityService) {
         return pendingConfirm?.let { it.latch.count > 0L } ?: false
     }
 
+    fun wasCancelPressed(): Boolean = lastCancelRequested.get()
+
     fun finishConfirmPrompt(accepted: Boolean) {
+        finishConfirmChoice(if (accepted) ConfirmChoice.ALLOW else ConfirmChoice.CANCEL)
+    }
+
+    fun finishConfirmChoice(choice: ConfirmChoice) {
+        if (choice == ConfirmChoice.CANCEL) lastCancelRequested.set(true)
         pendingConfirm?.let { pending ->
-            pending.decision.set(accepted)
+            pending.choice = choice
             pending.latch.countDown()
         }
     }
@@ -405,23 +456,28 @@ class OverlayController(private val service: AccessibilityService) {
     fun awaitConfirmPrompt(
         isStopped: () -> Boolean,
         timeoutMs: Long = 30_000L,
-    ): Boolean {
-        val pending = pendingConfirm ?: return false
+    ): Boolean = awaitConfirmChoice(isStopped, timeoutMs) == ConfirmChoice.ALLOW
+
+    fun awaitConfirmChoice(
+        isStopped: () -> Boolean,
+        timeoutMs: Long = 30_000L,
+    ): ConfirmChoice {
+        val pending = pendingConfirm ?: return ConfirmChoice.CANCEL
         val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(0L)
         return try {
             if (pending.latch.count == 0L) {
-                return pending.decision.get()
+                return pending.choice
             }
             while (System.currentTimeMillis() < deadline) {
                 if (isStopped()) {
-                    pending.decision.set(false)
-                    return false
+                    pending.choice = ConfirmChoice.CANCEL
+                    return ConfirmChoice.CANCEL
                 }
                 if (pending.latch.await(200L, TimeUnit.MILLISECONDS)) {
-                    return pending.decision.get()
+                    return pending.choice
                 }
             }
-            false
+            ConfirmChoice.CANCEL
         } finally {
             if (pendingConfirm === pending) pendingConfirm = null
             mainHandler.post {

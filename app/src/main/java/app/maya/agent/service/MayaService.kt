@@ -32,8 +32,13 @@ import app.maya.agent.core.Action
 import app.maya.agent.core.AgentLoop
 import app.maya.agent.core.AgentRuntime
 import app.maya.agent.core.AppMatcher
+import app.maya.agent.core.ConfirmOutcome
 import app.maya.agent.core.ContactMatcher
+import app.maya.agent.core.ConversationSession
 import app.maya.agent.core.LoopResult
+import app.maya.agent.core.MayaPlanner
+import app.maya.agent.core.PlanDecision
+import app.maya.agent.core.PlannedTask
 import app.maya.agent.core.QuickCommand
 import app.maya.agent.core.QuickIntents
 import app.maya.agent.core.ScreenNode
@@ -41,7 +46,6 @@ import app.maya.agent.core.ScreenTree
 import app.maya.agent.core.SensitiveApps
 import app.maya.agent.core.TargetInfo
 import app.maya.agent.core.VoiceConfirm
-import app.maya.agent.core.VoiceReply
 import app.maya.agent.sarvam.SarvamClient
 import app.maya.agent.sarvam.SarvamException
 import app.maya.agent.voice.AudioIO
@@ -67,6 +71,7 @@ class MayaService : AccessibilityService() {
     private val audioIO = AudioIO()
     private val speechSeq = AtomicLong(0L)
     private val modelTrace = ArrayDeque<String>()
+    private val session = ConversationSession()
     private var wakeDetector: WakeWordDetector? = null
     private var wakeEnabled = false
     private var executor: ActionExecutor? = null
@@ -166,14 +171,14 @@ class MayaService : AccessibilityService() {
         val detector = wakeDetector ?: WakeWordDetector(this) {
             RawLog.log("wake", "triggered running=${running.get()} recording=${recording.get()}")
             mainHandler.post {
-                if (!running.get() && !recording.get()) {
+                if (!running.get() && !recording.get() && !transcribing.get()) {
                     onMascotTapped()
                 } else {
                     resumeWakeWordIfIdle()
                 }
             }
         }.also { wakeDetector = it }
-        if (!running.get() && !recording.get()) {
+        if (!running.get() && !recording.get() && !transcribing.get()) {
             detector.start()
         }
     }
@@ -224,6 +229,7 @@ class MayaService : AccessibilityService() {
         if (!recording.compareAndSet(false, true)) return
         startMicForeground()
         wakeDetector?.pause()
+        session.bumpEpoch()
         stopped.set(false)
         resetModelTrace()
         speechSeq.incrementAndGet()
@@ -462,6 +468,10 @@ class MayaService : AccessibilityService() {
         stopped.set(false)
         if (!speakOutcome) resetModelTrace()
         wakeDetector?.pause()
+        val initialEpoch = session.bumpEpoch()
+        session.resetClarify()
+        session.clearPendingTasks()
+        session.recordUser(goal)
         val currentExecutor = executor ?: ActionExecutor(this) { stopped.get() }.also { executor = it }
         val currentOverlay = overlay
         currentOverlay?.setMood(MascotMood.THINKING)
@@ -473,245 +483,645 @@ class MayaService : AccessibilityService() {
         activeClient = client
         val metrics = resources.displayMetrics
         val savedContacts = readTrustedContacts()
-        RawLog.log("task", "start chars=${goal.length} wantsSpeech=$wantsSpeech trustedCount=${savedContacts.size}")
+        RawLog.log("task", "start chars=${goal.length} wantsSpeech=$wantsSpeech trustedCount=${savedContacts.size} epoch=$initialEpoch")
 
         Thread({
-            val directQuick = QuickIntents.match(goal)
-            val translatedForQuick = if (directQuick == null && apiKey.isNotEmpty() && QuickIntents.needsIndicTranslation(goal)) {
-                val trStart = System.currentTimeMillis()
-                runCatching {
-                    client.translate(goal, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
-                }.onSuccess {
-                    val trMs = System.currentTimeMillis() - trStart
-                    pushModelTrace("mayura:v1 ${trMs}ms")
-                    RawLog.log("translate", "ok ms=$trMs inChars=${goal.length} outChars=${it.length}")
-                }.onFailure { err ->
-                    RawLog.log("translate", "error type=${err.javaClass.simpleName}")
-                }.getOrDefault("")
-            } else {
-                ""
-            }
+            var epoch = initialEpoch
+            var utterance = goal
+            var revisionCount = 0
+            var finalResult = LoopResult("stopped", 0, "Stopped")
+            var lockedAlreadyHandled = false
 
-            if (stopped.get()) {
-                if (activeClient === client) activeClient = null
-                running.set(false)
-                resumeWakeWordIfIdle()
-                return@Thread
-            }
-
-            val quick = directQuick ?: translatedForQuick.takeIf { it.isNotBlank() }?.let { QuickIntents.match(it) }
-            if (quick is QuickCommand.OpenSettings && !ensureUnlocked()) {
-                finishLocked(client, currentOverlay, wantsSpeech, apiKey, onFinished)
-                return@Thread
-            }
-            if (quick != null) {
-                val quickResult = executeQuickIntent(quick)
-                if (quickResult != null) {
-                    if (activeClient === client) activeClient = null
-                    running.set(false)
-                    RawLog.log("quick", "cmd=${quick.javaClass.simpleName} status=${quickResult.status}")
-                    pushModelTrace("quick intent")
-                    mainHandler.post {
-                        currentOverlay?.setMood(MascotMood.WINK, autoResetMs = 2_500L)
-                        Toast.makeText(this, "${quickResult.status}: ${quickResult.summary}", Toast.LENGTH_SHORT).show()
-                        onFinished?.invoke(quickResult)
-                    }
-                    if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
-                        speakBlocking(apiKey, toTanglish(quickResult.summary))
-                    }
-                    resumeWakeWordIfIdle()
-                    return@Thread
-                }
-            }
-
-            if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
-                speechSeq.incrementAndGet()
-                speakAsync(apiKey, "சரி, பண்றேன்.", cacheKey = "on_it_v2")
-            }
-
-            if (!ensureUnlocked()) {
-                finishLocked(client, currentOverlay, wantsSpeech, apiKey, onFinished)
-                return@Thread
-            }
-
-            val deviceContacts = readDeviceContacts()
-            val contactMatch = ContactMatcher.match(goal, savedContacts.toList() + deviceContacts)
-            val effectiveGoal = contactMatch.correctedText
-            if (deviceContacts.isNotEmpty() || contactMatch.matchedNames.isNotEmpty()) {
-                RawLog.log("contacts", "localCount=${deviceContacts.size} matched=${contactMatch.matchedNames.size}")
-            }
-            val routingContacts = savedContacts + contactMatch.matchedNames
-
-            preOpenTargetApp(effectiveGoal, currentExecutor, routingContacts)
-
-            var liveNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
-            val runtime = object : AgentRuntime {
-                override fun captureTree(): ScreenTree {
-                    val prev = liveNodes.values.toList()
-                    val captured = currentExecutor.captureScreen()
-                    liveNodes = captured.liveNodes
-                    currentExecutor.recycleLiveNodes(prev)
-                    return captured.tree
-                }
-
-                override fun askModel(systemPrompt: String, userPrompt: String): String {
-                    val llmStart = System.currentTimeMillis()
-                    RawLog.log("llm_req", "chars=${userPrompt.length}")
-                    val reply = client.chat(
-                        systemPrompt,
-                        userPrompt,
-                        model = SarvamClient.MODEL_CONVERSATIONS,
-                        maxTokens = ACTION_MAX_TOKENS,
-                        disableReasoning = true,
-                    )
-                    val llmMs = System.currentTimeMillis() - llmStart
-                    pushModelTrace("105b-conv ${llmMs}ms")
-                    RawLog.log("llm_res", "ms=$llmMs chars=${reply.length}")
-                    return reply
-                }
-
-                override fun askVision(systemPrompt: String, userPrompt: String): String? {
-                    if (currentExecutor.isForegroundSensitive()) {
-                        RawLog.log("vision", "skip reason=sensitive")
-                        return null
-                    }
-                    val imageBytes = captureScreenshotJpeg() ?: return null
-                    val vStart = System.currentTimeMillis()
-                    RawLog.log("vision_req", "bytes=${imageBytes.size} chars=${userPrompt.length}")
-                    val reply = client.chatWithScreenshot(systemPrompt, userPrompt, imageBytes)
-                    val vMs = System.currentTimeMillis() - vStart
-                    pushModelTrace("qwen38-27b ${vMs}ms")
-                    RawLog.log("vision_res", "ms=$vMs chars=${reply.length}")
-                    return reply
-                }
-
-                override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? {
-                    return try {
-                        val state = JSONObject()
-                            .put("package", tree.packageName)
-                            .put("action", action.toString())
-                            .put("label", target?.label.orEmpty())
-                            .put("viewId", target?.viewId.orEmpty())
-                            .put("role", target?.role.orEmpty())
-                        val riskQuestion = JSONObject()
-                            .put("type", "noul")
-                            .put("instructions", "Is tapping this element risky, irreversible, or financially sensitive?")
-                        val questions = JSONObject()
-                            .put(RISK_QUESTION, riskQuestion)
-                        val pStart = System.currentTimeMillis()
-                        val decision = client.decide(state, questions)
-                        val score = decision.probabilityYes(RISK_QUESTION)
-                        val pMs = System.currentTimeMillis() - pStart
-                        val scoreLabel = score?.let { "%.2f".format(it) } ?: "null"
-                        pushModelTrace("prism $scoreLabel ${pMs}ms")
-                        RawLog.log("prism", "ms=$pMs score=$score pkg=${tree.packageName}")
-                        if (score == null) {
-                            val obj = decision.answers[RISK_QUESTION]
-                            val sub = obj?.keys()?.asSequence()?.joinToString(",").orEmpty()
-                            val probs = obj?.optJSONObject("probabilities")?.keys()?.asSequence()?.joinToString(",").orEmpty()
-                            RawLog.log("prism", "null keys=${decision.answers.keys.joinToString(",")} sub=$sub probs=$probs")
+            try {
+                while (!stopped.get() && session.isCurrentEpoch(epoch)) {
+                    activeClient = client
+                    val directQuick = QuickIntents.match(utterance)
+                    if (directQuick != null) {
+                        if (directQuick is QuickCommand.OpenSettings && !ensureUnlocked()) {
+                            lockedAlreadyHandled = true
+                            finishLocked(client, currentOverlay, wantsSpeech, apiKey, onFinished)
+                            return@Thread
                         }
-                        score
-                    } catch (e: SarvamException) {
-                        RawLog.log("prism", "error status=${e.statusCode}")
-                        null
-                    } catch (e: Exception) {
-                        RawLog.log("prism", "error type=${e.javaClass.simpleName}")
-                        null
+                        val quickResult = executeQuickIntent(directQuick)
+                        if (quickResult != null) {
+                            RawLog.log("quick", "cmd=${directQuick.javaClass.simpleName} status=${quickResult.status}")
+                            pushModelTrace("quick intent")
+                            session.updateContext(outcome = quickResult.summary)
+                            finalResult = quickResult
+                            val cue = formatOutcomeSpeech(quickResult)
+                            session.recordMaya(cue)
+                            postTaskResult(currentOverlay, quickResult, null)
+                            if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get() && session.isCurrentEpoch(epoch)) {
+                                speakBlocking(apiKey, cue, pace = CONFIRM_TTS_PACE)
+                                val followUp = listenFollowUpWindow(apiKey, savedContacts, epoch)
+                                if (followUp != null && !stopped.get()) {
+                                    epoch = session.bumpEpoch()
+                                    revisionCount = 0
+                                    session.resetClarify()
+                                    session.recordUser(followUp)
+                                    utterance = followUp
+                                    currentOverlay?.setMood(MascotMood.THINKING)
+                                    continue
+                                }
+                            }
+                            mainHandler.post { onFinished?.invoke(quickResult) }
+                            return@Thread
+                        }
                     }
-                }
 
-                override fun confirm(prompt: String): Boolean {
-                    return confirm(prompt, allowAutoSend = false)
-                }
+                    if (apiKey.isEmpty()) {
+                        finalResult = LoopResult("parse_error", 0, "Missing Sarvam API key")
+                        break
+                    }
 
-                override fun confirm(prompt: String, allowAutoSend: Boolean): Boolean {
-                    val overlayCtrl = currentOverlay ?: return false
-                    return runConfirmInteraction(overlayCtrl, client, apiKey, prompt, allowAutoSend, wantsSpeech)
-                }
+                    val deviceContacts = readDeviceContacts()
+                    val contactMatch = ContactMatcher.match(utterance, savedContacts.toList() + deviceContacts)
+                    if (deviceContacts.isNotEmpty() || contactMatch.matchedNames.isNotEmpty()) {
+                        RawLog.log("contacts", "localCount=${deviceContacts.size} matched=${contactMatch.matchedNames.size}")
+                    }
 
-                override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
-                    val pkg = snapshot?.packageName.orEmpty()
-                    val live = snapshot?.let { liveNodes[it.id] }
-                    val ok = currentExecutor.execute(
-                        action = action,
-                        snapshot = snapshot,
-                        liveNode = live,
-                        screenWidth = metrics.widthPixels,
-                        screenHeight = metrics.heightPixels,
+                    val fgPkg = currentExecutor.currentPackageName()
+                    val plannerStart = System.currentTimeMillis()
+                    val plannerPrompt = MayaPlanner.buildUserPrompt(
+                        utterance = utterance,
+                        sessionSummary = session.formatForPrompt(),
+                        matchedContacts = contactMatch.matchedNames,
+                        foregroundPackage = fgPkg,
+                        activeDraftOverride = if (revisionCount > 0) session.activeDraft else null,
                     )
-                    if (action !is Action.Wait) {
-                        RawLog.log(
-                            "execute",
-                            "action=${action.javaClass.simpleName} pkg=$pkg role=${snapshot?.role.orEmpty()} click=${snapshot?.clickable} edit=${snapshot?.editable} hasId=${!snapshot?.viewId.isNullOrBlank()} hasContact=${!snapshot?.activeContact.isNullOrBlank()} ok=$ok abort=${currentExecutor.lastAbortReason.orEmpty()}",
-                        )
+                    val decision = try {
+                        var rawPlan: String
+                        try {
+                            rawPlan = client.chat(
+                                MayaPlanner.SYSTEM_PROMPT,
+                                plannerPrompt,
+                                model = SarvamClient.MODEL_CONVERSATIONS,
+                                maxTokens = MayaPlanner.MAX_TOKENS,
+                                disableReasoning = true,
+                            )
+                        } catch (e: SarvamException) {
+                            if (e.statusCode == 502 && e.message == "truncated reply" && !stopped.get() && session.isCurrentEpoch(epoch)) {
+                                RawLog.log("planner", "truncate_retry")
+                                rawPlan = client.chat(
+                                    MayaPlanner.SYSTEM_PROMPT,
+                                    plannerPrompt,
+                                    model = SarvamClient.MODEL_CONVERSATIONS,
+                                    maxTokens = MayaPlanner.MAX_TOKENS,
+                                    disableReasoning = true,
+                                )
+                            } else {
+                                throw e
+                            }
+                        }
+                        val planMs = System.currentTimeMillis() - plannerStart
+                        pushModelTrace("planner ${planMs}ms")
+                        val parsed = MayaPlanner.parse(rawPlan)
+                        RawLog.log("planner", "ms=$planMs type=${parsed?.javaClass?.simpleName ?: "null"}")
+                        parsed
+                    } catch (e: SarvamException) {
+                        if (e.statusCode == 499 || stopped.get() || !session.isCurrentEpoch(epoch)) {
+                            finalResult = LoopResult("stopped", 0, "Stopped")
+                        } else {
+                            finalResult = LoopResult("api_error", 0, "Sarvam API ${e.statusCode}")
+                        }
+                        RawLog.log("planner", "error status=${e.statusCode}")
+                        break
+                    } catch (_: UnknownHostException) {
+                        finalResult = LoopResult("offline", 0, "No internet connection")
+                        RawLog.log("planner", "error offline")
+                        break
+                    } catch (e: Exception) {
+                        finalResult = if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+                            LoopResult("stopped", 0, "Stopped")
+                        } else {
+                            LoopResult("api_error", 0, e.message?.take(60) ?: "Request failed")
+                        }
+                        RawLog.log("planner", "error type=${e.javaClass.simpleName}")
+                        break
                     }
-                    return ok
+
+                    if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+                        finalResult = LoopResult("stopped", 0, "Stopped")
+                        break
+                    }
+
+                    val resolvedDecision = decision ?: run {
+                        if (revisionCount > 0) {
+                            PlanDecision.Ask("Enna maathanum? Konjam clear-a sollunga.")
+                        } else if (contactMatch.matchedNames.size == 1 || !looksLikeAmbiguousMessage(utterance)) {
+                            PlanDecision.RunTasks(
+                                listOf(
+                                    PlannedTask(
+                                        goal = contactMatch.correctedText,
+                                        contact = contactMatch.matchedNames.singleOrNull(),
+                                    ),
+                                ),
+                            )
+                        } else {
+                            PlanDecision.Ask("Puriyala, konjam detail-a sollunga?")
+                        }
+                    }
+
+                    when (resolvedDecision) {
+                        is PlanDecision.Reply -> {
+                            finalResult = LoopResult("done", 0, resolvedDecision.spoken)
+                            session.recordMaya(resolvedDecision.spoken)
+                            session.updateContext(outcome = resolvedDecision.spoken)
+                            postTaskResult(currentOverlay, finalResult, null)
+                            if (wantsSpeech && !stopped.get() && session.isCurrentEpoch(epoch)) {
+                                speakBlocking(apiKey, resolvedDecision.spoken, pace = CONFIRM_TTS_PACE)
+                                val followUp = listenFollowUpWindow(apiKey, savedContacts, epoch)
+                                if (followUp != null && !stopped.get()) {
+                                    epoch = session.bumpEpoch()
+                                    revisionCount = 0
+                                    session.resetClarify()
+                                    session.recordUser(followUp)
+                                    utterance = followUp
+                                    currentOverlay?.setMood(MascotMood.THINKING)
+                                    continue
+                                }
+                            }
+                            mainHandler.post { onFinished?.invoke(finalResult) }
+                            return@Thread
+                        }
+                        is PlanDecision.Ask -> {
+                            if (!session.nextClarify()) {
+                                finalResult = LoopResult("needs_input", 0, resolvedDecision.question)
+                                break
+                            }
+                            val promptText = formatAskText(resolvedDecision.question, resolvedDecision.candidates)
+                            session.recordMaya(promptText)
+                            val answer = promptAndListenUser(
+                                overlayCtrl = currentOverlay,
+                                client = client,
+                                apiKey = apiKey,
+                                cardText = promptText,
+                                spokenText = promptText,
+                                savedContacts = savedContacts,
+                                epoch = epoch,
+                                wantsSpeech = wantsSpeech,
+                            )
+                            if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+                                finalResult = LoopResult("stopped", 0, "Stopped")
+                                break
+                            }
+                            if (answer.isNullOrBlank()) {
+                                finalResult = LoopResult("needs_input", 0, resolvedDecision.question)
+                                break
+                            }
+                            session.recordUser(answer)
+                            utterance = answer
+                            epoch = session.bumpEpoch()
+                            continue
+                        }
+                        is PlanDecision.RunTasks -> {
+                            session.setPendingTasks(resolvedDecision.tasks)
+                            if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get() && session.isCurrentEpoch(epoch)) {
+                                speechSeq.incrementAndGet()
+                                val ackText = resolvedDecision.spokenAck.ifBlank { "சரி, பண்றேன்." }
+                                val ackKey = if (resolvedDecision.spokenAck.isBlank()) "on_it_v2" else null
+                                speakAsync(apiKey, ackText, cacheKey = ackKey)
+                            }
+                            var revisedNext: String? = null
+                            var completedSummary = resolvedDecision.spokenAck.ifBlank { "Done" }
+                            while (!stopped.get() && session.isCurrentEpoch(epoch)) {
+                                val task = session.popNextTask() ?: break
+                                if (task.quick != null) {
+                                    if (task.quick is QuickCommand.OpenSettings && !ensureUnlocked()) {
+                                        lockedAlreadyHandled = true
+                                        finishLocked(client, currentOverlay, wantsSpeech, apiKey, onFinished)
+                                        return@Thread
+                                    }
+                                    val qRes = executeQuickIntent(task.quick)
+                                    if (qRes == null) {
+                                        finalResult = LoopResult("execute_failed", 0, "Action failed")
+                                        session.clearPendingTasks()
+                                        break
+                                    }
+                                    finalResult = qRes
+                                    completedSummary = qRes.summary
+                                    session.updateContext(outcome = qRes.summary)
+                                    continue
+                                }
+
+                                if (!ensureUnlocked()) {
+                                    lockedAlreadyHandled = true
+                                    finishLocked(client, currentOverlay, wantsSpeech, apiKey, onFinished)
+                                    return@Thread
+                                }
+
+                                task.app?.let { openPlannedApp(it, currentExecutor, epoch) }
+                                val keepPrior = revisionCount > 0
+                                session.updateContext(
+                                    app = task.app ?: if (keepPrior) session.activeApp else null,
+                                    contact = task.contact ?: if (keepPrior) session.activeContact else null,
+                                    draft = task.draft ?: if (keepPrior) session.activeDraft else null,
+                                )
+
+                                var liveNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
+                                val activeEpoch = epoch
+                                val runtime = object : AgentRuntime {
+                                    override fun captureTree(): ScreenTree {
+                                        val prev = liveNodes.values.toList()
+                                        val captured = currentExecutor.captureScreen()
+                                        liveNodes = captured.liveNodes
+                                        currentExecutor.recycleLiveNodes(prev)
+                                        return captured.tree
+                                    }
+
+                                    override fun askModel(systemPrompt: String, userPrompt: String): String {
+                                        val llmStart = System.currentTimeMillis()
+                                        RawLog.log("llm_req", "chars=${userPrompt.length}")
+                                        val reply = client.chat(
+                                            systemPrompt,
+                                            userPrompt,
+                                            model = SarvamClient.MODEL_CONVERSATIONS,
+                                            maxTokens = ACTION_MAX_TOKENS,
+                                            disableReasoning = true,
+                                        )
+                                        val llmMs = System.currentTimeMillis() - llmStart
+                                        pushModelTrace("105b-conv ${llmMs}ms")
+                                        RawLog.log("llm_res", "ms=$llmMs chars=${reply.length}")
+                                        return reply
+                                    }
+
+                                    override fun askVision(systemPrompt: String, userPrompt: String): String? {
+                                        if (currentExecutor.isForegroundSensitive()) {
+                                            RawLog.log("vision", "skip reason=sensitive")
+                                            return null
+                                        }
+                                        val imageBytes = captureScreenshotJpeg() ?: return null
+                                        val vStart = System.currentTimeMillis()
+                                        RawLog.log("vision_req", "bytes=${imageBytes.size} chars=${userPrompt.length}")
+                                        val reply = client.chatWithScreenshot(systemPrompt, userPrompt, imageBytes)
+                                        val vMs = System.currentTimeMillis() - vStart
+                                        pushModelTrace("qwen38-27b ${vMs}ms")
+                                        RawLog.log("vision_res", "ms=$vMs chars=${reply.length}")
+                                        return reply
+                                    }
+
+                                    override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? {
+                                        return try {
+                                            val state = JSONObject()
+                                                .put("package", tree.packageName)
+                                                .put("action", action.toString())
+                                                .put("label", target?.label.orEmpty())
+                                                .put("viewId", target?.viewId.orEmpty())
+                                                .put("role", target?.role.orEmpty())
+                                            val riskQuestion = JSONObject()
+                                                .put("type", "noul")
+                                                .put("instructions", "Is tapping this element risky, irreversible, or financially sensitive?")
+                                            val questions = JSONObject()
+                                                .put(RISK_QUESTION, riskQuestion)
+                                            val pStart = System.currentTimeMillis()
+                                            val decision = client.decide(state, questions)
+                                            val score = decision.probabilityYes(RISK_QUESTION)
+                                            val pMs = System.currentTimeMillis() - pStart
+                                            val scoreLabel = score?.let { "%.2f".format(it) } ?: "null"
+                                            pushModelTrace("prism $scoreLabel ${pMs}ms")
+                                            RawLog.log("prism", "ms=$pMs score=$score pkg=${tree.packageName}")
+                                            score
+                                        } catch (e: SarvamException) {
+                                            RawLog.log("prism", "error status=${e.statusCode}")
+                                            null
+                                        } catch (e: Exception) {
+                                            RawLog.log("prism", "error type=${e.javaClass.simpleName}")
+                                            null
+                                        }
+                                    }
+
+                                    override fun confirm(prompt: String): Boolean {
+                                        return confirmAction(prompt, allowAutoSend = false, allowRevise = false) == ConfirmOutcome.Approve
+                                    }
+
+                                    override fun confirm(prompt: String, allowAutoSend: Boolean): Boolean {
+                                        return confirmAction(prompt, allowAutoSend = allowAutoSend, allowRevise = false) == ConfirmOutcome.Approve
+                                    }
+
+                                    override fun confirmAction(
+                                        prompt: String,
+                                        allowAutoSend: Boolean,
+                                        allowRevise: Boolean,
+                                    ): ConfirmOutcome {
+                                        val overlayCtrl = currentOverlay ?: return ConfirmOutcome.Deny
+                                        return runConfirmInteraction(
+                                            overlayCtrl = overlayCtrl,
+                                            client = client,
+                                            apiKey = apiKey,
+                                            prompt = prompt,
+                                            allowAutoSend = allowAutoSend,
+                                            allowRevise = allowRevise,
+                                            wantsSpeech = wantsSpeech,
+                                            savedContacts = savedContacts,
+                                            epoch = activeEpoch,
+                                        )
+                                    }
+
+                                    override fun askUser(question: String): String? {
+                                        if (!session.nextClarify()) return null
+                                        session.recordMaya(question)
+                                        val answer = promptAndListenUser(
+                                            overlayCtrl = currentOverlay,
+                                            client = client,
+                                            apiKey = apiKey,
+                                            cardText = question,
+                                            spokenText = question,
+                                            savedContacts = savedContacts,
+                                            epoch = activeEpoch,
+                                            wantsSpeech = wantsSpeech,
+                                        )
+                                        if (!answer.isNullOrBlank()) session.recordUser(answer)
+                                        return answer
+                                    }
+
+                                    override fun isEpochCurrent(): Boolean = session.isCurrentEpoch(activeEpoch)
+
+                                    override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                                        val pkg = snapshot?.packageName.orEmpty()
+                                        val live = snapshot?.let { liveNodes[it.id] }
+                                        val ok = currentExecutor.execute(
+                                            action = action,
+                                            snapshot = snapshot,
+                                            liveNode = live,
+                                            screenWidth = metrics.widthPixels,
+                                            screenHeight = metrics.heightPixels,
+                                        )
+                                        if (action !is Action.Wait) {
+                                            RawLog.log(
+                                                "execute",
+                                                "action=${action.javaClass.simpleName} pkg=$pkg role=${snapshot?.role.orEmpty()} click=${snapshot?.clickable} edit=${snapshot?.editable} hasId=${!snapshot?.viewId.isNullOrBlank()} hasContact=${!snapshot?.activeContact.isNullOrBlank()} ok=$ok abort=${currentExecutor.lastAbortReason.orEmpty()}",
+                                            )
+                                        }
+                                        return ok
+                                    }
+
+                                    override fun isSensitiveApp(appName: String): Boolean = currentExecutor.isSensitiveAppQuery(appName)
+
+                                    override fun wasSensitiveAbort(): Boolean = currentExecutor.lastSensitiveAbort
+
+                                    override fun lastAbortReason(): String? = currentExecutor.lastAbortReason
+
+                                    override fun isStopped(): Boolean = stopped.get()
+                                }
+
+                                val loopContacts = listOfNotNull(task.contact).ifEmpty { contactMatch.matchedNames }
+                                val resolvedExpectedContact = task.contact ?: contactMatch.matchedNames.singleOrNull()
+                                val taskResult = AgentLoop(
+                                    runtime = runtime,
+                                    trustedContacts = savedContacts,
+                                    matchedContacts = loopContacts,
+                                    expectedContact = resolvedExpectedContact,
+                                    maxClarifyTurns = session.remainingClarify(),
+                                    screenWidth = metrics.widthPixels,
+                                    screenHeight = metrics.heightPixels,
+                                    settleMs = 350L,
+                                    onEvent = { ev -> RawLog.log("agent", ev.replace(OPEN_EVENT_REGEX, "Open")) },
+                                ).run(task.goal)
+                                finalResult = taskResult
+
+                                when (taskResult.status) {
+                                    "revise" -> {
+                                        if (revisionCount >= MAX_REVISE_LOOPS) {
+                                            finalResult = LoopResult("denied", taskResult.steps, "Cancelled")
+                                            session.clearPendingTasks()
+                                            break
+                                        }
+                                        revisionCount++
+                                        session.recordUser(taskResult.summary)
+                                        session.clearPendingTasks()
+                                        revisedNext = taskResult.summary
+                                        break
+                                    }
+                                    "done" -> {
+                                        completedSummary = taskResult.summary
+                                        session.updateContext(outcome = taskResult.summary)
+                                    }
+                                    else -> {
+                                        session.clearPendingTasks()
+                                        break
+                                    }
+                                }
+                            }
+
+                            if (revisedNext != null && !stopped.get()) {
+                                epoch = session.bumpEpoch()
+                                utterance = revisedNext!!
+                                currentOverlay?.setMood(MascotMood.THINKING)
+                                continue
+                            }
+
+                            if (finalResult.status == "done" && resolvedDecision.tasks.size > 1) {
+                                finalResult = finalResult.copy(summary = completedSummary.ifBlank { "Done" })
+                            }
+                            if (finalResult.status == "done" && wantsSpeech && apiKey.isNotEmpty() && !stopped.get() && session.isCurrentEpoch(epoch)) {
+                                val speakText = formatOutcomeSpeech(finalResult)
+                                session.recordMaya(speakText)
+                                postTaskResult(currentOverlay, finalResult, null)
+                                speakBlocking(
+                                    apiKey = apiKey,
+                                    text = speakText,
+                                    cacheKey = outcomeCacheKey(finalResult),
+                                    pace = if (outcomeCacheKey(finalResult) == null) CONFIRM_TTS_PACE else 1.0,
+                                )
+                                val followUp = listenFollowUpWindow(apiKey, savedContacts, epoch)
+                                if (followUp != null && !stopped.get()) {
+                                    epoch = session.bumpEpoch()
+                                    revisionCount = 0
+                                    session.resetClarify()
+                                    session.recordUser(followUp)
+                                    utterance = followUp
+                                    currentOverlay?.setMood(MascotMood.THINKING)
+                                    continue
+                                }
+                                mainHandler.post { onFinished?.invoke(finalResult) }
+                                return@Thread
+                            }
+                            break
+                        }
+                    }
                 }
-
-                override fun isSensitiveApp(appName: String): Boolean = currentExecutor.isSensitiveAppQuery(appName)
-
-                override fun wasSensitiveAbort(): Boolean = currentExecutor.lastSensitiveAbort
-
-                override fun lastAbortReason(): String? = currentExecutor.lastAbortReason
-
-                override fun isStopped(): Boolean = stopped.get()
-            }
-
-            val result = try {
-                AgentLoop(
-                    runtime = runtime,
-                    trustedContacts = savedContacts,
-                    matchedContacts = contactMatch.matchedNames,
-                    screenWidth = metrics.widthPixels,
-                    screenHeight = metrics.heightPixels,
-                    settleMs = 350L,
-                    onEvent = { RawLog.log("agent", it) },
-                ).run(effectiveGoal)
             } finally {
                 if (activeClient === client) activeClient = null
-                running.set(false)
+                if (!lockedAlreadyHandled) {
+                    running.set(false)
+                    resumeWakeWordIfIdle()
+                }
             }
 
-            mainHandler.post {
-                RawLog.log("result", "status=${result.status} steps=${result.steps}")
-                if (result.status == "masked") pushModelTrace("masked")
-                val endMood = when (result.status) {
-                    "done" -> MascotMood.DONE
-                    "masked" -> MascotMood.GUARD
-                    "stopped" -> MascotMood.PUFF
-                    "denied", "max_steps" -> MascotMood.DEADPAN
-                    "parse_error" -> MascotMood.CONFUSED
-                    else -> MascotMood.ERROR
-                }
-                currentOverlay?.setMood(endMood, autoResetMs = 2_500L)
-                Toast.makeText(this, "${result.status}: ${result.summary}", Toast.LENGTH_SHORT).show()
-                onFinished?.invoke(result)
-            }
-            if (wantsSpeech && result.summary.isNotBlank() && result.status != "stopped" && !stopped.get()) {
-                val online = result.status != "offline" && result.status != "api_error"
-                val cacheKey = when {
-                    result.status == "done" && result.summary.equals("Message sent", ignoreCase = true) -> "msg_sent_v2"
-                    result.status == "denied" -> "cancelled_v2"
-                    result.status == "offline" -> "offline_v2"
-                    result.status == "masked" -> "masked_v2"
-                    result.status == "stuck" -> "stuck_v2"
-                    result.status == "max_steps" -> "max_steps_v2"
-                    result.status == "execute_failed" -> "exec_fail_v2"
-                    else -> null
-                }
-                val tone = if (result.status == "done") null else AudioIO.Tone.ERROR
+            if (lockedAlreadyHandled) return@Thread
+
+            postTaskResult(currentOverlay, finalResult, onFinished)
+            if (wantsSpeech && finalResult.summary.isNotBlank() && finalResult.status != "stopped" && !stopped.get()) {
+                val online = finalResult.status != "offline" && finalResult.status != "api_error"
+                val cacheKey = outcomeCacheKey(finalResult)
+                val tone = if (finalResult.status == "done") null else AudioIO.Tone.ERROR
+                val speakText = formatOutcomeSpeech(finalResult)
+                session.recordMaya(speakText)
                 speakBlocking(
                     apiKey = if (online) apiKey else "",
-                    text = toTanglish(result.summary),
+                    text = speakText,
                     cacheKey = cacheKey,
                     fallbackTone = tone,
                     pace = if (cacheKey == null) CONFIRM_TTS_PACE else 1.0,
                 )
             }
-            resumeWakeWordIfIdle()
         }, "maya-agent-loop").start()
         return true
+    }
+
+    private fun postTaskResult(
+        currentOverlay: OverlayController?,
+        result: LoopResult,
+        onFinished: ((LoopResult) -> Unit)?,
+    ) {
+        mainHandler.post {
+            RawLog.log("result", "status=${result.status} steps=${result.steps}")
+            if (result.status == "masked") pushModelTrace("masked")
+            val endMood = when (result.status) {
+                "done" -> MascotMood.DONE
+                "masked", "locked" -> MascotMood.GUARD
+                "stopped" -> MascotMood.PUFF
+                "denied", "max_steps" -> MascotMood.DEADPAN
+                "parse_error", "needs_input" -> MascotMood.CONFUSED
+                else -> MascotMood.ERROR
+            }
+            currentOverlay?.setMood(endMood, autoResetMs = 2_500L)
+            Toast.makeText(this, "${result.status}: ${result.summary}", Toast.LENGTH_SHORT).show()
+            onFinished?.invoke(result)
+        }
+    }
+
+    private fun formatAskText(question: String, candidates: List<String>): String {
+        val clean = question.trim()
+        if (candidates.size in 2..3) {
+            return "$clean (${candidates.joinToString(" / ")})"
+        }
+        return clean
+    }
+
+    private fun looksLikeAmbiguousMessage(text: String): Boolean {
+        val lower = text.lowercase()
+        return listOf("message", "msg", "whatsapp", "anuppu", "bhejo", "pampu", "tell ", "text ").any { lower.contains(it) }
+    }
+
+    private fun promptAndListenUser(
+        overlayCtrl: OverlayController?,
+        client: SarvamClient,
+        apiKey: String,
+        cardText: String,
+        spokenText: String,
+        savedContacts: Set<String>,
+        epoch: Long,
+        wantsSpeech: Boolean,
+    ): String? {
+        if (stopped.get() || !session.isCurrentEpoch(epoch)) return null
+        val canRecord = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (overlayCtrl != null) {
+            overlayCtrl.startConfirmPrompt(
+                message = cardText,
+                spokenAnnouncement = spokenText,
+                showAllowButton = false,
+                showReplyButton = true,
+                isStopped = { stopped.get() || !session.isCurrentEpoch(epoch) },
+            )
+        }
+        try {
+            if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get() && session.isCurrentEpoch(epoch)) {
+                speakBlocking(
+                    apiKey = apiKey,
+                    text = spokenText,
+                    stopIf = { !session.isCurrentEpoch(epoch) || (overlayCtrl != null && !overlayCtrl.isConfirmPending()) },
+                    pace = CONFIRM_TTS_PACE,
+                )
+            }
+            if (stopped.get() || !session.isCurrentEpoch(epoch)) return null
+            if (!canRecord) {
+                overlayCtrl?.awaitConfirmChoice({ stopped.get() || !session.isCurrentEpoch(epoch) }, timeoutMs = 20_000L)
+                return null
+            }
+            Thread.sleep(150L)
+            if (stopped.get() || !session.isCurrentEpoch(epoch)) return null
+            val choiceIfEarly = if (overlayCtrl != null && !overlayCtrl.isConfirmPending()) {
+                overlayCtrl.awaitConfirmChoice({ stopped.get() || !session.isCurrentEpoch(epoch) }, timeoutMs = 1L)
+            } else {
+                null
+            }
+            if (choiceIfEarly == ConfirmChoice.CANCEL) return null
+            val transcript = captureAndTranscribe(
+                client = client,
+                savedContacts = savedContacts,
+                maxDurationMs = 8_000L,
+                noSpeechTimeoutMs = 5_500L,
+                isCancelled = {
+                    stopped.get() || !session.isCurrentEpoch(epoch) ||
+                        (overlayCtrl != null && overlayCtrl.wasCancelPressed())
+                },
+                logPrefix = "ask",
+            )
+            if (overlayCtrl != null && overlayCtrl.wasCancelPressed()) return null
+            return transcript?.takeIf { it.isNotBlank() }
+        } finally {
+            overlayCtrl?.cancelConfirm()
+        }
+    }
+
+    private fun listenFollowUpWindow(
+        apiKey: String,
+        savedContacts: Set<String>,
+        epoch: Long,
+    ): String? {
+        if (stopped.get() || !session.isCurrentEpoch(epoch)) return null
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
+        Thread.sleep(150L)
+        if (stopped.get() || !session.isCurrentEpoch(epoch)) return null
+        overlay?.setMood(MascotMood.LISTENING)
+        val prevClient = activeClient
+        val followClient = SarvamClient(apiKey = apiKey, isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) })
+        activeClient = followClient
+        return try {
+            val raw = captureAndTranscribe(
+                client = followClient,
+                savedContacts = savedContacts,
+                maxDurationMs = 8_000L,
+                noSpeechTimeoutMs = FOLLOW_UP_WINDOW_MS,
+                isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) },
+                logPrefix = "followup",
+            )
+            raw?.takeIf { AppMatcher.isUsableCommand(it) }
+        } finally {
+            if (activeClient === followClient) activeClient = prevClient
+            if (!stopped.get() && session.isCurrentEpoch(epoch)) {
+                overlay?.setMood(MascotMood.IDLE)
+            }
+        }
+    }
+
+    private fun captureAndTranscribe(
+        client: SarvamClient,
+        savedContacts: Set<String>,
+        maxDurationMs: Long,
+        noSpeechTimeoutMs: Long,
+        isCancelled: () -> Boolean,
+        logPrefix: String,
+    ): String? {
+        RawLog.log("${logPrefix}_mic", "start maxMs=$maxDurationMs noSpeechMs=$noSpeechTimeoutMs")
+        val result = audioIO.recordWav(
+            context = this,
+            maxDurationMs = maxDurationMs,
+            noSpeechTimeoutMs = noSpeechTimeoutMs,
+            isCancelled = isCancelled,
+            onStats = { RawLog.log("${logPrefix}_mic_stats", it) },
+        )
+        val audio = result as? AudioIO.RecordResult.Audio
+        RawLog.log("${logPrefix}_mic", "end bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName}")
+        if (audio == null || isCancelled()) return null
+        return runCatching {
+            val text = client.transcribe(audio.wav, mode = "translit", keyterms = buildSttKeyterms(savedContacts))
+            RawLog.log("${logPrefix}_stt", "chars=${text.length}")
+            text.trim()
+        }.onFailure { err ->
+            RawLog.log("${logPrefix}_stt", "error type=${err.javaClass.simpleName}")
+        }.getOrNull()
     }
 
     private fun ensureUnlocked(): Boolean {
@@ -748,7 +1158,7 @@ class MayaService : AccessibilityService() {
         if (wantsSpeech && !stopped.get()) {
             speakBlocking(
                 apiKey = apiKey,
-                text = toTanglish(result.summary),
+                text = formatOutcomeSpeech(result),
                 fallbackTone = AudioIO.Tone.ERROR,
                 pace = CONFIRM_TTS_PACE,
             )
@@ -756,20 +1166,22 @@ class MayaService : AccessibilityService() {
         resumeWakeWordIfIdle()
     }
 
-    private fun preOpenTargetApp(
-        goal: String,
-        currentExecutor: ActionExecutor,
-        knownContacts: Set<String>,
-    ) {
-        if (stopped.get()) return
-        val target = AppMatcher.findTargetApp(goal, currentExecutor.listLaunchableApps(), knownContacts) ?: return
+    private fun openPlannedApp(appQuery: String, currentExecutor: ActionExecutor, epoch: Long) {
+        if (stopped.get() || !session.isCurrentEpoch(epoch)) return
+        val clean = appQuery.trim().lowercase()
+        if (clean.isEmpty()) return
+        val target = currentExecutor.listLaunchableApps().firstOrNull { app ->
+            app.packageName.equals(clean, ignoreCase = true) ||
+                app.label.trim().equals(clean, ignoreCase = true)
+        } ?: return
         if (SensitiveApps.isSensitive(target.packageName, readExtraSensitiveApps())) return
         val prevPkg = currentExecutor.currentPackageName()
         if (prevPkg == target.packageName) return
-        RawLog.log("preopen", "pkg=${target.packageName}")
+        if (stopped.get() || !session.isCurrentEpoch(epoch)) return
+        RawLog.log("preopen", "pkg=${target.packageName} source=planner")
         if (!currentExecutor.openPackageComponent(target.packageName, target.activityName)) return
         val deadline = System.currentTimeMillis() + AgentLoop.OPEN_SETTLE_MS
-        while (System.currentTimeMillis() < deadline && !stopped.get()) {
+        while (System.currentTimeMillis() < deadline && !stopped.get() && session.isCurrentEpoch(epoch)) {
             Thread.sleep(150L)
             val cur = currentExecutor.currentPackageName()
             if (cur == target.packageName || (cur == "android" && prevPkg != "android")) break
@@ -787,23 +1199,34 @@ class MayaService : AccessibilityService() {
         apiKey: String,
         prompt: String,
         allowAutoSend: Boolean,
+        allowRevise: Boolean,
         wantsSpeech: Boolean,
-    ): Boolean {
+        savedContacts: Set<String>,
+        epoch: Long,
+    ): ConfirmOutcome {
         val isWhatsAppSend = allowAutoSend || prompt.startsWith("[whatsapp] Send to ")
         val voiceGrace = isWhatsAppSend && wantsSpeech && apiKey.isNotEmpty() &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val cardPrompt = if (voiceGrace) "$prompt\n(Say send or cancel, or tap below)" else prompt
+        val cardPrompt = if (voiceGrace) "$prompt\n(Say send, cancel, or a change)" else prompt
         val spokenPrompt = if (isWhatsAppSend) {
             formatMessagePreviewSpeech(prompt)
         } else {
             "${formatConfirmForSpeech(prompt)} Allow இல்ல cancel?"
         }
         val allowText = if (isWhatsAppSend) "Send" else "Allow"
-        if (!overlayCtrl.startConfirmPrompt(cardPrompt, spokenPrompt, allowLabel = allowText) { stopped.get() }) {
+        if (!overlayCtrl.startConfirmPrompt(
+                message = cardPrompt,
+                spokenAnnouncement = spokenPrompt,
+                allowLabel = allowText,
+                showAllowButton = true,
+                showReplyButton = allowRevise && isWhatsAppSend,
+                isStopped = { stopped.get() || !session.isCurrentEpoch(epoch) },
+            )
+        ) {
             RawLog.log("confirm", "start_failed autoSend=$allowAutoSend")
-            return false
+            return ConfirmOutcome.Deny
         }
-        RawLog.log("confirm", "start autoSend=$allowAutoSend voiceGrace=$voiceGrace")
+        RawLog.log("confirm", "start autoSend=$allowAutoSend voiceGrace=$voiceGrace revise=$allowRevise")
         return try {
             if (voiceGrace) {
                 audioIO.playTone(AudioIO.Tone.CONFIRM)
@@ -811,33 +1234,33 @@ class MayaService : AccessibilityService() {
                     apiKey = apiKey,
                     text = spokenPrompt,
                     fallbackTone = AudioIO.Tone.CONFIRM,
-                    stopIf = { !overlayCtrl.isConfirmPending() },
+                    stopIf = { !overlayCtrl.isConfirmPending() || !session.isCurrentEpoch(epoch) },
                     pace = CONFIRM_TTS_PACE,
                 )
-                if (!overlayCtrl.isConfirmPending() || stopped.get()) {
-                    return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+                if (!overlayCtrl.isConfirmPending() || stopped.get() || !session.isCurrentEpoch(epoch)) {
+                    return handleOverlayChoice(overlayCtrl, client, savedContacts, allowRevise, epoch)
                 }
                 Thread.sleep(150L)
-                if (!overlayCtrl.isConfirmPending() || stopped.get()) {
-                    return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+                if (!overlayCtrl.isConfirmPending() || stopped.get() || !session.isCurrentEpoch(epoch)) {
+                    return handleOverlayChoice(overlayCtrl, client, savedContacts, allowRevise, epoch)
                 }
                 if (!spokenOk) {
                     RawLog.log("confirm", "speech_failed_manual_wait")
-                    val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 30_000L)
-                    RawLog.log("confirm", "end source=manual_no_speech allowed=$tapped")
-                    return tapped
+                    val choice = overlayCtrl.awaitConfirmChoice({ stopped.get() || !session.isCurrentEpoch(epoch) }, timeoutMs = 30_000L)
+                    RawLog.log("confirm", "end source=manual_no_speech choice=$choice")
+                    return resolveChoice(choice, client, savedContacts, allowRevise, epoch)
                 }
-                waitCancelOrAutoSend(overlayCtrl, client)
+                waitCancelOrAutoSend(overlayCtrl, client, savedContacts, allowRevise, epoch)
             } else {
                 audioIO.playTone(AudioIO.Tone.CONFIRM)
-                if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
+                if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get() && session.isCurrentEpoch(epoch)) {
                     speechSeq.incrementAndGet()
                     activeSpeechClient?.cancel()
                     speakAsync(apiKey, spokenPrompt, pace = CONFIRM_TTS_PACE)
                 }
-                val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 30_000L)
-                RawLog.log("confirm", "end source=tap_or_timeout allowed=$tapped stopped=${stopped.get()}")
-                tapped
+                val choice = overlayCtrl.awaitConfirmChoice({ stopped.get() || !session.isCurrentEpoch(epoch) }, timeoutMs = 30_000L)
+                RawLog.log("confirm", "end source=tap_or_timeout choice=$choice stopped=${stopped.get()}")
+                resolveChoice(choice, client, savedContacts, allowRevise, epoch)
             }
         } finally {
             speechSeq.incrementAndGet()
@@ -847,26 +1270,84 @@ class MayaService : AccessibilityService() {
         }
     }
 
-    private fun waitCancelOrAutoSend(overlayCtrl: OverlayController, client: SarvamClient): Boolean {
-        RawLog.log("confirm_mic", "start maxMs=3500 noSpeechMs=3000")
+    private fun handleOverlayChoice(
+        overlayCtrl: OverlayController,
+        client: SarvamClient,
+        savedContacts: Set<String>,
+        allowRevise: Boolean,
+        epoch: Long,
+    ): ConfirmOutcome {
+        val choice = overlayCtrl.awaitConfirmChoice({ stopped.get() || !session.isCurrentEpoch(epoch) }, timeoutMs = 1L)
+        return resolveChoice(choice, client, savedContacts, allowRevise, epoch)
+    }
+
+    private fun resolveChoice(
+        choice: ConfirmChoice,
+        client: SarvamClient,
+        savedContacts: Set<String>,
+        allowRevise: Boolean,
+        epoch: Long,
+    ): ConfirmOutcome {
+        return when (choice) {
+            ConfirmChoice.ALLOW -> ConfirmOutcome.Approve
+            ConfirmChoice.CANCEL -> ConfirmOutcome.Deny
+            ConfirmChoice.REPLY -> {
+                if (!allowRevise || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    return ConfirmOutcome.Deny
+                }
+                overlay?.setMood(MascotMood.LISTENING)
+                vibrateWake(durationMs = 20L, amplitude = 120)
+                audioIO.playTone(AudioIO.Tone.LISTEN_START)
+                val text = captureAndTranscribe(
+                    client = client,
+                    savedContacts = savedContacts,
+                    maxDurationMs = 8_000L,
+                    noSpeechTimeoutMs = 5_000L,
+                    isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) },
+                    logPrefix = "revise",
+                )?.takeIf { it.isNotBlank() } ?: return ConfirmOutcome.Deny
+                if (QuickIntents.needsIndicTranslation(text)) {
+                    val translated = runCatching {
+                        client.translate(text, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
+                    }.getOrDefault("")
+                    if (translated.isNotBlank() && VoiceConfirm.parseExplicitReply(translated) == ConfirmOutcome.Deny) {
+                        ConfirmOutcome.Deny
+                    } else {
+                        ConfirmOutcome.Revise(text)
+                    }
+                } else {
+                    VoiceConfirm.parseExplicitReply(text)
+                }
+            }
+        }
+    }
+
+    private fun waitCancelOrAutoSend(
+        overlayCtrl: OverlayController,
+        client: SarvamClient,
+        savedContacts: Set<String>,
+        allowRevise: Boolean,
+        epoch: Long,
+    ): ConfirmOutcome {
+        RawLog.log("confirm_mic", "start maxMs=5500 noSpeechMs=3500")
         val result = audioIO.recordWav(
             context = this,
-            maxDurationMs = 3_500L,
-            noSpeechTimeoutMs = 3_000L,
-            isCancelled = { stopped.get() || !overlayCtrl.isConfirmPending() },
+            maxDurationMs = 5_500L,
+            noSpeechTimeoutMs = 3_500L,
+            isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) || !overlayCtrl.isConfirmPending() },
             onStats = { RawLog.log("confirm_mic_stats", it) },
         )
         val audio = result as? AudioIO.RecordResult.Audio
         RawLog.log("confirm_mic", "end bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName} pending=${overlayCtrl.isConfirmPending()}")
         if (!overlayCtrl.isConfirmPending()) {
-            val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
-            RawLog.log("confirm", "end source=tap_during_mic allowed=$tapped")
-            return tapped
+            val choice = overlayCtrl.awaitConfirmChoice({ stopped.get() || !session.isCurrentEpoch(epoch) }, timeoutMs = 1L)
+            RawLog.log("confirm", "end source=tap_during_mic choice=$choice")
+            return resolveChoice(choice, client, savedContacts, allowRevise, epoch)
         }
-        if (stopped.get()) {
-            overlayCtrl.finishConfirmPrompt(false)
-            RawLog.log("confirm", "end source=stopped allowed=false")
-            return overlayCtrl.awaitConfirmPrompt({ true }, timeoutMs = 1L)
+        if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+            overlayCtrl.finishConfirmChoice(ConfirmChoice.CANCEL)
+            RawLog.log("confirm", "end source=stopped choice=CANCEL")
+            return ConfirmOutcome.Deny
         }
         if (audio == null) {
             val reason = when (result) {
@@ -876,28 +1357,47 @@ class MayaService : AccessibilityService() {
                 is AudioIO.RecordResult.Audio -> "empty"
             }
             RawLog.log("confirm", "mic_empty_manual_wait reason=$reason")
-            val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 30_000L)
-            RawLog.log("confirm", "end source=manual_after_$reason allowed=$tapped")
-            return tapped
+            val choice = overlayCtrl.awaitConfirmChoice({ stopped.get() || !session.isCurrentEpoch(epoch) }, timeoutMs = 30_000L)
+            RawLog.log("confirm", "end source=manual_after_$reason choice=$choice")
+            return resolveChoice(choice, client, savedContacts, allowRevise, epoch)
         }
         val wav = audio.wav
-        val reply = runCatching {
-            val raw = client.transcribe(wav, mode = "translate", keyterms = CONFIRM_KEYTERMS)
-            var parsed = VoiceConfirm.parse(raw)
-            var translated = ""
-            if (parsed == VoiceReply.UNKNOWN && QuickIntents.needsIndicTranslation(raw)) {
-                translated = client.translate(raw, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
-                parsed = VoiceConfirm.parse(translated)
-            }
-            RawLog.log("confirm_stt", "rawChars=${raw.length} translatedChars=${translated.length} parsed=$parsed")
+        val outcome = runCatching {
+            val keyterms = (CONFIRM_KEYTERMS + savedContacts).distinctBy { it.lowercase() }.take(50)
+            val raw = client.transcribe(wav, mode = "translit", keyterms = keyterms)
+            val (parsed, translatedChars) = parseVoiceConfirmWithIndicGuard(client, raw, allowRevise)
+            RawLog.log("confirm_stt", "rawChars=${raw.length} translatedChars=$translatedChars outcome=${parsed.javaClass.simpleName}")
             parsed
         }.onFailure { err ->
             RawLog.log("confirm_stt", "error type=${err.javaClass.simpleName}")
-        }.getOrDefault(VoiceReply.UNKNOWN)
-        val accepted = reply == VoiceReply.ALLOW
-        overlayCtrl.finishConfirmPrompt(accepted)
-        RawLog.log("confirm", "end source=voice_confirm allowed=$accepted")
-        return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+        }.getOrDefault(ConfirmOutcome.Deny)
+        if (!overlayCtrl.isConfirmPending()) {
+            return handleOverlayChoice(overlayCtrl, client, savedContacts, allowRevise, epoch)
+        }
+        if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+            overlayCtrl.finishConfirmChoice(ConfirmChoice.CANCEL)
+            return ConfirmOutcome.Deny
+        }
+        overlayCtrl.finishConfirmChoice(if (outcome == ConfirmOutcome.Approve) ConfirmChoice.ALLOW else ConfirmChoice.CANCEL)
+        RawLog.log("confirm", "end source=voice_confirm outcome=${outcome.javaClass.simpleName}")
+        return outcome
+    }
+
+    private fun parseVoiceConfirmWithIndicGuard(
+        client: SarvamClient,
+        raw: String,
+        allowRevise: Boolean,
+    ): Pair<ConfirmOutcome, Int> {
+        if (!QuickIntents.needsIndicTranslation(raw)) {
+            return VoiceConfirm.parseConfirm(raw, allowRevise = allowRevise) to 0
+        }
+        val translated = client.translate(raw, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
+        val outcome = when (VoiceConfirm.parseConfirm(translated, allowRevise = allowRevise)) {
+            ConfirmOutcome.Approve -> ConfirmOutcome.Approve
+            ConfirmOutcome.Deny -> ConfirmOutcome.Deny
+            is ConfirmOutcome.Revise -> ConfirmOutcome.Revise(raw.trim())
+        }
+        return outcome to translated.length
     }
 
     private fun formatMessagePreviewSpeech(prompt: String): String {
@@ -908,39 +1408,41 @@ class MayaService : AccessibilityService() {
         val hasRecipient = recipient.isNotEmpty() && !recipient.equals("chat", ignoreCase = true)
         val hasBody = body.isNotEmpty() && !body.equals("this message", ignoreCase = true)
         return when {
-            hasRecipient && hasBody -> "$recipient-க்கு: $body. Send இல்ல cancel?"
+            hasRecipient && hasBody -> "$recipient-க்கு: $body. Send, cancel, இல்ல change?"
             hasRecipient -> "$recipient-க்கு send?"
-            hasBody -> "$body. Send இல்ல cancel?"
-            else -> "Send இல்ல cancel?"
+            hasBody -> "$body. Send, cancel, இல்ல change?"
+            else -> "Send, cancel, இல்ல change?"
         }
     }
 
-    private fun toTanglish(summary: String): String {
-        val s = summary.trim()
-        return when {
-            s.equals("Message sent", ignoreCase = true) -> "Message அனுப்பியாச்சு."
-            s.equals("Cancelled", ignoreCase = true) -> "Cancel பண்ணிட்டேன்."
-            s.equals("Stopped", ignoreCase = true) -> "நிறுத்தியாச்சு."
-            s.equals("Paused on sensitive app", ignoreCase = true) -> "Sensitive app, pause பண்ணிட்டேன்."
-            s.equals("Paused on password field", ignoreCase = true) -> "Password field, pause பண்ணிட்டேன்."
-            s.equals("Unlock your phone first", ignoreCase = true) -> "Phone lock-ல இருக்கு, unlock பண்ணுங்க."
-            s.equals("Screen did not change", ignoreCase = true) -> "Screen மாறல."
-            s.equals("Action failed", ignoreCase = true) -> "முடியல, error வந்துச்சு."
-            s.equals("No internet connection", ignoreCase = true) -> "Internet இல்ல."
-            s.equals("Unrecognized action", ignoreCase = true) -> "புரியல, திரும்ப சொல்லுங்க."
-            s.equals("Screen unreadable", ignoreCase = true) -> "Screen படிக்க முடியல."
-            s.equals("Vision unavailable", ignoreCase = true) -> "Screen பார்க்க முடியல."
-            s.startsWith("Sarvam API ", ignoreCase = true) -> "API error, திரும்ப try பண்ணுங்க."
-            s.startsWith("Stopped after ", ignoreCase = true) -> "Steps முடிஞ்சிடுச்சு, நிறுத்தியாச்சு."
-            s.startsWith("Timer set for ", ignoreCase = true) -> "${s.removePrefix("Timer set for ")}-க்கு timer வச்சிட்டேன்."
-            s.startsWith("Alarm set for ", ignoreCase = true) -> "${s.removePrefix("Alarm set for ")}-க்கு alarm வச்சிட்டேன்."
-            s.startsWith("Timer requested for ", ignoreCase = true) -> "${s.removePrefix("Timer requested for ")}-க்கு timer open பண்ணிட்டேன்."
-            s.startsWith("Alarm requested for ", ignoreCase = true) -> "${s.removePrefix("Alarm requested for ")}-க்கு alarm open பண்ணிட்டேன்."
-            s.startsWith("Choose ", ignoreCase = true) -> s
-            s.startsWith("Opened ", ignoreCase = true) -> "${s.removePrefix("Opened ")} open பண்ணிட்டேன்."
-            s.equals("Done", ignoreCase = true) -> "முடிஞ்சிடுச்சு."
-            s.any { it in '\u0B80'..'\u0BFF' } -> s
-            else -> "$s, முடிஞ்சிடுச்சு."
+    private fun outcomeCacheKey(result: LoopResult): String? = when {
+        result.status == "done" && result.summary.equals("Message sent", ignoreCase = true) -> "msg_sent_v2"
+        result.status == "denied" -> "cancelled_v2"
+        result.status == "offline" -> "offline_v2"
+        result.status == "masked" && result.summary.equals("Paused on sensitive app", ignoreCase = true) -> "masked_v2"
+        result.status == "stuck" -> "stuck_v2"
+        result.status == "max_steps" -> "max_steps_v2"
+        result.status == "execute_failed" -> "exec_fail_v2"
+        else -> null
+    }
+
+    private fun formatOutcomeSpeech(result: LoopResult): String {
+        return when (result.status) {
+            "denied" -> "Cancel பண்ணிட்டேன்."
+            "stopped" -> "நிறுத்தியாச்சு."
+            "offline" -> "Internet இல்ல."
+            "locked" -> "Phone lock-ல இருக்கு, unlock பண்ணுங்க."
+            "masked" -> if (result.summary.contains("password", ignoreCase = true)) "Password field, pause பண்ணிட்டேன்." else "Sensitive app, pause பண்ணிட்டேன்."
+            "stuck" -> "Screen மாறல."
+            "max_steps" -> "Steps முடிஞ்சிடுச்சு, நிறுத்தியாச்சு."
+            "execute_failed" -> "முடியல, error வந்துச்சு."
+            "api_error" -> "API error, திரும்ப try பண்ணுங்க."
+            "done" -> when {
+                result.summary.equals("Message sent", ignoreCase = true) -> "Message அனுப்பியாச்சு."
+                result.summary.equals("Done", ignoreCase = true) -> "முடிஞ்சிடுச்சு."
+                else -> result.summary.ifBlank { "முடிஞ்சிடுச்சு." }
+            }
+            else -> result.summary.ifBlank { "புரியல, திரும்ப சொல்லுங்க." }
         }
     }
 
@@ -1069,6 +1571,8 @@ class MayaService : AccessibilityService() {
     fun stopTask() {
         RawLog.log("stop", "requested running=${running.get()} recording=${recording.get()}")
         stopped.set(true)
+        session.bumpEpoch()
+        session.clearPendingTasks()
         speechSeq.incrementAndGet()
         audioIO.stopRecording()
         audioIO.stopPlayback()
@@ -1214,6 +1718,9 @@ class MayaService : AccessibilityService() {
         private const val RISK_QUESTION = "risky"
         private const val ACTION_MAX_TOKENS = 64
         private const val CONFIRM_TTS_PACE = 1.2
+        private const val FOLLOW_UP_WINDOW_MS = 6_000L
+        private const val MAX_REVISE_LOOPS = 3
+        private val OPEN_EVENT_REGEX = Regex("Open\\([^)]*\\)")
         private const val WAKE_CUE_KEY = "wake_ack_v1"
         private const val WAKE_CUE_TEXT = "சொல்லுங்க?"
         private const val MIC_CHANNEL_ID = "maya_mic"
