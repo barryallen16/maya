@@ -787,4 +787,38 @@ class AgentLoopTest {
         AgentLoop(runtime).run("open whatsapp")
         assertTrue(runtime.lastUserPrompt.contains("on the launcher and have not acted yet"))
     }
+
+    @Test
+    fun masksImmediatelyWhenOpeningSensitiveApp() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.android.vending", label = "Search"))),
+            modelReplies = ArrayDeque(listOf("open phonepe")),
+        )
+        val result = AgentLoop(runtime).run("open phonepe")
+        assertEquals("masked", result.status)
+        assertEquals(1, result.steps)
+        assertTrue(runtime.executed.isEmpty())
+    }
+
+    @Test
+    fun retriesOnceOnTruncatedReply() {
+        var calls = 0
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = sampleTree()
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                calls++
+                if (calls == 1) throw SarvamException(502, "truncated reply")
+                assertTrue(userPrompt.contains("cut off"))
+                return "done Recovered"
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.1
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        val result = AgentLoop(runtime, maxSteps = 3).run("check settings")
+        assertEquals("done", result.status)
+        assertEquals(2, calls)
+    }
 }

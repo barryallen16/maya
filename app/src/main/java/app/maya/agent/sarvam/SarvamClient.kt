@@ -160,7 +160,7 @@ class SarvamClient(
             .put("temperature", temperature)
             .apply {
                 if (maxTokens != null) put("max_tokens", maxTokens)
-                if (disableReasoning) put("reasoning_effort", JSONObject.NULL)
+                if (disableReasoning) put("reasoning_effort", "none")
             }
 
         return callChat(payload)

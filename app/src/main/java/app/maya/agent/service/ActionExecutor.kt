@@ -10,7 +10,6 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
-import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import app.maya.agent.core.Action
 import app.maya.agent.core.AppEntry
@@ -249,29 +248,29 @@ class ActionExecutor(
         longPress: Boolean,
     ): Boolean {
         if (snapshot == null || liveNode == null) {
-            Log.d("Maya", "tap_abort reason=null_target")
+            RawLog.log("tap_abort", "reason=null_target")
             return false
         }
         if (isForegroundSensitive()) {
-            Log.d("Maya", "tap_abort reason=sensitive")
+            RawLog.log("tap_abort", "reason=sensitive")
             return false
         }
         if (!liveNode.refresh()) {
-            Log.d("Maya", "tap_abort reason=refresh_failed")
+            RawLog.log("tap_abort", "reason=refresh_failed")
             return false
         }
         val pkg = liveNode.packageName?.toString().orEmpty()
         if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg)) {
-            Log.d("Maya", "tap_abort reason=sensitive")
+            RawLog.log("tap_abort", "reason=sensitive")
             return false
         }
         val current = snapshotOf(snapshot.id, pkg, liveNode)
         if (!snapshot.matchesSnapshot(current)) {
-            Log.d("Maya", "tap_abort reason=mismatch labelChanged=${snapshot.label != current.label} boundsChanged=${snapshot.bounds != current.bounds}")
+            RawLog.log("tap_abort", "reason=mismatch labelChanged=${snapshot.label != current.label} boundsChanged=${snapshot.bounds != current.bounds}")
             return false
         }
         if (hasWhatsAppContactChanged(snapshot)) {
-            Log.d("Maya", "tap_abort reason=contact_changed")
+            RawLog.log("tap_abort", "reason=contact_changed")
             return false
         }
         val verb = if (longPress) {
@@ -282,14 +281,14 @@ class ActionExecutor(
         val allowed = if (longPress) liveNode.isLongClickable else liveNode.isClickable
         if (allowed && liveNode.performAction(verb)) return true
         if (current.bounds.width <= 0 || current.bounds.height <= 0) {
-            Log.d("Maya", "tap_abort reason=empty_bounds")
+            RawLog.log("tap_abort", "reason=empty_bounds")
             return false
         }
         val path = Path().apply { moveTo(current.bounds.centerX.toFloat(), current.bounds.centerY.toFloat()) }
         val duration = if (longPress) 600L else 60L
         val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
         val ok = dispatchGestureAndWait(GestureDescription.Builder().addStroke(stroke).build())
-        if (!ok) Log.d("Maya", "tap_abort reason=dispatch_false")
+        if (!ok) RawLog.log("tap_abort", "reason=dispatch_false")
         return ok
     }
 
@@ -329,15 +328,21 @@ class ActionExecutor(
                 }
 
                 override fun onCancelled(gestureDescription: GestureDescription?) {
+                    RawLog.log("gesture_abort", "reason=cancelled")
                     completed.set(false)
                     latch.countDown()
                 }
             },
             null,
         )
-        if (!queued) return false
+        if (!queued) {
+            RawLog.log("gesture_abort", "reason=queued_false")
+            return false
+        }
         return try {
-            latch.await(timeoutMs, TimeUnit.MILLISECONDS) && completed.get()
+            val done = latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+            if (!done) RawLog.log("gesture_abort", "reason=timeout")
+            done && completed.get()
         } catch (_: InterruptedException) {
             false
         }
@@ -354,10 +359,11 @@ class ActionExecutor(
         val pkg = target.packageName?.toString().orEmpty()
         if (pkg.isEmpty() || SensitiveApps.isSensitive(pkg)) return false
         if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) {
+            RawLog.log("type_abort", "reason=mismatch")
             return false
         }
         if (snapshot != null && hasWhatsAppContactChanged(snapshot)) {
-            Log.d("Maya", "type_abort reason=contact_changed")
+            RawLog.log("type_abort", "reason=contact_changed")
             return false
         }
         target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
@@ -400,7 +406,7 @@ class ActionExecutor(
             return false
         }
         if (snapshot != null && hasWhatsAppContactChanged(snapshot)) {
-            Log.d("Maya", "scroll_abort reason=contact_changed")
+            RawLog.log("scroll_abort", "reason=contact_changed")
             return false
         }
         return target.performAction(verb)
@@ -430,6 +436,22 @@ class ActionExecutor(
 
         visit(root, 0)
         return best
+    }
+
+    fun isSensitiveAppQuery(appName: String): Boolean {
+        val query = appName.trim().lowercase()
+        if (query.isEmpty()) return false
+        if (SensitiveApps.isSensitive(query)) return true
+        val pm = service.packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val matches = pm.queryIntentActivities(launcher, 0).filter { info ->
+            val pkg = info.activityInfo?.packageName?.lowercase().orEmpty()
+            val label = info.loadLabel(pm).toString().trim().lowercase()
+            pkg == query || label == query
+        }
+        if (matches.any { SensitiveApps.isSensitive(it.activityInfo.packageName) }) return true
+        val directPkg = pm.getLaunchIntentForPackage(query)?.component?.packageName
+        return directPkg != null && SensitiveApps.isSensitive(directPkg)
     }
 
     private fun openApp(appName: String): Boolean {

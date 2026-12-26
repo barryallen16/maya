@@ -17,6 +17,7 @@ interface AgentRuntime {
     fun confirm(prompt: String): Boolean
     fun confirm(prompt: String, allowAutoSend: Boolean): Boolean = confirm(prompt)
     fun execute(action: Action, snapshot: ScreenNode?): Boolean
+    fun isSensitiveApp(appName: String): Boolean = SensitiveApps.isSensitive(appName)
     fun isStopped(): Boolean
 }
 
@@ -40,6 +41,7 @@ class AgentLoop(
         var lastTypedText: String? = null
         var repeatCount = 0
         var parseRetryCount = 0
+        var truncateRetryCount = 0
         for (step in 1..maxSteps) {
             if (runtime.isStopped()) {
                 return LoopResult("stopped", step - 1, "Stopped")
@@ -70,6 +72,13 @@ class AgentLoop(
                     runtime.askModel(SYSTEM_PROMPT, userPrompt)
                 }
             } catch (e: SarvamException) {
+                if (e.statusCode == 502 && e.message == "truncated reply" && truncateRetryCount == 0 && step < maxSteps && !runtime.isStopped()) {
+                    truncateRetryCount++
+                    onEvent("step=$step truncate_retry")
+                    history.addLast("TRUNCATED_REPLY")
+                    if (history.size > 4) history.removeFirst()
+                    continue
+                }
                 return if (e.statusCode == 499 || runtime.isStopped()) {
                     LoopResult("stopped", step, "Stopped")
                 } else {
@@ -91,6 +100,13 @@ class AgentLoop(
                     runtime.askVision(SYSTEM_PROMPT, userPrompt)
                         ?: return LoopResult("parse_error", step, "Vision unavailable")
                 } catch (e: SarvamException) {
+                    if (e.statusCode == 502 && e.message == "truncated reply" && truncateRetryCount == 0 && step < maxSteps && !runtime.isStopped()) {
+                        truncateRetryCount++
+                        onEvent("step=$step truncate_retry")
+                        history.addLast("TRUNCATED_REPLY")
+                        if (history.size > 4) history.removeFirst()
+                        continue
+                    }
                     return if (e.statusCode == 499 || runtime.isStopped()) {
                         LoopResult("stopped", step, "Stopped")
                     } else {
@@ -122,12 +138,17 @@ class AgentLoop(
                 return LoopResult("parse_error", step, "Unrecognized action")
             }
             parseRetryCount = 0
+            truncateRetryCount = 0
             onEvent("step=$step action=${describeAction(action)}")
             if (action is Action.Done) {
                 return LoopResult("done", step, action.summary.ifEmpty { "Done" })
             }
             if (runtime.isStopped()) {
                 return LoopResult("stopped", step, "Stopped")
+            }
+            if (action is Action.Open && runtime.isSensitiveApp(action.appName)) {
+                onEvent("step=$step open_masked")
+                return LoopResult("masked", step, "Paused on sensitive app")
             }
             val snapshot = resolveSnapshot(tree, action)
             val missingId = when (action) {
@@ -249,7 +270,9 @@ class AgentLoop(
                 }
             }
         }
-        if (last == "PARSE_ERROR") {
+        if (last == "TRUNCATED_REPLY") {
+            notes.add("Note: Previous reply was cut off. Emit ONLY one short plain action line with no explanation.")
+        } else if (last == "PARSE_ERROR") {
             notes.add("Note: Reply with ONE plain line starting with tap <number>, type <number> <text>, scroll down, open <app>, back, home, or done <summary>. Use ONLY numbers like tap 5 (never [5] or #ids).")
         } else if (last?.startsWith("Type(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous type failed because the target was not editable. Pick an (editable) field, tap Back, or tap the chat/message button first.")

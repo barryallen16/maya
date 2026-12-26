@@ -478,6 +478,8 @@ class MayaService : AccessibilityService() {
                     return ok
                 }
 
+                override fun isSensitiveApp(appName: String): Boolean = currentExecutor.isSensitiveAppQuery(appName)
+
                 override fun isStopped(): Boolean = stopped.get()
             }
 
