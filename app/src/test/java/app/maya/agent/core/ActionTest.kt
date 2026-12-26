@@ -8,6 +8,10 @@ class ActionTest {
     @Test
     fun parsesCoreActions() {
         assertEquals(Action.Tap(14), Action.parse("tap 14"))
+        assertEquals(Action.Tap(4), Action.parse("tap [4]"))
+        assertEquals(Action.Type(4, "DJ"), Action.parse("type [4] DJ"))
+        assertNull(Action.parse("type #search_edit_text DJ"))
+        assertNull(Action.parse("type [foo] DJ"))
         assertEquals(Action.Point(500, 820), Action.parse("point 500 820"))
         assertEquals(Action.Type(3, "hello amma"), Action.parse("type 3 hello amma"))
         assertEquals(Action.Type(null, "hi"), Action.parse("type hi"))

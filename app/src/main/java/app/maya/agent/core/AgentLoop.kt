@@ -39,6 +39,7 @@ class AgentLoop(
         var lastTree: ScreenTree? = null
         var lastTypedText: String? = null
         var repeatCount = 0
+        var parseRetryCount = 0
         for (step in 1..maxSteps) {
             if (runtime.isStopped()) {
                 return LoopResult("stopped", step - 1, "Stopped")
@@ -83,7 +84,7 @@ class AgentLoop(
                     LoopResult("api_error", step, e.message?.take(60) ?: "Request failed")
                 }
             }
-            var action = parseFirstAction(raw)
+            var action = parseFirstAction(raw, tree)?.let { normalizeAction(raw, it, tree) }
             if (action is Action.Look) {
                 onEvent("step=$step vision_fallback=look")
                 val visionRaw = try {
@@ -104,15 +105,23 @@ class AgentLoop(
                         LoopResult("api_error", step, e.message?.take(60) ?: "Request failed")
                     }
                 }
-                action = parseFirstAction(visionRaw)
+                action = parseFirstAction(visionRaw, tree)?.let { normalizeAction(visionRaw, it, tree) }
                 if (action is Action.Look) {
                     return LoopResult("parse_error", step, "Repeated look")
                 }
             }
             if (action == null) {
+                if (parseRetryCount == 0 && step < maxSteps) {
+                    parseRetryCount++
+                    onEvent("step=$step parse_retry len=${raw.length}")
+                    history.addLast("PARSE_ERROR")
+                    if (history.size > 4) history.removeFirst()
+                    continue
+                }
                 onEvent("step=$step parse_error len=${raw.length}")
                 return LoopResult("parse_error", step, "Unrecognized action")
             }
+            parseRetryCount = 0
             onEvent("step=$step action=${describeAction(action)}")
             if (action is Action.Done) {
                 return LoopResult("done", step, action.summary.ifEmpty { "Done" })
@@ -201,7 +210,17 @@ class AgentLoop(
             if (unchanged && repeatCount >= 3) {
                 return LoopResult("stuck", step, "Screen did not change")
             }
-            history.addLast(if (unchanged) "$entry(NO_CHANGE)" else entry)
+            val alreadyTyped = action is Action.Tap && snapshot?.editable == true &&
+                (history.any { it.startsWith("Type(${action.elementId})") } ||
+                    (lastTypedText != null && snapshot.label.contains(lastTypedText, ignoreCase = true)))
+            val historySuffix = when {
+                !unchanged -> ""
+                action is Action.Tap && snapshot?.editable == true -> {
+                    if (alreadyTyped) "(ALREADY_TYPED)" else "(EDITABLE_FOCUSED)"
+                }
+                else -> "(NO_CHANGE)"
+            }
+            history.addLast("$entry$historySuffix")
             if (history.size > 4) history.removeFirst()
         }
         return LoopResult("max_steps", maxSteps, "Stopped after $maxSteps steps")
@@ -215,10 +234,12 @@ class AgentLoop(
             notes.add("Note: You are inside Maya itself. Do not tap Maya buttons; emit open <app> or done.")
         }
         APP_RULES[tree.packageName]?.let { notes.add(it) }
-        if (last?.startsWith("Type(") == true && last.endsWith("(FAILED)")) {
+        if (last == "PARSE_ERROR") {
+            notes.add("Note: Reply with ONE plain line starting with tap <number>, type <number> <text>, scroll down, open <app>, back, home, or done <summary>. Use ONLY numbers like tap 5 (never [5] or #ids).")
+        } else if (last?.startsWith("Type(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous type failed because the target was not editable. Pick an (editable) field, tap Back, or tap the chat/message button first.")
         } else if (last?.startsWith("Type(") == true) {
-            notes.add("Note: Text was just typed. Do not call type again; tap the Send/Search button or reply done.")
+            notes.add("Note: Text was just typed. Do not call type again; tap Send, a matching result/suggestion row, or reply done (never tap Clear or Navigate up).")
         } else if (last?.startsWith("Scroll(") == true && last.endsWith("(FAILED)")) {
             val failedScroll = last.substringBefore("@").ifEmpty { "scroll" }
             notes.add("Note: Previous $failedScroll hit the end of the list or failed. Do not repeat $failedScroll; tap a visible item or reply done.")
@@ -226,6 +247,14 @@ class AgentLoop(
             notes.add("Note: Previous open did not leave this screen. Tap a visible matching app option instead of repeating open.")
         } else if (last?.startsWith("Open(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous open failed. Emit open with only a single short app name (example: open settings), or use home.")
+        } else if (last?.endsWith("(ALREADY_TYPED)") == true) {
+            val targetId = Regex("Tap\\((\\d+)\\)").find(last)?.groupValues?.getOrNull(1)
+            val fieldLabel = targetId?.let { "field $it" } ?: "that field"
+            notes.add("Note: Text is already in $fieldLabel. Tap Send, a matching suggestion/result row, or reply done - do not tap or re-type $fieldLabel.")
+        } else if (last?.endsWith("(EDITABLE_FOCUSED)") == true) {
+            val targetId = Regex("Tap\\((\\d+)\\)").find(last)?.groupValues?.getOrNull(1)
+            val how = if (targetId != null) "type $targetId <text>" else "type <id> <text>"
+            notes.add("Note: That (editable) field is already focused. Emit $how directly next; do not tap it again.")
         } else if (last?.endsWith("(NO_CHANGE)") == true) {
             val repeated = last.substringBefore("@").ifEmpty { "previous action" }
             notes.add("Note: $repeated did not change the screen. Pick a different element, scroll, open the target app, or reply done.")
@@ -238,18 +267,103 @@ class AgentLoop(
         return "Goal: $goal\nStep: $step/$maxSteps\nRecent actions: $recent$hint\n\n${tree.format()}"
     }
 
-    private fun parseFirstAction(raw: String): Action? {
+    private fun parseFirstAction(raw: String, tree: ScreenTree): Action? {
         for (rawLine in raw.lineSequence()) {
-            val cleaned = rawLine.trim()
-                .trim('`')
-                .removePrefix("- ")
-                .removePrefix("* ")
-                .trim()
+            val cleaned = cleanActionLine(rawLine)
             if (cleaned.isEmpty()) continue
-            val parsed = Action.parse(cleaned)
+            val parsed = Action.parse(cleaned) ?: resolveViewIdLine(cleaned, tree)
             if (parsed != null) return parsed
         }
         return null
+    }
+
+    private fun resolveViewIdLine(cleaned: String, tree: ScreenTree): Action? {
+        val parts = cleaned.split(Regex("\\s+"), limit = 3)
+        val verb = parts[0].lowercase().trimEnd('.', '!', ',', ':')
+        val token = parts.getOrNull(1)?.trim('[', ']', ',', '.', ':') ?: return null
+        if (!token.startsWith("#")) return null
+        val key = token.removePrefix("#").lowercase()
+        if (key.isEmpty()) return null
+        val matches = tree.nodes.filter { node ->
+            val vid = node.viewId?.lowercase().orEmpty()
+            vid == key || vid.endsWith(":id/$key")
+        }
+        return when (verb) {
+            "tap", "longpress" -> {
+                val target = matches.singleOrNull() ?: return null
+                if (verb == "tap") Action.Tap(target.id) else Action.LongPress(target.id)
+            }
+            "type" -> {
+                val text = parts.getOrNull(2)?.trim().orEmpty()
+                if (text.isEmpty()) return null
+                val target = matches.singleOrNull { it.editable } ?: matches.singleOrNull() ?: return null
+                Action.Type(target.id, text)
+            }
+            else -> null
+        }
+    }
+
+    private fun cleanActionLine(rawLine: String): String {
+        return rawLine.trim()
+            .trim('`')
+            .removePrefix("- ")
+            .removePrefix("* ")
+            .trim()
+    }
+
+    private fun normalizeAction(raw: String, parsed: Action, tree: ScreenTree): Action {
+        var resolved: Action = parsed
+        if (resolved is Action.Tap) {
+            val snap = tree.findById(resolved.elementId)
+            if (snap?.editable == true) {
+                resolved = promoteTapOnEditable(raw, resolved, snap)
+            }
+        }
+        if (resolved is Action.Type) {
+            val snap = resolved.elementId?.let { tree.findById(it) }
+            val stripped = stripViewIdPrefix(resolved.text, snap)
+            if (stripped.isNotEmpty()) {
+                resolved = resolved.copy(text = stripped)
+            }
+        }
+        return resolved
+    }
+
+    private fun promoteTapOnEditable(raw: String, tap: Action.Tap, snap: ScreenNode): Action {
+        val cleanedLines = raw.lineSequence().map(::cleanActionLine).filter { it.isNotEmpty() }.toList()
+        for (line in cleanedLines) {
+            val next = Action.parse(line)
+            if (next is Action.Type && (next.elementId == null || next.elementId == tap.elementId)) {
+                return Action.Type(tap.elementId, next.text)
+            }
+        }
+        val tapPattern = Regex("^tap\\s+\\[?${tap.elementId}\\]?\\s+(.+)$", RegexOption.IGNORE_CASE)
+        val inline = cleanedLines.firstNotNullOfOrNull { line ->
+            tapPattern.find(line)?.groupValues?.getOrNull(1)?.trim()
+        }
+        if (!inline.isNullOrEmpty() &&
+            !inline.startsWith("#") &&
+            !inline.startsWith("\"") &&
+            !inline.startsWith("'") &&
+            !inline.equals(snap.label.trim(), ignoreCase = true)
+        ) {
+            return Action.Type(tap.elementId, inline)
+        }
+        return tap
+    }
+
+    private fun stripViewIdPrefix(text: String, snap: ScreenNode?): String {
+        val clean = text.trim()
+        val fullId = snap?.viewId?.trim().orEmpty()
+        if (fullId.isEmpty()) return clean
+        val shortId = fullId.substringAfterLast('/')
+        val prefixes = listOf("#$shortId", "#$fullId").filter { it.length > 1 }
+        for (prefix in prefixes) {
+            if (clean.startsWith("$prefix ", ignoreCase = true)) {
+                return clean.substring(prefix.length).trim()
+            }
+        }
+        return clean
     }
 
     private fun resolveSnapshot(tree: ScreenTree, action: Action): ScreenNode? {
@@ -330,8 +444,8 @@ class AgentLoop(
         private val APP_RULES = mapOf(
             "android" to "App tip: This is a system app chooser. Tap the matching app row (avoid Clone unless asked); never emit open here.",
             "com.android.settings" to "App tip: If the goal screen is already open, reply done immediately; otherwise scroll down once or tap Search.",
-            "com.whatsapp" to "App tip: Tap the chat row (#contact_row_container) or Search to open a chat, never #contact_photo. Then type the message, tap #send, and reply done.",
-            "com.instagram.android" to "App tip: If Messages, Requests, or a DM chat list is already visible and the goal is to view messages, reply done immediately. Otherwise tap Search or DM once; never repeat #direct_tab or the same scroll.",
+            "com.whatsapp" to "App tip: Tap the chat row or Search by plain numeric id to open a chat (never the profile photo). Inside the chat, use type <id> <message> directly on the Message field (do not tap it first), then tap Send, and reply done.",
+            "com.instagram.android" to "App tip: If Messages, Requests, or a DM chat list is already visible and the goal is to view messages, reply done immediately. Otherwise tap Search or Direct Messages once; never repeat the same tab tap or scroll.",
         )
 
         const val SYSTEM_PROMPT = "You are Maya, an Android screen agent. " +
@@ -339,12 +453,16 @@ class AgentLoop(
             "Valid actions: tap <id>, longpress <id>, point <0-1000> <0-1000>, " +
             "type <id> <text>, scroll <down|up>, open <app>, look, back, home, " +
             "wait <ms>, done <short summary>. " +
-            "Rules: Never tap buttons inside app.maya.agent; use open <single app name> (example: open settings) or home first. " +
+            "Rules: Always write the plain number inside [id] (example: tap 4 or type 2 hello) - never write brackets [4] or #id tokens in actions or typed text. " +
+            "Never tap buttons inside app.maya.agent; use open <single app name> (example: open settings) or home first. " +
             "Only on com.android.launcher, if the named app is missing from the screen, emit open <app name> instead of tapping a different app. " +
             "Never call open for the app already shown in package:, and never repeat open on an app chooser. " +
+            "Unless SMS, the Messages app, or another app (such as Instagram or Telegram) is named, treat 'message' as WhatsApp (open whatsapp if needed). " +
             "Write casual chat message replies and bodies you type in natural Tanglish (conversational Tamil in English letters, like 'Eppo ezhundha?' or 'Saaptiya?'), unless an exact English word or phrase (like 'Hi') is requested. " +
+            "Treat phrasing like 'posted' or 'put' a video on YouTube as a search-and-play request, and never reply done on an app home screen without actually performing the requested search, message, or action. " +
+            "Never click unrelated items, apps, or videos just to make a move; if the target is missing, use Search, scroll down, or reply done. " +
             "Never invent element ids outside the list shown. " +
-            "For type, prefer the element id (example: type 44 hi) and check #id hints like #send or #entry. " +
+            "Never tap an (editable) field first; emit type <id> <text> directly with only the text to type. " +
             "After typing into a field, tap the Send or submit button next; never repeat type twice in a row. " +
             "After tapping Send for a single message task, immediately reply done on the next step. " +
             "Do not repeat the same scroll if nothing changed; reply done once the goal is reached."

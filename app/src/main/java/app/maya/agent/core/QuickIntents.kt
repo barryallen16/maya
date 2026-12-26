@@ -59,9 +59,14 @@ data class AppEntry(
 )
 
 object AppMatcher {
-    private val GENERIC_LABELS = setOf("messages", "phone", "contacts", "camera", "notes", "files")
+    private val GENERIC_LABELS = setOf("phone", "contacts", "camera", "notes", "files")
+    private val WHATSAPP_TRIGGERS = listOf("message", "messages", "msg", "ping")
 
-    fun findTargetApp(goal: String, apps: List<AppEntry>): AppEntry? {
+    fun findTargetApp(
+        goal: String,
+        apps: List<AppEntry>,
+        trustedContacts: Set<String> = emptySet(),
+    ): AppEntry? {
         val text = goal.trim().lowercase()
         if (text.isEmpty() || apps.isEmpty()) return null
         val sorted = apps
@@ -70,19 +75,37 @@ object AppMatcher {
 
         for (app in sorted) {
             val label = app.label.trim().lowercase()
-            if (label in GENERIC_LABELS) continue
+            if (label in GENERIC_LABELS || label == "messages") continue
             if (containsWholeWord(text, label)) return app
         }
         for (app in sorted) {
             val label = app.label.trim().lowercase()
             if (label in GENERIC_LABELS && containsWholeWord(text, label)) return app
         }
-        if (containsWholeWord(text, "sms")) {
+        if (containsWholeWord(text, "sms") || text.contains("open messages") || text.contains("messages app")) {
             return apps.firstOrNull {
                 it.label.trim().equals("messages", ignoreCase = true) || it.packageName == "com.android.mms"
             }
         }
+        val mentionsTrustedContact = trustedContacts.any { contact ->
+            val clean = contact.trim().lowercase()
+            clean.length >= 3 && containsWholeWord(text, clean)
+        } && !containsWholeWord(text, "call") && !containsWholeWord(text, "dial")
+        if (WHATSAPP_TRIGGERS.any { containsWholeWord(text, it) } || mentionsTrustedContact) {
+            return apps.firstOrNull {
+                it.packageName == "com.whatsapp" || it.label.trim().equals("whatsapp", ignoreCase = true)
+            }
+        }
         return null
+    }
+
+    fun isUsableCommand(raw: String): Boolean {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return false
+        if (QuickIntents.match(clean) != null) return true
+        val letters = clean.count { it.isLetter() }
+        val words = clean.split(Regex("\\s+")).count { word -> word.any { it.isLetter() } }
+        return letters >= 4 && (words >= 2 || letters >= 5)
     }
 
     private fun containsWholeWord(haystack: String, word: String): Boolean {

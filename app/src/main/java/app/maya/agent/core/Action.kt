@@ -14,32 +14,38 @@ sealed class Action {
     data class Done(val summary: String) : Action()
 
     companion object {
+        private fun parseId(token: String?): Int? {
+            return token?.trim('[', ']', '(', ')', ',', '.', '!', ':')?.toIntOrNull()
+        }
+
         fun parse(line: String): Action? {
             val trimmed = line.trim()
             if (trimmed.isEmpty()) return null
             val parts = trimmed.split(Regex("\\s+"), limit = 3)
             val verb = parts[0].lowercase().trimEnd('.', '!', ',', ':')
             return when (verb) {
-                "tap" -> parts.getOrNull(1)?.toIntOrNull()?.let { Tap(it) }
-                "longpress" -> parts.getOrNull(1)?.toIntOrNull()?.let { LongPress(it) }
+                "tap" -> parseId(parts.getOrNull(1))?.let { Tap(it) }
+                "longpress" -> parseId(parts.getOrNull(1))?.let { LongPress(it) }
                 "point" -> {
-                    val x = parts.getOrNull(1)?.toIntOrNull() ?: return null
-                    val y = parts.getOrNull(2)?.toIntOrNull() ?: return null
+                    val x = parseId(parts.getOrNull(1)) ?: return null
+                    val y = parseId(parts.getOrNull(2)) ?: return null
                     Point(x.coerceIn(0, 1000), y.coerceIn(0, 1000))
                 }
                 "type" -> {
                     val second = parts.getOrNull(1) ?: return null
-                    val id = second.toIntOrNull()
+                    val id = parseId(second)
                     if (id != null) {
                         val text = parts.getOrNull(2)?.trim().orEmpty()
                         if (text.isEmpty()) null else Type(id, text)
+                    } else if (second.startsWith("#") || second.startsWith("[")) {
+                        null
                     } else {
                         Type(null, trimmed.substringAfter(' ').trim())
                     }
                 }
                 "scroll" -> {
                     val second = parts.getOrNull(1) ?: return null
-                    val id = second.toIntOrNull()
+                    val id = parseId(second)
                     if (id != null) {
                         val dir = parts.getOrNull(2)?.lowercase() ?: return null
                         Scroll(dir, id)

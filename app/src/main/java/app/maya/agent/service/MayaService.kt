@@ -223,7 +223,8 @@ class MayaService : AccessibilityService() {
                 resumeWakeWordIfIdle()
                 return@Thread
             }
-            if (transcript.isBlank()) {
+            if (!AppMatcher.isUsableCommand(transcript)) {
+                RawLog.log("stt", "rejected text=\"$transcript\"")
                 overlay?.setMood(MascotMood.CONFUSED, autoResetMs = 2_000L)
                 mainHandler.post { Toast.makeText(this, "Could not hear command", Toast.LENGTH_SHORT).show() }
                 speakBlocking(apiKey, "புரியல, திரும்ப சொல்லுங்க.", cacheKey = "no_hear_v2", fallbackTone = AudioIO.Tone.ERROR)
@@ -505,7 +506,7 @@ class MayaService : AccessibilityService() {
 
     private fun preOpenTargetApp(goal: String, currentExecutor: ActionExecutor) {
         if (stopped.get()) return
-        val target = AppMatcher.findTargetApp(goal, currentExecutor.listLaunchableApps()) ?: return
+        val target = AppMatcher.findTargetApp(goal, currentExecutor.listLaunchableApps(), readTrustedContacts()) ?: return
         if (SensitiveApps.isSensitive(target.packageName)) return
         if (currentExecutor.currentPackageName() == target.packageName) return
         RawLog.log("preopen", "pkg=${target.packageName} label=\"${target.label}\"")

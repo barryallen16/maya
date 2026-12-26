@@ -1,7 +1,9 @@
 package app.maya.agent.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QuickIntentsTest {
@@ -52,7 +54,31 @@ class QuickIntentsTest {
             "com.android.mms",
             AppMatcher.findTargetApp("Open Messages and check SMS", apps)?.packageName,
         )
-        assertNull(AppMatcher.findTargetApp("Message Vikram hi", apps))
+        assertEquals(
+            "com.whatsapp",
+            AppMatcher.findTargetApp("Message Vikram hi", apps)?.packageName,
+        )
+        assertEquals(
+            "com.whatsapp",
+            AppMatcher.findTargetApp("Read my unread messages", apps)?.packageName,
+        )
+        assertEquals(
+            "com.whatsapp",
+            AppMatcher.findTargetApp("Vikram, what work is there now?", apps, setOf("Vikram"))?.packageName,
+        )
+        assertNull(AppMatcher.findTargetApp("Call Vikram", apps, setOf("Vikram")))
         assertNull(AppMatcher.findTargetApp("Open Maya", apps))
+    }
+
+    @Test
+    fun filtersNoiseAndAcceptsRealCommands() {
+        assertFalse(AppMatcher.isUsableCommand(""))
+        assertFalse(AppMatcher.isUsableCommand("   "))
+        assertFalse(AppMatcher.isUsableCommand("2."))
+        assertFalse(AppMatcher.isUsableCommand("hm"))
+        assertFalse(AppMatcher.isUsableCommand("abcd"))
+        assertTrue(AppMatcher.isUsableCommand("30 sec timer"))
+        assertTrue(AppMatcher.isUsableCommand("Settings"))
+        assertTrue(AppMatcher.isUsableCommand("Play VJ Siddhu Vlogs"))
     }
 }

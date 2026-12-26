@@ -517,6 +517,169 @@ class AgentLoopTest {
 
     @Test
     fun systemPromptDraftsMessagesInTanglish() {
+        assertTrue(AgentLoop.SYSTEM_PROMPT.contains("treat 'message' as WhatsApp"))
         assertTrue(AgentLoop.SYSTEM_PROMPT.contains("natural Tanglish"))
+    }
+
+    @Test
+    fun promotesTapFollowedByTypeOnEditableNode() {
+        val entry = ScreenNode(
+            id = 35,
+            packageName = "com.whatsapp",
+            label = "Message",
+            role = "EditText",
+            viewId = "com.whatsapp:id/entry",
+            bounds = Bounds(100, 900, 800, 980),
+            clickable = true,
+            editable = true,
+            scrollable = false,
+            activeContact = "Vikram",
+        )
+        val tree = ScreenTree("com.whatsapp", listOf(entry))
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 35\ntype 35 when you woke up\ntap 39", "done Sent")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("message vikram")
+        assertEquals("done", result.status)
+        assertEquals(Action.Type(35, "when you woke up"), runtime.executed.first())
+    }
+
+    @Test
+    fun promotesInlineTextOnTapEditableNode() {
+        val entry = ScreenNode(
+            id = 44,
+            packageName = "com.whatsapp",
+            label = "Message",
+            role = "EditText",
+            viewId = "com.whatsapp:id/entry",
+            bounds = Bounds(100, 900, 800, 980),
+            clickable = true,
+            editable = true,
+            scrollable = false,
+        )
+        val tree = ScreenTree("com.whatsapp", listOf(entry))
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 44 Hi Vikram\ntap 48 #send", "done Sent")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("message vikram hi")
+        assertEquals("done", result.status)
+        assertEquals(Action.Type(44, "Hi Vikram"), runtime.executed.first())
+    }
+
+    @Test
+    fun stripsHallucinatedViewIdPrefixFromTypedText() {
+        val searchBox = ScreenNode(
+            id = 2,
+            packageName = "app.morphe.android.youtube",
+            label = "Search YouTube",
+            role = "EditText",
+            viewId = "app.morphe.android.youtube:id/search_edit_text",
+            bounds = Bounds(100, 50, 900, 150),
+            clickable = true,
+            editable = true,
+            scrollable = false,
+        )
+        val tree = ScreenTree("app.morphe.android.youtube", listOf(searchBox))
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("type 2 #search_edit_text VJ Siddhu Vlogs", "done Done")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("play vj siddhu vlogs")
+        assertEquals("done", result.status)
+        assertEquals(Action.Type(2, "VJ Siddhu Vlogs"), runtime.executed.first())
+    }
+
+    @Test
+    fun promptsTypeDirectlyAfterEditableTapNoChange() {
+        val entry = ScreenNode(
+            id = 35,
+            packageName = "com.whatsapp",
+            label = "Message",
+            role = "EditText",
+            viewId = "com.whatsapp:id/entry",
+            bounds = Bounds(100, 900, 800, 980),
+            clickable = true,
+            editable = true,
+            scrollable = false,
+        )
+        val tree = ScreenTree("com.whatsapp", listOf(entry))
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree, tree, tree, tree, tree, tree)),
+            modelReplies = ArrayDeque(listOf("tap 35", "done Done")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3, settleMs = 1L).run("message vikram")
+        assertEquals("done", result.status)
+        assertTrue(runtime.lastUserPrompt.contains("Emit type 35 <text> directly next"))
+    }
+
+    @Test
+    fun resolvesUniqueViewIdSelectorAndRetriesAmbiguousSyntax() {
+        val notif = ScreenNode(
+            id = 4,
+            packageName = "app.morphe.android.youtube",
+            label = "Notifications",
+            role = "ImageView",
+            viewId = "app.morphe.android.youtube:id/menu_item_view",
+            bounds = Bounds(700, 50, 800, 150),
+            clickable = true,
+            editable = false,
+            scrollable = false,
+        )
+        val searchBtn = notif.copy(id = 5, label = "Search", bounds = Bounds(820, 50, 920, 150))
+        val searchBox = ScreenNode(
+            id = 2,
+            packageName = "app.morphe.android.youtube",
+            label = "Search YouTube",
+            role = "EditText",
+            viewId = "app.morphe.android.youtube:id/search_edit_text",
+            bounds = Bounds(100, 50, 900, 150),
+            clickable = true,
+            editable = true,
+            scrollable = false,
+        )
+        val homeTree = ScreenTree("app.morphe.android.youtube", listOf(notif, searchBtn))
+        val searchTree = ScreenTree("app.morphe.android.youtube", listOf(searchBox))
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(homeTree, homeTree, searchTree, searchTree)),
+            modelReplies = ArrayDeque(
+                listOf(
+                    "tap #menu_item_view",
+                    "tap 5",
+                    "type #search_edit_text VJ Siddhu Vlogs",
+                    "done Done",
+                ),
+            ),
+        )
+        val result = AgentLoop(runtime, maxSteps = 5).run("play vj siddhu vlogs")
+        assertEquals("done", result.status)
+        assertEquals(Action.Tap(5), runtime.executed[0])
+        assertEquals(Action.Type(2, "VJ Siddhu Vlogs"), runtime.executed[1])
+    }
+
+    @Test
+    fun warnsNotToRetypeAfterAlreadyTypedEditableTap() {
+        val filled = ScreenNode(
+            id = 3,
+            packageName = "com.android.vending",
+            label = "DJ",
+            role = "EditText",
+            viewId = null,
+            bounds = Bounds(100, 50, 900, 150),
+            clickable = true,
+            editable = true,
+            scrollable = false,
+        )
+        val emptyBox = filled.copy(label = "")
+        val emptyTree = ScreenTree("com.android.vending", listOf(emptyBox))
+        val filledTree = ScreenTree("com.android.vending", listOf(filled))
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(emptyTree, filledTree, filledTree, filledTree, filledTree)),
+            modelReplies = ArrayDeque(listOf("type 3 DJ", "tap 3", "done Done")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 4, settleMs = 1L).run("search dj in play store")
+        assertEquals("done", result.status)
+        assertTrue(runtime.lastUserPrompt.contains("Text is already in field 3"))
     }
 }
