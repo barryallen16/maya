@@ -181,7 +181,7 @@ class AudioIO {
                 if (now >= deadline) break
                 if (heardSpeech && now - lastSpeechMs >= SILENCE_STOP_MS) break
                 if (!heardSpeech && now - startMs >= noSpeechTimeoutMs) {
-                    onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech vad=${vad != null} agc=${agc != null}")
+                    onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech elapsedMs=${now - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null}")
                     return RecordResult.NoSpeech
                 }
                 val read = recorder.read(chunk, 0, chunk.size)
@@ -204,7 +204,7 @@ class AudioIO {
             if (isCancelled()) return RecordResult.Cancelled
             if (readFailed && !heardSpeech) return RecordResult.Failed
             if (!heardSpeech) {
-                onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech vad=${vad != null} agc=${agc != null}")
+                onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech elapsedMs=${System.currentTimeMillis() - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null}")
                 return RecordResult.NoSpeech
             }
             val raw = pcm.toByteArray()
