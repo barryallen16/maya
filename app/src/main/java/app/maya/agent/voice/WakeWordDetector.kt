@@ -18,6 +18,10 @@ class WakeWordDetector(
 ) {
     private val running = AtomicBoolean(false)
     private val paused = AtomicBoolean(false)
+    private val micLock = Object()
+
+    @Volatile
+    private var micHeld = false
     private var worker: Thread? = null
     private var env: OrtEnvironment? = null
     private var melSession: OrtSession? = null
@@ -35,6 +39,23 @@ class WakeWordDetector(
 
     fun pause() {
         paused.set(true)
+    }
+
+    fun pauseAndWait(timeoutMs: Long = 1_500L, isCancelled: () -> Boolean = { false }): Boolean {
+        paused.set(true)
+        val deadline = System.currentTimeMillis() + timeoutMs
+        synchronized(micLock) {
+            while (micHeld && !isCancelled()) {
+                val remaining = deadline - System.currentTimeMillis()
+                if (remaining <= 0L) return false
+                try {
+                    micLock.wait(minOf(remaining, 50L))
+                } catch (_: InterruptedException) {
+                    return !micHeld
+                }
+            }
+            return !micHeld
+        }
     }
 
     fun resume() {
@@ -113,25 +134,31 @@ class WakeWordDetector(
             }
 
             val bufBytes = maxOf(minBuf * 2, STEP_SAMPLES * 4)
-            val recorder = AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                SAMPLE_RATE,
-                CHANNEL_IN,
-                ENCODING,
-                bufBytes,
-            )
-            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                recorder.release()
-                try {
-                    Thread.sleep(500L)
-                } catch (_: InterruptedException) {
-                    if (!running.get()) break
-                }
-                continue
-            }
-
+            synchronized(micLock) { micHeld = true }
             var triggered = false
+            var recorder: AudioRecord? = null
             try {
+                recorder = AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    SAMPLE_RATE,
+                    CHANNEL_IN,
+                    ENCODING,
+                    bufBytes,
+                )
+                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                    recorder.release()
+                    recorder = null
+                    synchronized(micLock) {
+                        micHeld = false
+                        micLock.notifyAll()
+                    }
+                    try {
+                        Thread.sleep(500L)
+                    } catch (_: InterruptedException) {
+                        if (!running.get()) break
+                    }
+                    continue
+                }
                 recorder.startRecording()
                 Log.d(TAG, "wake_listen_start")
                 while (running.get() && !paused.get()) {
@@ -158,6 +185,7 @@ class WakeWordDetector(
                         hitStreak = 0
                         continue
                     }
+                    if (paused.get()) break
                     val score = scoreWindow(ring)
                     if (score >= 0.30f) {
                         Log.d(TAG, "wake_score=${"%.3f".format(score)} streak=$hitStreak")
@@ -178,8 +206,14 @@ class WakeWordDetector(
             } catch (e: Exception) {
                 Log.d(TAG, "wake_loop_error type=${e.javaClass.simpleName}")
             } finally {
-                runCatching { recorder.stop() }
-                recorder.release()
+                recorder?.let {
+                    runCatching { it.stop() }
+                    it.release()
+                }
+                synchronized(micLock) {
+                    micHeld = false
+                    micLock.notifyAll()
+                }
             }
 
             if (triggered && running.get()) {

@@ -33,11 +33,12 @@ class ScreenTreeTest {
                     clickable = true,
                     editable = false,
                     scrollable = false,
+                    enabled = false,
                 ),
             ),
         )
         assertEquals(
-            "package: com.whatsapp\n[1] EditText \"Type a message\" #entry (clickable,editable)\n[2] ImageButton \"Send\" #send (clickable)",
+            "package: com.whatsapp\n[1] EditText \"Type a message\" #entry (clickable,editable)\n[2] ImageButton \"Send\" #send (clickable,disabled)",
             tree.format(),
         )
     }
@@ -101,5 +102,25 @@ class ScreenTreeTest {
         assertTrue(base.matchesSnapshot(base.copy(id = 5)))
         assertFalse(base.matchesSnapshot(base.copy(label = "Pay")))
         assertFalse(base.matchesSnapshot(base.copy(bounds = Bounds(10, 120, 110, 160))))
+    }
+
+    @Test
+    fun matchesContentDetectsSameSizeScreenChanges() {
+        val first = ScreenTree(
+            packageName = "com.android.settings",
+            nodes = listOf(
+                ScreenNode(1, "com.android.settings", "Wi-Fi", "TextView", "id/t1", Bounds(0, 0, 500, 80), true, false, false),
+                ScreenNode(2, "com.android.settings", "Bluetooth", "TextView", "id/t2", Bounds(0, 80, 500, 160), true, false, false),
+            ),
+        )
+        val reindexed = first.copy(nodes = first.nodes.map { it.copy(id = it.id + 10) })
+        val scrolled = first.copy(
+            nodes = listOf(
+                ScreenNode(1, "com.android.settings", "Display", "TextView", "id/t3", Bounds(0, 0, 500, 80), true, false, false),
+                ScreenNode(2, "com.android.settings", "Sound", "TextView", "id/t4", Bounds(0, 80, 500, 160), true, false, false),
+            ),
+        )
+        assertTrue(first.matchesContent(reindexed))
+        assertFalse(first.matchesContent(scrolled))
     }
 }

@@ -5,15 +5,26 @@ data class TargetInfo(
     val label: String,
     val role: String = "",
     val activeContact: String? = null,
+    val viewId: String? = null,
 )
 
 object SafetyGate {
     private const val WHATSAPP_PACKAGE = "com.whatsapp"
+    private const val WHATSAPP_SEND_ID = "com.whatsapp:id/send"
+
+    private val MESSAGING_PACKAGES = setOf(
+        WHATSAPP_PACKAGE,
+        "com.android.mms",
+        "com.google.android.apps.messaging",
+        "com.samsung.android.messaging",
+        "org.telegram.messenger",
+    )
 
     private val ALWAYS_CONFIRM_WORDS = listOf(
-        "pay", "purchase", "checkout", "place order", "transfer", "withdraw",
-        "book", "confirm", "delete", "erase", "uninstall", "factory", "donate",
-        "post", "publish", "sign out", "log out", "logout", "approve",
+        "pay", "payment", "payments", "paying", "paid", "purchase", "checkout",
+        "place order", "transfer", "withdraw", "book", "confirm", "delete",
+        "erase", "uninstall", "factory", "donate", "post", "publish",
+        "sign out", "log out", "logout", "approve",
     )
 
     private val MESSAGE_SEND_WORDS = listOf("send", "reply")
@@ -27,8 +38,11 @@ object SafetyGate {
     }
 
     fun isMessageSend(target: TargetInfo?): Boolean {
-        val label = target?.label?.trim().orEmpty()
-        return label.isNotEmpty() && MESSAGE_REGEX.any { it.containsMatchIn(label) }
+        if (target == null) return false
+        if (target.packageName != WHATSAPP_PACKAGE) return false
+        if (target.activeContact.isNullOrBlank()) return false
+        if (target.viewId == WHATSAPP_SEND_ID) return true
+        return target.viewId == null && target.label.trim().equals("send", ignoreCase = true)
     }
 
     fun needsPrismScore(
@@ -53,33 +67,32 @@ object SafetyGate {
     ): String? {
         val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
         if (!acts) return null
-        if (target == null) return formatPrompt("")
+        if (target == null) return formatPrompt(null)
         val label = target.label.trim()
 
         if (ALWAYS_REGEX.any { it.containsMatchIn(label) }) {
-            return formatPrompt(label)
+            return formatPrompt(target)
         }
 
-        val isMessageSend = MESSAGE_REGEX.any { it.containsMatchIn(label) }
-        if (isMessageSend) {
-            val trusted = target.packageName == WHATSAPP_PACKAGE &&
-                isTrustedContact(target.activeContact, trustedContacts)
-            return if (trusted) null else formatPrompt(label)
+        if (MESSAGE_REGEX.any { it.containsMatchIn(label) }) {
+            return if (target.packageName in MESSAGING_PACKAGES) null else formatPrompt(target)
         }
 
         if (prismRiskScore == null || !(prismRiskScore < prismThreshold)) {
-            return formatPrompt(label)
+            return formatPrompt(target)
         }
         return null
     }
 
-    private fun isTrustedContact(contact: String?, trustedContacts: Set<String>): Boolean {
-        val normalized = contact?.trim()?.lowercase().orEmpty()
-        if (normalized.isEmpty()) return false
-        return trustedContacts.any { it.trim().lowercase() == normalized }
-    }
-
-    private fun formatPrompt(label: String): String {
-        return if (label.isNotEmpty()) "Allow tap on \"${label.take(40)}\"?" else "Allow this action?"
+    private fun formatPrompt(target: TargetInfo?): String {
+        if (target == null) return "Allow an unlabeled screen tap?"
+        val label = target.label.replace("\n", " ").trim().take(48)
+        val contact = target.activeContact?.trim()?.takeIf { it.isNotEmpty() }
+        return when {
+            label.isNotEmpty() && contact != null -> "Allow tap on \"$label\" for $contact?"
+            label.isNotEmpty() -> "Allow tap on \"$label\"?"
+            contact != null -> "Allow action in chat with $contact?"
+            else -> "Allow unlabeled ${target.role.ifEmpty { "item" }} tap?"
+        }
     }
 }

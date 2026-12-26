@@ -191,6 +191,15 @@ class OverlayController(private val service: AccessibilityService) {
         isStopped: () -> Boolean,
         timeoutMs: Long = 30_000L,
     ): Boolean {
+        if (!startConfirmPrompt(message, message, isStopped)) return false
+        return awaitConfirmPrompt(isStopped, timeoutMs)
+    }
+
+    fun startConfirmPrompt(
+        message: String,
+        spokenAnnouncement: String = message,
+        isStopped: () -> Boolean,
+    ): Boolean {
         if (destroyed || isStopped()) return false
         val pending = PendingConfirm()
         pendingConfirm = pending
@@ -213,6 +222,8 @@ class OverlayController(private val service: AccessibilityService) {
                 background = cardBg
                 setPadding(dp(20), dp(18), dp(20), dp(18))
                 elevation = dp(10).toFloat()
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+                contentDescription = spokenAnnouncement
             }
             val title = TextView(service).apply {
                 text = message
@@ -286,14 +297,36 @@ class OverlayController(private val service: AccessibilityService) {
             runCatching {
                 windowManager.addView(card, params)
                 confirmView = card
+                card.announceForAccessibility(spokenAnnouncement)
             }.onFailure {
                 pending.decision.set(false)
                 pending.latch.countDown()
             }
         }
+        return true
+    }
 
-        val deadline = System.currentTimeMillis() + timeoutMs
+    fun isConfirmPending(): Boolean {
+        return pendingConfirm?.let { it.latch.count > 0L } ?: false
+    }
+
+    fun finishConfirmPrompt(accepted: Boolean) {
+        pendingConfirm?.let { pending ->
+            pending.decision.set(accepted)
+            pending.latch.countDown()
+        }
+    }
+
+    fun awaitConfirmPrompt(
+        isStopped: () -> Boolean,
+        timeoutMs: Long = 30_000L,
+    ): Boolean {
+        val pending = pendingConfirm ?: return false
+        val deadline = System.currentTimeMillis() + timeoutMs.coerceAtLeast(0L)
         return try {
+            if (pending.latch.count == 0L) {
+                return pending.decision.get()
+            }
             while (System.currentTimeMillis() < deadline) {
                 if (isStopped()) {
                     pending.decision.set(false)
@@ -317,10 +350,7 @@ class OverlayController(private val service: AccessibilityService) {
     }
 
     fun cancelConfirm() {
-        pendingConfirm?.let { pending ->
-            pending.decision.set(false)
-            pending.latch.countDown()
-        }
+        finishConfirmPrompt(false)
         mainHandler.post { removeConfirmView() }
     }
 

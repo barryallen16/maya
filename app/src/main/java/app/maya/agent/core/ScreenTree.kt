@@ -27,6 +27,7 @@ data class ScreenNode(
     val clickable: Boolean,
     val editable: Boolean,
     val scrollable: Boolean,
+    val enabled: Boolean = true,
     val activeContact: String? = null,
 ) {
     fun toTargetInfo(): TargetInfo {
@@ -35,6 +36,7 @@ data class ScreenNode(
             label = label,
             role = role,
             activeContact = activeContact,
+            viewId = viewId,
         )
     }
 
@@ -56,6 +58,15 @@ data class ScreenTree(
 
     fun findById(id: Int): ScreenNode? = nodes.firstOrNull { it.id == id }
 
+    fun matchesContent(other: ScreenTree): Boolean {
+        if (packageName != other.packageName || sensitiveMasked != other.sensitiveMasked) return false
+        if (nodes.size != other.nodes.size) return false
+        for (i in nodes.indices) {
+            if (!nodes[i].matchesSnapshot(other.nodes[i])) return false
+        }
+        return true
+    }
+
     fun findAtPoint(x: Int, y: Int): ScreenNode? {
         return nodes
             .filter { it.bounds.contains(x, y) }
@@ -75,6 +86,7 @@ data class ScreenTree(
                 if (node.clickable) add("clickable")
                 if (node.editable) add("editable")
                 if (node.scrollable) add("scrollable")
+                if (!node.enabled) add("disabled")
             }
             val rolePart = if (node.role.isNotBlank()) " ${node.role}" else ""
             val labelPart = if (node.label.isNotBlank()) " \"${node.label.replace("\n", " ").take(50)}\"" else ""

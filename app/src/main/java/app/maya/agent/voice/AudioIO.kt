@@ -2,27 +2,46 @@ package app.maya.agent.voice
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.PI
+import kotlin.math.sin
 
 class AudioIO {
+    enum class Tone {
+        LISTEN_START,
+        LISTEN_END,
+        CONFIRM,
+        ERROR,
+    }
+
     private val stopFlag = AtomicBoolean(false)
     private val playerLock = Any()
     private var activePlayer: MediaPlayer? = null
+    private var activeLatch: CountDownLatch? = null
 
     fun stopRecording() {
         stopFlag.set(true)
+    }
+
+    fun isPlaying(): Boolean {
+        synchronized(playerLock) {
+            return activePlayer?.let { runCatching { it.isPlaying }.getOrDefault(false) } ?: false
+        }
     }
 
     fun stopPlayback() {
@@ -34,17 +53,63 @@ class AudioIO {
                 }
                 activePlayer = null
             }
+            activeLatch?.countDown()
+            activeLatch = null
+        }
+    }
+
+    fun playTone(tone: Tone) {
+        val pcm = when (tone) {
+            Tone.LISTEN_START -> buildTonePcm(listOf(523.25, 659.25), noteMs = 65)
+            Tone.LISTEN_END -> buildTonePcm(listOf(659.25, 523.25), noteMs = 55)
+            Tone.CONFIRM -> buildTonePcm(listOf(587.33, 783.99), noteMs = 65)
+            Tone.ERROR -> buildTonePcm(listOf(329.63, 246.94), noteMs = 90)
+        }
+        runCatching {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val format = AudioFormat.Builder()
+                .setSampleRate(SAMPLE_RATE)
+                .setEncoding(ENCODING)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .build()
+            val minBuf = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, ENCODING)
+            val padded = pcm.copyOf(maxOf(minBuf, pcm.size))
+            val track = AudioTrack.Builder()
+                .setAudioAttributes(attrs)
+                .setAudioFormat(format)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(padded.size)
+                .build()
+            try {
+                track.write(padded, 0, padded.size)
+                track.play()
+                val durationMs = (pcm.size / 2L) * 1000L / SAMPLE_RATE
+                Thread.sleep(durationMs + 20L)
+            } finally {
+                runCatching { track.stop() }
+                track.release()
+            }
         }
     }
 
     @SuppressLint("MissingPermission")
-    fun recordWav(context: Context? = null, maxDurationMs: Long = 7_000L): ByteArray? {
+    fun recordWav(
+        context: Context? = null,
+        maxDurationMs: Long = 7_000L,
+        noSpeechTimeoutMs: Long = NO_SPEECH_TIMEOUT_MS,
+        isCancelled: () -> Boolean = { false },
+        onReady: (() -> Unit)? = null,
+    ): ByteArray? {
         stopFlag.set(false)
+        if (isCancelled()) return null
         val audioManager = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         val btRouted = audioManager?.let { enableBtMic(it) } ?: false
         val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_IN, ENCODING)
         if (minBuf <= 0) {
-            if (btRouted && audioManager != null) disableBtMic(audioManager)
+            if (btRouted) audioManager?.let { disableBtMic(it) }
             return null
         }
         val bufferSize = maxOf(minBuf * 2, 4096)
@@ -58,7 +123,13 @@ class AudioIO {
         )
         if (recorder.state != AudioRecord.STATE_INITIALIZED) {
             recorder.release()
-            if (btRouted && audioManager != null) disableBtMic(audioManager)
+            if (btRouted) audioManager?.let { disableBtMic(it) }
+            return null
+        }
+        onReady?.invoke()
+        if (isCancelled()) {
+            recorder.release()
+            if (btRouted) audioManager?.let { disableBtMic(it) }
             return null
         }
         val pcm = ByteArrayOutputStream()
@@ -69,11 +140,11 @@ class AudioIO {
         var lastSpeechMs = startMs
         try {
             recorder.startRecording()
-            while (!stopFlag.get()) {
+            while (!stopFlag.get() && !isCancelled()) {
                 val now = System.currentTimeMillis()
                 if (now >= deadline) break
                 if (heardSpeech && now - lastSpeechMs >= SILENCE_STOP_MS) break
-                if (!heardSpeech && now - startMs >= NO_SPEECH_TIMEOUT_MS) return null
+                if (!heardSpeech && now - startMs >= noSpeechTimeoutMs) return null
                 val read = recorder.read(chunk, 0, chunk.size)
                 if (read > 0) {
                     pcm.write(chunk, 0, read)
@@ -88,9 +159,9 @@ class AudioIO {
         } finally {
             runCatching { recorder.stop() }
             recorder.release()
-            if (btRouted && audioManager != null) disableBtMic(audioManager)
+            if (btRouted) audioManager?.let { disableBtMic(it) }
         }
-        if (!heardSpeech) return null
+        if (isCancelled() || !heardSpeech) return null
         val raw = pcm.toByteArray()
         if (raw.isEmpty()) return null
         return wrapWav(raw, SAMPLE_RATE, 1, 16)
@@ -134,40 +205,75 @@ class AudioIO {
         }
     }
 
-    fun playAudio(context: Context, audioBytes: ByteArray): Boolean {
-        if (audioBytes.isEmpty()) return false
+    fun playAudio(
+        context: Context,
+        audioBytes: ByteArray,
+        waitForCompletion: Boolean = false,
+        isCancelled: () -> Boolean = { false },
+    ): Boolean {
+        if (audioBytes.isEmpty() || isCancelled()) return false
         stopPlayback()
         val tempFile = File(context.cacheDir, "maya_tts.wav")
-        return try {
+        val done = CountDownLatch(1)
+        val started = try {
             tempFile.writeBytes(audioBytes)
-            val player = MediaPlayer()
+            val player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+            }
             synchronized(playerLock) {
                 activePlayer = player
+                activeLatch = done
             }
             player.setDataSource(tempFile.absolutePath)
             player.setOnCompletionListener { mp ->
                 synchronized(playerLock) {
-                    mp.release()
-                    if (activePlayer === mp) activePlayer = null
+                    runCatching { mp.release() }
+                    if (activePlayer === mp) {
+                        activePlayer = null
+                        activeLatch = null
+                    }
                 }
+                done.countDown()
                 tempFile.delete()
             }
             player.setOnErrorListener { mp, _, _ ->
                 synchronized(playerLock) {
-                    mp.release()
-                    if (activePlayer === mp) activePlayer = null
+                    runCatching { mp.release() }
+                    if (activePlayer === mp) {
+                        activePlayer = null
+                        activeLatch = null
+                    }
                 }
+                done.countDown()
                 tempFile.delete()
                 true
             }
             player.prepare()
             player.start()
             true
-        } catch (_: IOException) {
+        } catch (_: Exception) {
             stopPlayback()
+            done.countDown()
             tempFile.delete()
             false
         }
+        if (!started) return false
+        if (waitForCompletion) {
+            val waitDeadline = System.currentTimeMillis() + MAX_PLAYBACK_WAIT_MS
+            while (System.currentTimeMillis() < waitDeadline) {
+                if (isCancelled()) {
+                    stopPlayback()
+                    return false
+                }
+                if (done.await(50L, TimeUnit.MILLISECONDS)) break
+            }
+        }
+        return true
     }
 
     companion object {
@@ -177,6 +283,28 @@ class AudioIO {
         private const val SPEECH_RMS_THRESHOLD = 700.0
         private const val SILENCE_STOP_MS = 900L
         private const val NO_SPEECH_TIMEOUT_MS = 3_500L
+        private const val MAX_PLAYBACK_WAIT_MS = 15_000L
+
+        fun buildTonePcm(freqsHz: List<Double>, noteMs: Int, sampleRate: Int = SAMPLE_RATE): ByteArray {
+            val noteSamples = (sampleRate * noteMs) / 1000
+            if (freqsHz.isEmpty() || noteSamples <= 0) return ByteArray(0)
+            val totalSamples = freqsHz.size * noteSamples
+            val out = ByteBuffer.allocate(totalSamples * 2).order(ByteOrder.LITTLE_ENDIAN)
+            val fadeSamples = minOf(noteSamples / 5, sampleRate / 100).coerceAtLeast(1)
+            for (freq in freqsHz) {
+                for (i in 0 until noteSamples) {
+                    val env = when {
+                        i < fadeSamples -> i.toDouble() / fadeSamples
+                        i >= noteSamples - fadeSamples -> (noteSamples - i).toDouble() / fadeSamples
+                        else -> 1.0
+                    }
+                    val amp = sin(2.0 * PI * freq * i / sampleRate) * env * 0.25
+                    val s = (amp * Short.MAX_VALUE).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                    out.putShort(s.toShort())
+                }
+            }
+            return out.array()
+        }
 
         fun rmsPcm16(bytes: ByteArray, length: Int): Double {
             val samples = length / 2

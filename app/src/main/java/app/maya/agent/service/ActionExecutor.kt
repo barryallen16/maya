@@ -2,13 +2,16 @@ package app.maya.agent.service
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.ResolveInfo
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Bundle
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import app.maya.agent.core.Action
+import app.maya.agent.core.AppEntry
 import app.maya.agent.core.Bounds
 import app.maya.agent.core.ScreenNode
 import app.maya.agent.core.ScreenTree
@@ -23,6 +26,34 @@ class ActionExecutor(
     private val service: AccessibilityService,
     private val isStopped: () -> Boolean,
 ) {
+    fun currentPackageName(): String {
+        return service.rootInActiveWindow?.packageName?.toString().orEmpty()
+    }
+
+    fun listLaunchableApps(): List<AppEntry> {
+        val pm = service.packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(launcher, 0).mapNotNull { info ->
+            val activity = info.activityInfo ?: return@mapNotNull null
+            val pkg = activity.packageName ?: return@mapNotNull null
+            if (pkg == service.packageName) return@mapNotNull null
+            val label = info.loadLabel(pm)?.toString()?.trim().orEmpty()
+            if (label.isEmpty()) return@mapNotNull null
+            AppEntry(label = label, packageName = pkg, activityName = activity.name)
+        }
+    }
+
+    fun openPackageComponent(packageName: String, activityName: String): Boolean {
+        val intent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setComponent(ComponentName(packageName, activityName))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        return runCatching {
+            service.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
     fun isForegroundSensitive(): Boolean {
         val root = service.rootInActiveWindow ?: return true
         val pkg = root.packageName?.toString().orEmpty()
@@ -121,13 +152,34 @@ class ActionExecutor(
             clickable = node.isClickable,
             editable = node.isEditable,
             scrollable = node.isScrollable,
+            enabled = node.isEnabled,
             activeContact = activeContact,
         )
     }
 
     private fun extractLabel(node: AccessibilityNodeInfo): String {
-        return node.text?.toString()?.trim().orEmpty()
+        val direct = node.text?.toString()?.trim().orEmpty()
             .ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }
+        if (direct.isNotEmpty() || !node.isClickable || node.isEditable) return direct
+        val parts = ArrayList<String>(2)
+        collectChildLabels(node, depth = 0, out = parts)
+        return parts.joinToString(" · ").take(50)
+    }
+
+    private fun collectChildLabels(node: AccessibilityNodeInfo, depth: Int, out: MutableList<String>) {
+        if (depth >= 2 || out.size >= 2) return
+        for (i in 0 until node.childCount) {
+            if (out.size >= 2) return
+            val child = node.getChild(i) ?: continue
+            if (!child.isVisibleToUser) continue
+            val text = child.text?.toString()?.trim().orEmpty()
+                .ifEmpty { child.contentDescription?.toString()?.trim().orEmpty() }
+            if (text.isNotEmpty() && text !in out) {
+                out.add(text)
+            } else if (text.isEmpty()) {
+                collectChildLabels(child, depth + 1, out)
+            }
+        }
     }
 
     private fun clickWithGuard(
@@ -270,21 +322,32 @@ class ActionExecutor(
         val query = appName.trim().lowercase()
         if (query.isEmpty()) return false
         val pm = service.packageManager
-        val direct = pm.getLaunchIntentForPackage(query)
-        if (direct != null) {
-            direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            service.startActivity(direct)
-            return true
-        }
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val match = pm.queryIntentActivities(launcher, 0).firstOrNull { info ->
-            val label = info.loadLabel(pm).toString().lowercase()
-            label == query || label.contains(query) || info.activityInfo.packageName.lowercase().contains(query)
-        } ?: return false
-        val intent = pm.getLaunchIntentForPackage(match.activityInfo.packageName) ?: return false
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        service.startActivity(intent)
-        return true
+        val candidates = pm.queryIntentActivities(launcher, 0).filter { info ->
+            val pkg = info.activityInfo?.packageName?.lowercase().orEmpty()
+            pkg != service.packageName
+        }
+        val match = candidates.firstOrNull { info ->
+            val label = info.loadLabel(pm).toString().trim().lowercase()
+            val pkg = info.activityInfo.packageName.lowercase()
+            label == query || pkg == query
+        } ?: candidates.firstOrNull { info ->
+            val label = info.loadLabel(pm).toString().trim().lowercase()
+            val pkg = info.activityInfo.packageName.lowercase()
+            label.contains(query) || pkg.contains(query)
+        }
+        if (match != null && launchResolveInfo(match)) return true
+        val direct = pm.getLaunchIntentForPackage(query) ?: return false
+        direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        return runCatching {
+            service.startActivity(direct)
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun launchResolveInfo(info: ResolveInfo): Boolean {
+        val activity = info.activityInfo ?: return false
+        return openPackageComponent(activity.packageName, activity.name)
     }
 
     private fun sleepInterruptible(ms: Long): Boolean {
@@ -298,7 +361,7 @@ class ActionExecutor(
 
     companion object {
         private const val MAX_DEPTH = 24
-        private const val MAX_NODES = 90
+        private const val MAX_NODES = 120
         private const val WHATSAPP_PACKAGE = "com.whatsapp"
         private const val WHATSAPP_CONTACT_ID = "com.whatsapp:id/conversation_contact_name"
     }

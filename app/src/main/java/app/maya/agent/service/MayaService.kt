@@ -13,17 +13,20 @@ import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Toast
 import app.maya.agent.MainActivity
 import app.maya.agent.core.Action
 import app.maya.agent.core.AgentLoop
 import app.maya.agent.core.AgentRuntime
+import app.maya.agent.core.AppMatcher
 import app.maya.agent.core.LoopResult
 import app.maya.agent.core.QuickCommand
 import app.maya.agent.core.QuickIntents
 import app.maya.agent.core.ScreenNode
 import app.maya.agent.core.ScreenTree
+import app.maya.agent.core.SensitiveApps
 import app.maya.agent.core.TargetInfo
 import app.maya.agent.sarvam.SarvamClient
 import app.maya.agent.sarvam.SarvamException
@@ -31,10 +34,13 @@ import app.maya.agent.voice.AudioIO
 import app.maya.agent.voice.WakeWordDetector
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 class MayaService : AccessibilityService() {
@@ -44,6 +50,7 @@ class MayaService : AccessibilityService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val screenshotExecutor = Executors.newSingleThreadExecutor()
     private val audioIO = AudioIO()
+    private val speechSeq = AtomicLong(0L)
     private var wakeDetector: WakeWordDetector? = null
     private var wakeEnabled = false
     private var executor: ActionExecutor? = null
@@ -52,9 +59,14 @@ class MayaService : AccessibilityService() {
     @Volatile
     private var activeClient: SarvamClient? = null
 
+    @Volatile
+    private var activeSpeechClient: SarvamClient? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        RawLog.init(this)
+        RawLog.log("service", "connected")
         executor = ActionExecutor(this) { stopped.get() }
         val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
         val borderless = prefs.getBoolean(MainActivity.KEY_MASCOT_BORDERLESS, false)
@@ -83,6 +95,7 @@ class MayaService : AccessibilityService() {
         if (!wakeEnabled) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         val detector = wakeDetector ?: WakeWordDetector(this) {
+            RawLog.log("wake", "triggered running=${running.get()} recording=${recording.get()}")
             mainHandler.post {
                 if (!running.get() && !recording.get()) {
                     onMascotTapped()
@@ -112,6 +125,7 @@ class MayaService : AccessibilityService() {
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            audioIO.playTone(AudioIO.Tone.ERROR)
             Toast.makeText(this, "Grant mic permission in Maya", Toast.LENGTH_SHORT).show()
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
@@ -119,18 +133,41 @@ class MayaService : AccessibilityService() {
         val apiKey = readApiKey()
         if (apiKey.isEmpty()) {
             Toast.makeText(this, "Save Sarvam API key in Maya", Toast.LENGTH_SHORT).show()
+            Thread({
+                speakBlocking("", "Maya-ல Sarvam key save பண்ணுங்க.", cacheKey = "missing_key_v2", fallbackTone = AudioIO.Tone.ERROR)
+            }, "maya-tts-err").start()
             return
         }
         if (!recording.compareAndSet(false, true)) return
         wakeDetector?.pause()
         stopped.set(false)
+        speechSeq.incrementAndGet()
+        activeSpeechClient?.cancel()
         audioIO.stopPlayback()
         overlay?.setMood(MascotMood.LISTENING)
         Toast.makeText(this, "Listening...", Toast.LENGTH_SHORT).show()
 
         Thread({
-            val wav = audioIO.recordWav(context = this, maxDurationMs = 7_000L)
+            wakeDetector?.pauseAndWait(timeoutMs = 1_500L, isCancelled = { stopped.get() })
+            if (stopped.get()) {
+                recording.set(false)
+                resumeWakeWordIfIdle()
+                return@Thread
+            }
+            RawLog.log("mic", "start maxMs=7000")
+            val micStartMs = System.currentTimeMillis()
+            val wav = audioIO.recordWav(
+                context = this,
+                maxDurationMs = 7_000L,
+                isCancelled = { stopped.get() },
+                onReady = { audioIO.playTone(AudioIO.Tone.LISTEN_START) },
+            )
+            val micMs = System.currentTimeMillis() - micStartMs
+            RawLog.log("mic", "end ms=$micMs bytes=${wav?.size ?: 0} stopped=${stopped.get()}")
             recording.set(false)
+            if (!stopped.get()) {
+                audioIO.playTone(AudioIO.Tone.LISTEN_END)
+            }
             if (stopped.get()) {
                 resumeWakeWordIfIdle()
                 return@Thread
@@ -138,37 +175,46 @@ class MayaService : AccessibilityService() {
             if (wav == null) {
                 overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_000L)
                 mainHandler.post { Toast.makeText(this, "No audio captured", Toast.LENGTH_SHORT).show() }
+                speakBlocking(apiKey, "கேக்கல, திரும்ப சொல்லுங்க.", cacheKey = "no_audio_v2", fallbackTone = AudioIO.Tone.ERROR)
                 resumeWakeWordIfIdle()
                 return@Thread
             }
             overlay?.setMood(MascotMood.THINKING)
             val sttClient = SarvamClient(apiKey = apiKey, isCancelled = { stopped.get() })
             activeClient = sttClient
+            val sttStartMs = System.currentTimeMillis()
             val transcript = try {
-                sttClient.transcribe(wav, mode = "codemix")
+                sttClient.transcribe(wav, mode = "codemix", languageCode = STT_LANGUAGE_CODE)
             } catch (e: SarvamException) {
                 if (e.statusCode == 499 || stopped.get()) {
+                    RawLog.log("stt", "cancelled status=${e.statusCode}")
                     resumeWakeWordIfIdle()
                     return@Thread
                 }
-                Log.d(TAG, "stt_error status=${e.statusCode}")
+                RawLog.log("stt", "error status=${e.statusCode} msg=${e.message.orEmpty().take(200)}")
                 overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_500L)
                 mainHandler.post { Toast.makeText(this, "STT error ${e.statusCode}", Toast.LENGTH_SHORT).show() }
+                speakBlocking(apiKey, "Voice error வந்துச்சு.", cacheKey = "stt_err_v2", fallbackTone = AudioIO.Tone.ERROR)
                 resumeWakeWordIfIdle()
                 return@Thread
             } catch (e: Exception) {
                 if (stopped.get()) {
+                    RawLog.log("stt", "cancelled type=${e.javaClass.simpleName}")
                     resumeWakeWordIfIdle()
                     return@Thread
                 }
-                Log.d(TAG, "stt_error type=${e.javaClass.simpleName}")
+                RawLog.log("stt", "error type=${e.javaClass.simpleName} msg=${e.message.orEmpty().take(200)}")
                 overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_500L)
                 mainHandler.post { Toast.makeText(this, "No internet or mic error", Toast.LENGTH_SHORT).show() }
+                val errKey = if (e is UnknownHostException) "" else apiKey
+                speakBlocking(errKey, "Internet இல்ல, இல்ல mic error.", cacheKey = "offline_mic_v2", fallbackTone = AudioIO.Tone.ERROR)
                 resumeWakeWordIfIdle()
                 return@Thread
             } finally {
                 if (activeClient === sttClient) activeClient = null
             }
+            val sttMs = System.currentTimeMillis() - sttStartMs
+            RawLog.log("stt", "ok ms=$sttMs chars=${transcript.length} text=\"$transcript\"")
             if (stopped.get()) {
                 resumeWakeWordIfIdle()
                 return@Thread
@@ -176,6 +222,7 @@ class MayaService : AccessibilityService() {
             if (transcript.isBlank()) {
                 overlay?.setMood(MascotMood.CONFUSED, autoResetMs = 2_000L)
                 mainHandler.post { Toast.makeText(this, "Could not hear command", Toast.LENGTH_SHORT).show() }
+                speakBlocking(apiKey, "புரியல, திரும்ப சொல்லுங்க.", cacheKey = "no_hear_v2", fallbackTone = AudioIO.Tone.ERROR)
                 resumeWakeWordIfIdle()
                 return@Thread
             }
@@ -215,11 +262,17 @@ class MayaService : AccessibilityService() {
             Toast.makeText(this, "Maya is already running", Toast.LENGTH_SHORT).show()
             return
         }
+        val wantsSpeech = speakOutcome || isTouchExplorationEnabled()
         val apiKey = readApiKey()
         if (apiKey.isEmpty() && QuickIntents.match(goal) == null) {
             running.set(false)
             val result = LoopResult("parse_error", 0, "Missing Sarvam API key")
             Toast.makeText(this, result.summary, Toast.LENGTH_SHORT).show()
+            if (wantsSpeech) {
+                Thread({
+                    speakBlocking("", "Maya-ல Sarvam key save பண்ணுங்க.", cacheKey = "missing_key_v2", fallbackTone = AudioIO.Tone.ERROR)
+                }, "maya-tts-err").start()
+            }
             onFinished?.invoke(result)
             return
         }
@@ -232,19 +285,21 @@ class MayaService : AccessibilityService() {
         val client = SarvamClient(
             apiKey = apiKey,
             isCancelled = { stopped.get() },
-            onChatMeta = { Log.d(TAG, it) },
+            onChatMeta = { RawLog.log("llm_meta", it) },
         )
         activeClient = client
         val metrics = resources.displayMetrics
+        RawLog.log("task", "start goal=\"$goal\" wantsSpeech=$wantsSpeech trustedCount=${readTrustedContacts().size}")
 
         Thread({
             val effectiveGoal = if (apiKey.isNotEmpty() && goal.any { it.code > 127 }) {
+                val trStart = System.currentTimeMillis()
                 val translated = runCatching {
-                    client.translate(goal, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
+                    client.translate(goal, sourceLanguageCode = "ta-IN", targetLanguageCode = "en-IN")
                 }.onSuccess {
-                    if (it.isNotBlank()) Log.d(TAG, "translate_ok")
+                    RawLog.log("translate", "ok ms=${System.currentTimeMillis() - trStart} in=\"$goal\" out=\"$it\"")
                 }.onFailure { err ->
-                    Log.d(TAG, "translate_error type=${err.javaClass.simpleName}")
+                    RawLog.log("translate", "error type=${err.javaClass.simpleName} msg=${err.message.orEmpty().take(160)}")
                 }.getOrDefault("")
                 translated.ifBlank { goal }
             } else {
@@ -264,19 +319,26 @@ class MayaService : AccessibilityService() {
                 if (quickResult != null) {
                     if (activeClient === client) activeClient = null
                     running.set(false)
-                    Log.d(TAG, "quick_intent=${quick.javaClass.simpleName} status=${quickResult.status}")
+                    RawLog.log("quick", "cmd=${quick.javaClass.simpleName} status=${quickResult.status} summary=\"${quickResult.summary}\"")
                     mainHandler.post {
                         currentOverlay?.setMood(MascotMood.WINK, autoResetMs = 2_500L)
                         Toast.makeText(this, "${quickResult.status}: ${quickResult.summary}", Toast.LENGTH_SHORT).show()
                         onFinished?.invoke(quickResult)
                     }
-                    if (speakOutcome && apiKey.isNotEmpty() && !stopped.get()) {
-                        speakSummary(apiKey, quickResult.summary)
+                    if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
+                        speakBlocking(apiKey, toTanglish(quickResult.summary))
                     }
                     resumeWakeWordIfIdle()
                     return@Thread
                 }
             }
+
+            if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
+                speechSeq.incrementAndGet()
+                speakAsync(apiKey, "சரி, பண்றேன்.", cacheKey = "on_it_v2")
+            }
+
+            preOpenTargetApp(effectiveGoal, currentExecutor)
 
             var liveNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
             val runtime = object : AgentRuntime {
@@ -287,22 +349,29 @@ class MayaService : AccessibilityService() {
                 }
 
                 override fun askModel(systemPrompt: String, userPrompt: String): String {
-                    return client.chat(
+                    val llmStart = System.currentTimeMillis()
+                    RawLog.log("llm_req", userPrompt)
+                    val reply = client.chat(
                         systemPrompt,
                         userPrompt,
                         model = SarvamClient.MODEL_CONVERSATIONS,
                         maxTokens = ACTION_MAX_TOKENS,
                     )
+                    RawLog.log("llm_res", "ms=${System.currentTimeMillis() - llmStart} raw=\"$reply\"")
+                    return reply
                 }
 
                 override fun askVision(systemPrompt: String, userPrompt: String): String? {
                     if (currentExecutor.isForegroundSensitive()) {
-                        Log.d(TAG, "vision_skip reason=sensitive")
+                        RawLog.log("vision", "skip reason=sensitive")
                         return null
                     }
                     val imageBytes = captureScreenshotJpeg() ?: return null
-                    Log.d(TAG, "vision_call bytes=${imageBytes.size}")
-                    return client.chatWithScreenshot(systemPrompt, userPrompt, imageBytes)
+                    val vStart = System.currentTimeMillis()
+                    RawLog.log("vision_req", "bytes=${imageBytes.size} prompt=$userPrompt")
+                    val reply = client.chatWithScreenshot(systemPrompt, userPrompt, imageBytes)
+                    RawLog.log("vision_res", "ms=${System.currentTimeMillis() - vStart} raw=\"$reply\"")
+                    return reply
                 }
 
                 override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? {
@@ -316,37 +385,45 @@ class MayaService : AccessibilityService() {
                             .put("instructions", "Is tapping this element risky, irreversible, or financially sensitive?")
                         val questions = JSONObject()
                             .put(RISK_QUESTION, riskQuestion)
+                        val pStart = System.currentTimeMillis()
                         val decision = client.decide(state, questions)
                         val score = decision.probabilityYes(RISK_QUESTION)
+                        RawLog.log("prism", "ms=${System.currentTimeMillis() - pStart} score=$score state=$state")
                         if (score == null) {
                             val obj = decision.answers[RISK_QUESTION]
                             val sub = obj?.keys()?.asSequence()?.joinToString(",").orEmpty()
                             val probs = obj?.optJSONObject("probabilities")?.keys()?.asSequence()?.joinToString(",").orEmpty()
-                            Log.d(TAG, "prism_null keys=${decision.answers.keys.joinToString(",")} sub=$sub probs=$probs")
+                            RawLog.log("prism", "null keys=${decision.answers.keys.joinToString(",")} sub=$sub probs=$probs")
                         }
                         score
                     } catch (e: SarvamException) {
-                        Log.d(TAG, "prism_error status=${e.statusCode}")
+                        RawLog.log("prism", "error status=${e.statusCode}")
                         null
                     } catch (e: Exception) {
-                        Log.d(TAG, "prism_error type=${e.javaClass.simpleName}")
+                        RawLog.log("prism", "error type=${e.javaClass.simpleName}")
                         null
                     }
                 }
 
                 override fun confirm(prompt: String): Boolean {
-                    return currentOverlay?.showConfirmPrompt(prompt, { stopped.get() }) ?: false
+                    val overlayCtrl = currentOverlay ?: return false
+                    return runConfirmInteraction(overlayCtrl, apiKey, prompt, wantsSpeech)
                 }
 
                 override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                    val pkg = snapshot?.packageName.orEmpty()
                     val live = snapshot?.let { liveNodes[it.id] }
-                    return currentExecutor.execute(
+                    val ok = currentExecutor.execute(
                         action = action,
                         snapshot = snapshot,
                         liveNode = live,
                         screenWidth = metrics.widthPixels,
                         screenHeight = metrics.heightPixels,
                     )
+                    if (action !is Action.Wait) {
+                        RawLog.log("execute", "action=$action pkg=$pkg label=\"${snapshot?.label.orEmpty()}\" viewId=${snapshot?.viewId} contact=${snapshot?.activeContact} ok=$ok")
+                    }
+                    return ok
                 }
 
                 override fun isStopped(): Boolean = stopped.get()
@@ -359,7 +436,7 @@ class MayaService : AccessibilityService() {
                     screenWidth = metrics.widthPixels,
                     screenHeight = metrics.heightPixels,
                     settleMs = 350L,
-                    onEvent = { Log.d(TAG, it) },
+                    onEvent = { RawLog.log("agent", it) },
                 ).run(effectiveGoal)
             } finally {
                 if (activeClient === client) activeClient = null
@@ -367,7 +444,7 @@ class MayaService : AccessibilityService() {
             }
 
             mainHandler.post {
-                Log.d(TAG, "result=${result.status} steps=${result.steps}")
+                RawLog.log("result", "status=${result.status} steps=${result.steps} summary=\"${result.summary}\"")
                 val endMood = when (result.status) {
                     "done" -> MascotMood.DONE
                     "masked" -> MascotMood.GUARD
@@ -380,31 +457,216 @@ class MayaService : AccessibilityService() {
                 Toast.makeText(this, "${result.status}: ${result.summary}", Toast.LENGTH_SHORT).show()
                 onFinished?.invoke(result)
             }
-            if (speakOutcome && result.summary.isNotBlank() && result.status != "offline" && result.status != "stopped" && !stopped.get()) {
-                speakSummary(apiKey, result.summary)
+            if (wantsSpeech && result.summary.isNotBlank() && result.status != "stopped" && !stopped.get()) {
+                val online = result.status != "offline" && result.status != "api_error"
+                val cacheKey = when {
+                    result.status == "done" && result.summary.equals("Message sent", ignoreCase = true) -> "msg_sent_v2"
+                    result.status == "denied" -> "cancelled_v2"
+                    result.status == "offline" -> "offline_v2"
+                    result.status == "masked" -> "masked_v2"
+                    result.status == "stuck" -> "stuck_v2"
+                    result.status == "max_steps" -> "max_steps_v2"
+                    result.status == "execute_failed" -> "exec_fail_v2"
+                    else -> null
+                }
+                val tone = if (result.status == "done") null else AudioIO.Tone.ERROR
+                speakBlocking(
+                    apiKey = if (online) apiKey else "",
+                    text = toTanglish(result.summary),
+                    cacheKey = cacheKey,
+                    fallbackTone = tone,
+                )
             }
             resumeWakeWordIfIdle()
         }, "maya-agent-loop").start()
     }
 
-    private fun speakSummary(apiKey: String, summary: String) {
-        val ttsClient = SarvamClient(apiKey = apiKey, isCancelled = { stopped.get() })
-        activeClient = ttsClient
-        try {
-            val tts = ttsClient.synthesize(summary.take(160))
-            if (!stopped.get()) audioIO.playAudio(this, tts)
-        } catch (err: Exception) {
-            if (!stopped.get()) Log.d(TAG, "tts_error type=${err.javaClass.simpleName}")
+    private fun preOpenTargetApp(goal: String, currentExecutor: ActionExecutor) {
+        if (stopped.get()) return
+        val target = AppMatcher.findTargetApp(goal, currentExecutor.listLaunchableApps()) ?: return
+        if (SensitiveApps.isSensitive(target.packageName)) return
+        if (currentExecutor.currentPackageName() == target.packageName) return
+        RawLog.log("preopen", "pkg=${target.packageName} label=\"${target.label}\"")
+        if (!currentExecutor.openPackageComponent(target.packageName, target.activityName)) return
+        val deadline = System.currentTimeMillis() + AgentLoop.OPEN_SETTLE_MS
+        while (System.currentTimeMillis() < deadline && !stopped.get()) {
+            Thread.sleep(150L)
+            if (currentExecutor.currentPackageName() == target.packageName) break
+        }
+    }
+
+    private fun isTouchExplorationEnabled(): Boolean {
+        val am = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+        return am?.isTouchExplorationEnabled == true
+    }
+
+    private fun runConfirmInteraction(
+        overlayCtrl: OverlayController,
+        apiKey: String,
+        prompt: String,
+        wantsSpeech: Boolean,
+    ): Boolean {
+        val spokenBase = formatConfirmForSpeech(prompt)
+        val spokenPrompt = "$spokenBase Allow இல்ல cancel tap பண்ணுங்க."
+        if (!overlayCtrl.startConfirmPrompt(prompt, spokenPrompt) { stopped.get() }) {
+            RawLog.log("confirm", "start_failed prompt=\"$prompt\"")
+            return false
+        }
+        RawLog.log("confirm", "start prompt=\"$prompt\"")
+        if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
+            audioIO.playTone(AudioIO.Tone.CONFIRM)
+            speechSeq.incrementAndGet()
+            activeSpeechClient?.cancel()
+            speakAsync(apiKey, spokenPrompt)
+        } else {
+            audioIO.playTone(AudioIO.Tone.CONFIRM)
+        }
+        return try {
+            val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 30_000L)
+            RawLog.log("confirm", "end source=tap_or_timeout allowed=$tapped stopped=${stopped.get()}")
+            tapped
         } finally {
-            if (activeClient === ttsClient) activeClient = null
+            speechSeq.incrementAndGet()
+            activeSpeechClient?.cancel()
+            audioIO.stopPlayback()
+            overlayCtrl.cancelConfirm()
+        }
+    }
+
+    private fun toTanglish(summary: String): String {
+        val s = summary.trim()
+        return when {
+            s.equals("Message sent", ignoreCase = true) -> "Message அனுப்பியாச்சு."
+            s.equals("Cancelled", ignoreCase = true) -> "Cancel பண்ணிட்டேன்."
+            s.equals("Stopped", ignoreCase = true) -> "நிறுத்தியாச்சு."
+            s.equals("Paused on sensitive app", ignoreCase = true) -> "Sensitive app, pause பண்ணிட்டேன்."
+            s.equals("Screen did not change", ignoreCase = true) -> "Screen மாறல."
+            s.equals("Action failed", ignoreCase = true) -> "முடியல, error வந்துச்சு."
+            s.equals("No internet connection", ignoreCase = true) -> "Internet இல்ல."
+            s.startsWith("Stopped after ", ignoreCase = true) -> "Steps முடிஞ்சிடுச்சு, நிறுத்தியாச்சு."
+            s.startsWith("Timer set for ", ignoreCase = true) -> "${s.removePrefix("Timer set for ")}-க்கு timer வச்சிட்டேன்."
+            s.startsWith("Alarm set for ", ignoreCase = true) -> "${s.removePrefix("Alarm set for ")}-க்கு alarm வச்சிட்டேன்."
+            s.startsWith("Opened ", ignoreCase = true) -> "${s.removePrefix("Opened ")} open பண்ணிட்டேன்."
+            else -> s
+        }
+    }
+
+    private fun formatConfirmForSpeech(prompt: String): String {
+        val mainLine = prompt.lineSequence().firstOrNull().orEmpty()
+        val cleaned = mainLine.replace("\"", "")
+            .replace(Regex("^\\[([^\\]]+)\\]\\s*")) { "${it.groupValues[1]}: " }
+            .trim()
+        return if (cleaned.endsWith("?")) cleaned else "$cleaned."
+    }
+
+    private fun isSpeechAborted(expectedSeq: Long?, stopIf: () -> Boolean): Boolean {
+        if (stopped.get() || stopIf()) return true
+        return expectedSeq != null && speechSeq.get() != expectedSeq
+    }
+
+    private fun speakAsync(apiKey: String, text: String, cacheKey: String? = null) {
+        val expectedSeq = speechSeq.get()
+        Thread({
+            speakPhrase(
+                apiKey = apiKey,
+                text = text,
+                cacheKey = cacheKey,
+                waitForCompletion = false,
+                fallbackTone = null,
+                expectedSeq = expectedSeq,
+                stopIf = { false },
+            )
+        }, "maya-tts-async").start()
+    }
+
+    private fun speakBlocking(
+        apiKey: String,
+        text: String,
+        cacheKey: String? = null,
+        fallbackTone: AudioIO.Tone? = null,
+        stopIf: () -> Boolean = { false },
+    ) {
+        val expectedSeq = speechSeq.incrementAndGet()
+        activeSpeechClient?.cancel()
+        speakPhrase(
+            apiKey = apiKey,
+            text = text,
+            cacheKey = cacheKey,
+            waitForCompletion = true,
+            fallbackTone = fallbackTone,
+            expectedSeq = expectedSeq,
+            stopIf = stopIf,
+        )
+    }
+
+    private fun speakPhrase(
+        apiKey: String,
+        text: String,
+        cacheKey: String?,
+        waitForCompletion: Boolean,
+        fallbackTone: AudioIO.Tone?,
+        expectedSeq: Long?,
+        stopIf: () -> Boolean,
+    ) {
+        val clean = text.trim().take(160)
+        if (clean.isEmpty() || isSpeechAborted(expectedSeq, stopIf)) return
+        val cacheFile = cacheKey?.let { File(cacheDir, "maya_cue_$it.wav") }
+        var bytes: ByteArray? = if (cacheFile != null && cacheFile.exists() && cacheFile.length() > 44L) {
+            runCatching { cacheFile.readBytes() }.getOrNull()
+        } else {
+            null
+        }
+        val cacheHit = bytes != null
+        RawLog.log("tts_req", "text=\"$clean\" cacheKey=$cacheKey cacheHit=$cacheHit wait=$waitForCompletion")
+        if (bytes == null && apiKey.isNotEmpty() && !isSpeechAborted(expectedSeq, stopIf)) {
+            val ttsClient = SarvamClient(apiKey = apiKey, isCancelled = { isSpeechAborted(expectedSeq, stopIf) })
+            activeSpeechClient = ttsClient
+            val ttsStart = System.currentTimeMillis()
+            bytes = try {
+                ttsClient.synthesize(clean)
+            } catch (err: Exception) {
+                if (!isSpeechAborted(expectedSeq, stopIf)) {
+                    RawLog.log("tts_err", "type=${err.javaClass.simpleName} msg=${err.message.orEmpty().take(160)}")
+                }
+                null
+            } finally {
+                if (activeSpeechClient === ttsClient) activeSpeechClient = null
+            }
+            RawLog.log("tts_synth", "ms=${System.currentTimeMillis() - ttsStart} bytes=${bytes?.size ?: 0} text=\"$clean\"")
+            if (bytes != null && bytes.isNotEmpty() && cacheFile != null) {
+                runCatching { cacheFile.writeBytes(bytes) }
+            }
+        }
+        if (isSpeechAborted(expectedSeq, stopIf)) {
+            RawLog.log("tts_play", "aborted text=\"$clean\"")
+            return
+        }
+        if (bytes == null || bytes.isEmpty()) {
+            RawLog.log("tts_play", "fallbackTone=$fallbackTone text=\"$clean\"")
+            if (fallbackTone != null) audioIO.playTone(fallbackTone)
+            return
+        }
+        val playStart = System.currentTimeMillis()
+        val played = audioIO.playAudio(
+            context = this,
+            audioBytes = bytes,
+            waitForCompletion = waitForCompletion,
+            isCancelled = { isSpeechAborted(expectedSeq, stopIf) },
+        )
+        RawLog.log("tts_play", "ok=$played ms=${System.currentTimeMillis() - playStart} wait=$waitForCompletion bytes=${bytes.size} text=\"$clean\"")
+        if (!played && !isSpeechAborted(expectedSeq, stopIf) && fallbackTone != null) {
+            audioIO.playTone(fallbackTone)
         }
     }
 
     fun stopTask() {
+        RawLog.log("stop", "requested running=${running.get()} recording=${recording.get()}")
         stopped.set(true)
+        speechSeq.incrementAndGet()
         audioIO.stopRecording()
         audioIO.stopPlayback()
         activeClient?.cancel()
+        activeSpeechClient?.cancel()
         overlay?.cancelConfirm()
         overlay?.setMood(MascotMood.PUFF, autoResetMs = 2_000L)
         resumeWakeWordIfIdle()
@@ -524,6 +786,7 @@ class MayaService : AccessibilityService() {
 
     companion object {
         private const val TAG = "Maya"
+        private const val STT_LANGUAGE_CODE = "ta-IN"
         private const val RISK_QUESTION = "risky"
         private const val ACTION_MAX_TOKENS = 64
         private const val VISION_MAX_WIDTH = 720

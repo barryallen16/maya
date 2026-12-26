@@ -31,4 +31,28 @@ class QuickIntentsTest {
         assertNull(QuickIntents.match("open Settings and tap Display"))
         assertNull(QuickIntents.match("connect to Rk-5G wifi"))
     }
+
+    @Test
+    fun matchesSpecificAppOverGenericMessagesLabel() {
+        val apps = listOf(
+            AppEntry("Messages", "com.android.mms", "MmsActivity"),
+            AppEntry("WhatsApp", "com.whatsapp", "Main"),
+            AppEntry("Instagram", "com.instagram.android", "MainTab"),
+            AppEntry("Maya", "app.maya.agent", "MainActivity"),
+        )
+        assertEquals(
+            "com.whatsapp",
+            AppMatcher.findTargetApp("Send a message to Vikram on WhatsApp, and it will say Hi.", apps)?.packageName,
+        )
+        assertEquals(
+            "com.instagram.android",
+            AppMatcher.findTargetApp("Open Instagram and see my unread messages.", apps)?.packageName,
+        )
+        assertEquals(
+            "com.android.mms",
+            AppMatcher.findTargetApp("Open Messages and check SMS", apps)?.packageName,
+        )
+        assertNull(AppMatcher.findTargetApp("Message Vikram hi", apps))
+        assertNull(AppMatcher.findTargetApp("Open Maya", apps))
+    }
 }

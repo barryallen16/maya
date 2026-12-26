@@ -83,7 +83,7 @@ class SarvamClient(
 
     fun synthesize(
         text: String,
-        languageCode: String = "en-IN",
+        languageCode: String = DEFAULT_TTS_LANGUAGE,
         speaker: String? = DEFAULT_SPEAKER,
     ): ByteArray {
         val payload = JSONObject()
@@ -280,7 +280,8 @@ class SarvamClient(
         const val DEFAULT_BASE_URL = "https://api.sarvam.ai"
         const val MODEL_SAARAS = "saaras:v4"
         const val MODEL_BULBUL = "bulbul:v4-flash"
-        const val DEFAULT_SPEAKER = "roopa_en_conversational"
+        const val DEFAULT_TTS_LANGUAGE = "ta-IN"
+        const val DEFAULT_SPEAKER = "gokul_ta_narration"
         const val MODEL_MAYURA = "mayura:v1"
         const val MODEL_105B = "sarvam-105b"
         const val MODEL_CONVERSATIONS = "sarvam-105b-conversations"

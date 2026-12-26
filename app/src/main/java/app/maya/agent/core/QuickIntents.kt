@@ -51,3 +51,42 @@ object QuickIntents {
         }
     }
 }
+
+data class AppEntry(
+    val label: String,
+    val packageName: String,
+    val activityName: String = "",
+)
+
+object AppMatcher {
+    private val GENERIC_LABELS = setOf("messages", "phone", "contacts", "camera", "notes", "files")
+
+    fun findTargetApp(goal: String, apps: List<AppEntry>): AppEntry? {
+        val text = goal.trim().lowercase()
+        if (text.isEmpty() || apps.isEmpty()) return null
+        val sorted = apps
+            .filter { it.label.trim().length >= 3 && !it.label.trim().equals("maya", ignoreCase = true) }
+            .sortedByDescending { it.label.trim().length }
+
+        for (app in sorted) {
+            val label = app.label.trim().lowercase()
+            if (label in GENERIC_LABELS) continue
+            if (containsWholeWord(text, label)) return app
+        }
+        for (app in sorted) {
+            val label = app.label.trim().lowercase()
+            if (label in GENERIC_LABELS && containsWholeWord(text, label)) return app
+        }
+        if (containsWholeWord(text, "sms")) {
+            return apps.firstOrNull {
+                it.label.trim().equals("messages", ignoreCase = true) || it.packageName == "com.android.mms"
+            }
+        }
+        return null
+    }
+
+    private fun containsWholeWord(haystack: String, word: String): Boolean {
+        val pattern = "(^|[^\\p{L}\\p{N}])${Regex.escape(word)}([^\\p{L}\\p{N}]|\$)"
+        return Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(haystack)
+    }
+}

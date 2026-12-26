@@ -34,13 +34,22 @@ class AgentLoop(
             return LoopResult("parse_error", 0, "Empty goal")
         }
         val history = ArrayDeque<String>()
-        var lastActionKey: String? = null
+        var lastActionDesc: String? = null
+        var lastTree: ScreenTree? = null
         var repeatCount = 0
         for (step in 1..maxSteps) {
             if (runtime.isStopped()) {
                 return LoopResult("stopped", step - 1, "Stopped")
             }
             var tree = runtime.captureTree()
+            if (tree.sensitiveMasked && tree.packageName.isEmpty() && settleMs > 0L && !runtime.isStopped()) {
+                repeat(2) {
+                    if (tree.sensitiveMasked && tree.packageName.isEmpty() && !runtime.isStopped()) {
+                        runtime.execute(Action.Wait(settleMs), null)
+                        tree = runtime.captureTree()
+                    }
+                }
+            }
             if (!tree.sensitiveMasked && tree.nodes.size in 1..2 && settleMs > 0L && !runtime.isStopped()) {
                 runtime.execute(Action.Wait(settleMs), null)
                 tree = runtime.captureTree()
@@ -110,6 +119,20 @@ class AgentLoop(
                 return LoopResult("stopped", step, "Stopped")
             }
             val snapshot = resolveSnapshot(tree, action)
+            val missingId = when (action) {
+                is Action.Tap -> snapshot == null
+                is Action.LongPress -> snapshot == null
+                is Action.Type -> action.elementId != null && snapshot == null
+                is Action.Scroll -> action.elementId != null && snapshot == null
+                else -> false
+            }
+            if (missingId) {
+                val validMax = tree.nodes.maxOfOrNull { it.id } ?: 0
+                onEvent("step=$step invalid_id=${describeAction(action)} maxId=$validMax")
+                history.addLast("${describeAction(action)}@${tree.packageName}(INVALID_ID max=$validMax)")
+                if (history.size > 4) history.removeFirst()
+                continue
+            }
             if (needsSafetyCheck(action)) {
                 val target = snapshot?.toTargetInfo()
                 val calledPrism = SafetyGate.needsPrismScore(action, target, trustedContacts)
@@ -122,7 +145,7 @@ class AgentLoop(
                 }
                 onEvent("step=$step risk=$riskLog confirm=${prompt != null} hasTarget=${target != null}")
                 if (prompt != null) {
-                    val contextPrompt = buildConfirmPrompt(tree.packageName, prompt, calledPrism && risk == null)
+                    val contextPrompt = buildConfirmPrompt(tree.packageName, prompt, cleanGoal, calledPrism && risk == null)
                     if (!runtime.confirm(contextPrompt)) {
                         return LoopResult("denied", step, "Cancelled")
                     }
@@ -138,15 +161,16 @@ class AgentLoop(
                 ?.let { " \"$it\"" }
                 .orEmpty()
             val entry = "${describeAction(action)}$labelTag@${tree.packageName}"
-            val actionKey = "${describeAction(action)}@${tree.packageName}:${tree.nodes.size}"
-            if (actionKey == lastActionKey) {
+            val actionDesc = describeAction(action)
+            if (actionDesc == lastActionDesc && lastTree?.matchesContent(tree) == true) {
                 repeatCount++
             } else {
-                lastActionKey = actionKey
+                lastActionDesc = actionDesc
+                lastTree = tree
                 repeatCount = 1
             }
             if (!ok) {
-                if (action is Action.Scroll || action is Action.Tap || action is Action.Open) {
+                if (action is Action.Scroll || action is Action.Tap || action is Action.Open || action is Action.Type) {
                     history.addLast("$entry(FAILED)")
                     if (history.size > 4) history.removeFirst()
                     if (settleMs > 0L && step < maxSteps) runtime.execute(Action.Wait(settleMs), null)
@@ -162,7 +186,7 @@ class AgentLoop(
             } else {
                 null
             }
-            val unchanged = settled != null && settled.packageName == tree.packageName && settled.nodes.size == tree.nodes.size
+            val unchanged = settled != null && settled.matchesContent(tree)
             if (unchanged && repeatCount >= 3) {
                 return LoopResult("stuck", step, "Screen did not change")
             }
@@ -180,16 +204,22 @@ class AgentLoop(
             notes.add("Note: You are inside Maya itself. Do not tap Maya buttons; emit open <app> or done.")
         }
         APP_RULES[tree.packageName]?.let { notes.add(it) }
-        if (last?.startsWith("Type(") == true) {
+        if (last?.startsWith("Type(") == true && last.endsWith("(FAILED)")) {
+            notes.add("Note: Previous type failed because the target was not editable. Pick an (editable) field, tap Back, or tap the chat/message button first.")
+        } else if (last?.startsWith("Type(") == true) {
             notes.add("Note: Text was just typed. Do not call type again; tap the Send/Search button or reply done.")
         } else if (last?.startsWith("Scroll(") == true && last.endsWith("(FAILED)")) {
             val failedScroll = last.substringBefore("@").ifEmpty { "scroll" }
             notes.add("Note: Previous $failedScroll hit the end of the list or failed. Do not repeat $failedScroll; tap a visible item or reply done.")
+        } else if (last?.startsWith("Open(") == true && last.endsWith("(NO_CHANGE)")) {
+            notes.add("Note: Previous open did not leave this screen. Tap a visible matching app option instead of repeating open.")
         } else if (last?.startsWith("Open(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous open failed. Emit open with only a single short app name (example: open settings), or use home.")
         } else if (last?.endsWith("(NO_CHANGE)") == true) {
             val repeated = last.substringBefore("@").ifEmpty { "previous action" }
             notes.add("Note: $repeated did not change the screen. Pick a different element, scroll, open the target app, or reply done.")
+        } else if (last?.contains("(INVALID_ID") == true) {
+            notes.add("Note: That element id does not exist on this screen. Pick an id shown in brackets above, or emit open <app> / done.")
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous tap failed because the screen changed. Pick from the current element IDs or reply done.")
         }
@@ -246,30 +276,29 @@ class AgentLoop(
         }
     }
 
-    private fun buildConfirmPrompt(pkg: String, basePrompt: String, riskUnavailable: Boolean): String {
+    private fun buildConfirmPrompt(pkg: String, basePrompt: String, goal: String, riskUnavailable: Boolean): String {
         val app = pkg.substringAfterLast('.').ifEmpty { "screen" }
+        val task = goal.replace("\n", " ").trim().take(50)
         val why = if (riskUnavailable) "\n(risk check unavailable)" else ""
-        return "[$app] $basePrompt$why"
+        return "[$app] $basePrompt\nTask: $task$why"
     }
 
     private fun waitUntilSettled(previous: ScreenTree, isOpen: Boolean): ScreenTree? {
         val stepWait = if (isOpen) OPEN_SETTLE_MS / 3 else minOf(settleMs, SETTLE_POLL_MS)
-        var lastPkg = previous.packageName
-        var lastSize = previous.nodes.size
+        var last = previous
         var latest: ScreenTree? = null
         repeat(SETTLE_MAX_POLLS) { idx ->
             if (runtime.isStopped()) return latest
             runtime.execute(Action.Wait(stepWait), null)
             val current = runtime.captureTree()
             latest = current
-            if (current.sensitiveMasked) return current
-            val changedFromPrev = current.packageName != previous.packageName || current.nodes.size != previous.nodes.size
-            val stable = current.packageName == lastPkg && current.nodes.size == lastSize
+            if (current.sensitiveMasked && current.packageName.isNotEmpty()) return current
+            val changedFromPrev = !current.matchesContent(previous)
+            val stable = current.matchesContent(last)
             if (current.nodes.size >= 3 && (changedFromPrev && stable || (idx > 0 && stable))) {
                 return current
             }
-            lastPkg = current.packageName
-            lastSize = current.nodes.size
+            last = current
         }
         return latest
     }
@@ -281,9 +310,10 @@ class AgentLoop(
         private const val SETTLE_MAX_POLLS = 3
 
         private val APP_RULES = mapOf(
+            "android" to "App tip: This is a system app chooser. Tap the matching app row (avoid Clone unless asked); never emit open here.",
             "com.android.settings" to "App tip: If the goal screen is already open, reply done immediately; otherwise scroll down once or tap Search.",
-            "com.whatsapp" to "App tip: Tap the matching chat or Search, type the message, tap #send, then reply done.",
-            "com.instagram.android" to "App tip: Tap Search or DM once and wait for the screen to change; never repeat the same scroll.",
+            "com.whatsapp" to "App tip: Tap the chat row (#contact_row_container) or Search to open a chat, never #contact_photo. Then type the message, tap #send, and reply done.",
+            "com.instagram.android" to "App tip: If Messages, Requests, or a DM chat list is already visible and the goal is to view messages, reply done immediately. Otherwise tap Search or DM once; never repeat #direct_tab or the same scroll.",
         )
 
         const val SYSTEM_PROMPT = "You are Maya, an Android screen agent. " +
@@ -292,7 +322,9 @@ class AgentLoop(
             "type <id> <text>, scroll <down|up>, open <app>, look, back, home, " +
             "wait <ms>, done <short summary>. " +
             "Rules: Never tap buttons inside app.maya.agent; use open <single app name> (example: open settings) or home first. " +
-            "Never call open for the app already shown in package:. " +
+            "Only on com.android.launcher, if the named app is missing from the screen, emit open <app name> instead of tapping a different app. " +
+            "Never call open for the app already shown in package:, and never repeat open on an app chooser. " +
+            "Never invent element ids outside the list shown. " +
             "For type, prefer the element id (example: type 44 hi) and check #id hints like #send or #entry. " +
             "After typing into a field, tap the Send or submit button next; never repeat type twice in a row. " +
             "After tapping Send for a single message task, immediately reply done on the next step. " +

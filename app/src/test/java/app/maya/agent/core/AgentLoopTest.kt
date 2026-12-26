@@ -379,4 +379,115 @@ class AgentLoopTest {
         val waits = runtime.executed.filterIsInstance<Action.Wait>().size
         assertTrue("expected early exit before 3 polls, got $waits", waits in 1..2)
     }
+
+    @Test
+    fun doesNotExitEarlyOnReplyOrNonWhatsAppSend() {
+        val mail = sampleTree(pkg = "com.google.android.gm", label = "Reply")
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(mail)),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Opened reply")),
+        )
+        val result = AgentLoop(runtime).run("reply to email")
+        assertEquals("done", result.status)
+        assertEquals(2, result.steps)
+        assertEquals("Opened reply", result.summary)
+    }
+
+    @Test
+    fun scrollsSameSizeListWithoutTriggeringStuck() {
+        fun page(prefix: String) = ScreenTree(
+            packageName = "com.android.settings",
+            nodes = listOf(1, 2, 3).map { idx ->
+                ScreenNode(
+                    id = idx,
+                    packageName = "com.android.settings",
+                    label = "$prefix $idx",
+                    role = "TextView",
+                    viewId = "id/$idx",
+                    bounds = Bounds(0, idx * 100, 500, idx * 100 + 80),
+                    clickable = true,
+                    editable = false,
+                    scrollable = true,
+                )
+            },
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(
+                page("A"), page("B"), page("B"),
+                page("B"), page("C"), page("C"),
+                page("C"), page("D"), page("D"),
+                page("D"),
+            )),
+            modelReplies = ArrayDeque(listOf("scroll down", "scroll down", "scroll down", "done Found item")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 5, settleMs = 10L).run("find item")
+        assertEquals("done", result.status)
+        assertEquals("Found item", result.summary)
+        assertFalse(runtime.lastUserPrompt.contains("NO_CHANGE"))
+    }
+
+    @Test
+    fun includesTargetAndTaskDetailsInConfirmPrompt() {
+        val seenPrompts = mutableListOf<String>()
+        val payScreen = sampleTree(pkg = "com.whatsapp", label = "Pay now")
+        val payRuntime = object : AgentRuntime {
+            override fun captureTree() = payScreen
+            override fun askModel(systemPrompt: String, userPrompt: String) = "tap 1"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.1
+            override fun confirm(prompt: String): Boolean {
+                seenPrompts.add(prompt)
+                return false
+            }
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        val denied = AgentLoop(payRuntime).run("pay ravi 500")
+        assertEquals("denied", denied.status)
+        assertEquals(1, seenPrompts.size)
+        assertTrue(seenPrompts[0].contains("Allow tap on \"Pay now\"?"))
+        assertTrue(seenPrompts[0].contains("Task: pay ravi 500"))
+    }
+
+    @Test
+    fun rejectsHallucinatedElementIdBeforeConfirm() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.android.mms", label = "To"))),
+            modelReplies = ArrayDeque(listOf("tap 44", "done Recovered")),
+            riskScore = null,
+            allowConfirm = false,
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("message vikram")
+        assertEquals("done", result.status)
+        assertEquals(2, result.steps)
+        assertEquals(0, runtime.confirmCalls)
+        assertTrue(runtime.executed.isEmpty())
+        assertTrue(runtime.lastUserPrompt.contains("INVALID_ID max=1"))
+    }
+
+    @Test
+    fun retriesTransientNullRootBeforeMasking() {
+        val transientNull = ScreenTree("", emptyList(), sensitiveMasked = true)
+        val loaded = sampleTree(pkg = "com.instagram.android", label = "Messages")
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(transientNull, loaded)),
+            modelReplies = ArrayDeque(listOf("done Opened")),
+        )
+        val result = AgentLoop(runtime, settleMs = 10L).run("open instagram")
+        assertEquals("done", result.status)
+        assertEquals(1, runtime.modelCalls)
+    }
+
+    @Test
+    fun retriesFailedTypeWithEditableHint() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.whatsapp", label = "Vikram"))),
+            modelReplies = ArrayDeque(listOf("type 1 hi", "done Recovered")),
+            executeOk = false,
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("message vikram")
+        assertEquals("done", result.status)
+        assertEquals(2, result.steps)
+        assertTrue(runtime.lastUserPrompt.contains("not editable"))
+    }
 }
