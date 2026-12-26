@@ -150,9 +150,9 @@ class AgentLoop(
             }
             if (needsSafetyCheck(action)) {
                 val target = snapshot?.toTargetInfo()
-                val calledPrism = SafetyGate.needsPrismScore(action, target, trustedContacts)
+                val calledPrism = SafetyGate.needsPrismScore(action, target)
                 val risk = if (calledPrism) runtime.scoreRisk(tree, action, target) else null
-                val prompt = SafetyGate.reasonToConfirm(action, target, trustedContacts, risk)
+                val prompt = SafetyGate.reasonToConfirm(action, target, risk)
                 val riskLog = when {
                     !calledPrism -> "not_needed"
                     risk == null -> "null"

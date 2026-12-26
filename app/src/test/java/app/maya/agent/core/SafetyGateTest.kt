@@ -11,7 +11,7 @@ class SafetyGateTest {
     @Test
     fun blocksIrreversibleActionsEvenForTrustedContacts() {
         val pay = TargetInfo(packageName = "com.whatsapp", label = "Pay now", activeContact = "Amma")
-        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), pay, trustedContacts = setOf("Amma")))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), pay))
     }
 
     @Test

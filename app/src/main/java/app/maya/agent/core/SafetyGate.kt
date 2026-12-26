@@ -104,7 +104,6 @@ object SafetyGate {
     fun needsPrismScore(
         action: Action,
         target: TargetInfo?,
-        trustedContacts: Set<String> = emptySet(),
     ): Boolean {
         val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
         if (!acts || target == null) return false
@@ -120,7 +119,6 @@ object SafetyGate {
     fun reasonToConfirm(
         action: Action,
         target: TargetInfo?,
-        trustedContacts: Set<String> = emptySet(),
         prismRiskScore: Double? = null,
         prismThreshold: Double = 0.65,
     ): String? {
