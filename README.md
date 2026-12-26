@@ -2,18 +2,30 @@
 
 # Maya
 
-Android voice and screen agent that runs everyday phone chores using Sarvam AI models only.
-It is built for people who cannot use their hands: every step, including confirmations, can be done by voice.
+A voice-first assistant that runs your Android phone for you: say what you want in Tamil, Tanglish, Hindi, Telugu or English, and Maya gets it done, using Sarvam AI models only.
+It is built first for people who cannot use their hands: every step, including confirmations, can be done by voice.
 
-`v0.1.0` · `Android 11+ (API 30) arm64-v8a` · `MIT`
+`v0.2.0` · `Android 11+ (API 30) arm64-v8a` · `MIT`
 
 Built for the Sarvam Year-End Hackathon (Resolution 05: Stop Procrastinating).
 Watch the [30-second unedited demo](https://drive.google.com/file/d/1B5bzqSXABnp9QdhZg3M-VFNQxoq3UFRv/view?usp=sharing) or the [launch post on X](https://x.com/jayadithyx16/status/2136883494475468970).
 See [VISION.md](VISION.md) for scope and safety boundaries.
 
+## In 90 seconds
+
+- **Watch** the [30-second unedited demo](https://drive.google.com/file/d/1B5bzqSXABnp9QdhZg3M-VFNQxoq3UFRv/view?usp=sharing).
+- **Try it:** install the APK from [Releases](https://github.com/barryallen16/maya/releases), finish the three setup steps, then say "Hey Maya" and:
+  - "Amma-kku call pannu": Maya reads the contact back and calls after your "yes";
+  - "Akka-kku message pannu, naan late-aa varen": Maya reads the message back and sends it on WhatsApp after your "yes";
+  - "Vikram enna sonnaan?": Maya reads his latest messages aloud;
+  - "YouTube-la Ilaiyaraaja songs podu", "10 nimishathukku timer vai", "Wi-Fi settings open pannu", or "cancel" at any point.
+- **Sarvam at the core:** Saaras streams speech to text while you talk, one Sarvam 105B call plans the whole command, Bulbul streams the spoken reply, Mayura gives the planner the English meaning of Indic-script commands, and Sarvam Prism scores risky taps.
+- **Safe by design:** every call and message needs an explicit spoken yes, silence never sends, and Maya never moves money.
+- **Evidence:** 302 unit tests, an emulator suite with stand-in apps and recorded Sarvam answers, and a research note behind each design choice in [research/](research/README.md).
+
 ## Install
 
-Download `maya-v0.1.0-arm64-v8a.apk` from Releases and sideload it onto an Android 11+ `arm64-v8a` phone, or build from source:
+Download the latest `maya-*-arm64-v8a.apk` from Releases and sideload it onto an Android 11+ `arm64-v8a` phone, or build from source:
 
 ```bash
 git clone https://github.com/barryallen16/maya.git

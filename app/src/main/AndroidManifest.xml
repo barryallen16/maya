@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
+    <!-- Calls are one feature among many: phones and tablets without telephony can still use Maya. -->
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />

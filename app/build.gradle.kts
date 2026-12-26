@@ -10,8 +10,8 @@ android {
         applicationId = "app.maya.agent"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk {
             // Releases ship arm64-v8a only. CI emulators are x86_64, so the E2E workflow adds
             // that ABI with -Pmaya.abis=arm64-v8a,x86_64 (the onnxruntime AAR ships both).

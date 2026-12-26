@@ -14,7 +14,7 @@ import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
-import android.text.Layout
+import android.graphics.text.LineBreaker
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -348,7 +348,7 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
             typeface = fontBodyMedium
             setLineSpacing(0f, 1.3f)
-            breakStrategy = Layout.BREAK_STRATEGY_BALANCED
+            breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             setTextColor(muted)
