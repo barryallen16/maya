@@ -163,6 +163,7 @@ class MayaService : AccessibilityService() {
                 maxDurationMs = 7_000L,
                 isCancelled = { stopped.get() },
                 onReady = { audioIO.playTone(AudioIO.Tone.LISTEN_START) },
+                onStats = { RawLog.log("mic_stats", it) },
             )
             val micMs = System.currentTimeMillis() - micStartMs
             RawLog.log("mic", "end ms=$micMs bytes=${wav?.size ?: 0} stopped=${stopped.get()}")
@@ -184,9 +185,10 @@ class MayaService : AccessibilityService() {
             overlay?.setMood(MascotMood.THINKING)
             val sttClient = SarvamClient(apiKey = apiKey, isCancelled = { stopped.get() })
             activeClient = sttClient
+            val sttKeyterms = buildSttKeyterms()
             val sttStartMs = System.currentTimeMillis()
             val transcript = try {
-                sttClient.transcribe(wav, mode = "codemix", languageCode = STT_LANGUAGE_CODE)
+                sttClient.transcribe(wav, mode = "translate", keyterms = sttKeyterms)
             } catch (e: SarvamException) {
                 if (e.statusCode == 499 || stopped.get()) {
                     RawLog.log("stt", "cancelled status=${e.statusCode}")
@@ -216,7 +218,7 @@ class MayaService : AccessibilityService() {
                 if (activeClient === sttClient) activeClient = null
             }
             val sttMs = System.currentTimeMillis() - sttStartMs
-            RawLog.log("stt", "ok ms=$sttMs chars=${transcript.length} text=\"$transcript\"")
+            RawLog.log("stt", "ok mode=translate keyterms=${sttKeyterms.size} ms=$sttMs chars=${transcript.length} text=\"$transcript\"")
             if (stopped.get()) {
                 resumeWakeWordIfIdle()
                 return@Thread
@@ -238,6 +240,20 @@ class MayaService : AccessibilityService() {
                 runTask(transcript, speakOutcome = true)
             }
         }, "maya-voice-in").start()
+    }
+
+    private fun buildSttKeyterms(): List<String> {
+        val currentExecutor = executor ?: ActionExecutor(this) { stopped.get() }.also { executor = it }
+        val defaults = listOf(
+            "YouTube", "WhatsApp", "Instagram", "Rapido", "Spotify",
+            "Messages", "Chrome", "Play Store", "Maya", "Settings", "Wi-Fi",
+        )
+        val trusted = readTrustedContacts()
+            .filter { it.length in 2..32 && it.none { ch -> ch.code > 127 } }
+        val installed = currentExecutor.listLaunchableApps()
+            .map { it.label.trim() }
+            .filter { it.length in 2..32 && it.none { ch -> ch.code > 127 } }
+        return (defaults + trusted + installed).distinct().take(50)
     }
 
     private fun readApiKey(): String {
@@ -579,6 +595,7 @@ class MayaService : AccessibilityService() {
             maxDurationMs = 2_800L,
             noSpeechTimeoutMs = 2_800L,
             isCancelled = { stopped.get() || !overlayCtrl.isConfirmPending() },
+            onStats = { RawLog.log("confirm_mic_stats", it) },
         )
         RawLog.log("confirm_mic", "end bytes=${wav?.size ?: 0} pending=${overlayCtrl.isConfirmPending()}")
         if (!overlayCtrl.isConfirmPending()) {
@@ -593,7 +610,7 @@ class MayaService : AccessibilityService() {
             return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
         }
         val reply = runCatching {
-            val raw = client.transcribe(wav, mode = "codemix", languageCode = STT_LANGUAGE_CODE)
+            val raw = client.transcribe(wav, mode = "translate", keyterms = CONFIRM_KEYTERMS)
             var parsed = VoiceConfirm.parse(raw)
             var translated = ""
             if (parsed == VoiceReply.UNKNOWN && raw.any { it.code > 127 }) {
@@ -890,11 +907,11 @@ class MayaService : AccessibilityService() {
 
     companion object {
         private const val TAG = "Maya"
-        private const val STT_LANGUAGE_CODE = "ta-IN"
         private const val RISK_QUESTION = "risky"
         private const val ACTION_MAX_TOKENS = 64
         private const val VISION_MAX_WIDTH = 720
         private const val VISION_JPEG_QUALITY = 75
+        private val CONFIRM_KEYTERMS = listOf("allow", "yes", "ok", "send", "cancel", "no", "stop", "wrong", "wait")
 
         @Volatile
         var instance: MayaService? = null

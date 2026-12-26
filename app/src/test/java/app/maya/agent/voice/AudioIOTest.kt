@@ -1,0 +1,62 @@
+package app.maya.agent.voice
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+class AudioIOTest {
+    private fun pcmOf(vararg samples: Int): ByteArray {
+        val buf = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (s in samples) buf.putShort(s.toShort())
+        return buf.array()
+    }
+
+    private fun readSamples(pcm: ByteArray): List<Int> {
+        val buf = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
+        return List(pcm.size / 2) { buf.short.toInt() }
+    }
+
+    @Test
+    fun boostsMildSpeechEvenWithClickSpike() {
+        val mild = ShortArray(99) { if (it % 2 == 0) 1500 else -1500 }
+        val input = pcmOf(22000, *mild.map { it.toInt() }.toIntArray())
+        val (out, stats) = AudioIO.analyzeAndNormalizePcm16(input)
+        assertEquals(22000, stats.peak)
+        assertTrue(stats.gain > 2.0)
+        val samples = readSamples(out)
+        assertEquals(32767, samples[0])
+        assertTrue(samples[1] > 3000)
+    }
+
+    @Test
+    fun respectsEightTimesGainCapOnVeryQuietAudio() {
+        val input = pcmOf(300, -300, 300, -300)
+        val (out, stats) = AudioIO.analyzeAndNormalizePcm16(input)
+        assertEquals(8.0, stats.gain, 0.01)
+        assertEquals(listOf(2400, -2400, 2400, -2400), readSamples(out))
+    }
+
+    @Test
+    fun leavesLoudAudioAndNoiseFloorUntouched() {
+        val loud = pcmOf(26000, -25000, 1000)
+        val (loudOut, loudStats) = AudioIO.analyzeAndNormalizePcm16(loud)
+        assertEquals(1.0, loudStats.gain, 0.001)
+        assertEquals(readSamples(loud), readSamples(loudOut))
+
+        val hiss = pcmOf(80, -120, 40)
+        val (hissOut, hissStats) = AudioIO.analyzeAndNormalizePcm16(hiss)
+        assertEquals(1.0, hissStats.gain, 0.001)
+        assertEquals(readSamples(hiss), readSamples(hissOut))
+    }
+
+    @Test
+    fun handlesShortMinValueSafely() {
+        val edge = pcmOf(Short.MIN_VALUE.toInt(), 500)
+        val (out, stats) = AudioIO.analyzeAndNormalizePcm16(edge)
+        assertEquals(32767, stats.peak)
+        assertEquals(1.0, stats.gain, 0.001)
+        assertTrue(readSamples(out)[0] == Short.MIN_VALUE.toInt())
+    }
+}

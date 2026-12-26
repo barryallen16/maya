@@ -65,19 +65,38 @@ class SarvamClient(
         fileName: String = "command.wav",
         mode: String = "codemix",
         languageCode: String? = null,
+        keyterms: List<String> = emptyList(),
     ): String {
-        val body = MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("file", fileName, audioBytes.toRequestBody("audio/wav".toMediaType()))
-            .addFormDataPart("model", MODEL_SAARAS)
-            .addFormDataPart("mode", mode)
-            .apply {
-                if (!languageCode.isNullOrBlank()) addFormDataPart("language_code", languageCode)
-            }
-            .build()
+        fun buildRequest(terms: List<String>): Request {
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("file", fileName, audioBytes.toRequestBody("audio/wav".toMediaType()))
+                .addFormDataPart("model", MODEL_SAARAS)
+                .addFormDataPart("mode", mode)
+                .apply {
+                    if (!languageCode.isNullOrBlank()) addFormDataPart("language_code", languageCode)
+                    if (terms.isNotEmpty()) {
+                        val arr = JSONArray()
+                        terms.take(50).forEach { term ->
+                            val clean = term.trim().take(64)
+                            if (clean.isNotEmpty()) arr.put(clean)
+                        }
+                        if (arr.length() > 0) addFormDataPart("keyterms", arr.toString())
+                    }
+                }
+                .build()
+            return baseRequest("$baseUrl/speech-to-text").post(body).build()
+        }
 
-        val request = baseRequest("$baseUrl/speech-to-text").post(body).build()
-        val json = executeJson(request)
+        val json = try {
+            executeJson(buildRequest(keyterms))
+        } catch (e: SarvamException) {
+            if (e.statusCode == 400 && keyterms.isNotEmpty()) {
+                executeJson(buildRequest(emptyList()))
+            } else {
+                throw e
+            }
+        }
         return json.optString("transcript").trim()
     }
 
