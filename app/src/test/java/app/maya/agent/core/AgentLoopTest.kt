@@ -1375,4 +1375,54 @@ class AgentLoopTest {
         assertTrue(chooserRuntime.executed.contains(Action.Wait(150L)))
         assertTrue(chooserRuntime.lastUserPrompt.contains("WhatsApp (Clone)"))
     }
+
+    @Test
+    fun reportsMismatchOnTypeAndPromptsDoneWhenYouTubePlayerOpens() {
+        var calls = 0
+        val chat = ScreenTree(
+            "com.whatsapp",
+            listOf(ScreenNode(1, "com.whatsapp", "old", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Naga")),
+        )
+        val mismatchRuntime = object : AgentRuntime {
+            override fun captureTree() = chat
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                calls++
+                return if (calls == 1) "type 1 new text" else {
+                    assertTrue(userPrompt.contains("already changed text"))
+                    assertFalse(userPrompt.contains("not editable"))
+                    "done Ok"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = false
+            override fun lastAbortReason() = "MISMATCH"
+            override fun isStopped() = false
+        }
+        assertEquals("done", AgentLoop(mismatchRuntime, maxSteps = 3).run("msg").status)
+
+        val videoRow = ScreenNode(1, "app.morphe.android.youtube", "Tamil Song", "ViewGroup", null, Bounds(0, 200, 900, 400), true, false, false)
+        val seekBar = ScreenNode(1, "app.morphe.android.youtube", "0 seconds", "SeekBar", null, Bounds(0, 0, 900, 100), true, false, false)
+        val fillers = (2..12).map { ScreenNode(it, "app.morphe.android.youtube", "Chip $it", "TextView", null, Bounds(0, it * 20, 400, it * 20 + 20), false, false, false) }
+        val ytTree = ScreenTree("app.morphe.android.youtube", listOf(videoRow))
+        val playerTree = ScreenTree("app.morphe.android.youtube", listOf(seekBar) + fillers)
+        var ytCalls = 0
+        val ytRuntime = object : AgentRuntime {
+            override fun captureTree() = if (ytCalls == 0) ytTree else playerTree
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                ytCalls++
+                return if (ytCalls == 1) "tap 1" else {
+                    assertTrue(userPrompt.contains("A video player is already open"))
+                    "done Playing"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.02
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        assertEquals("done", AgentLoop(ytRuntime, maxSteps = 3).run("play tamil song").status)
+    }
 }

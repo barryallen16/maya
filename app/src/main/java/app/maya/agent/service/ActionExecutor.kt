@@ -173,6 +173,7 @@ class ActionExecutor(
         depth: Int,
     ): Int {
         if (depth > MAX_DEPTH || !node.isVisibleToUser) return 0
+        if (node.isEditable) runCatching { node.refresh() }
         var seen = 0
         val (label, rolledUp) = extractLabelWithMeta(node)
         val interactive = node.isClickable || node.isEditable || node.isScrollable
@@ -203,7 +204,9 @@ class ActionExecutor(
 
     private fun findWhatsAppContact(root: AccessibilityNodeInfo): String? {
         val matches = root.findAccessibilityNodeInfosByViewId(WHATSAPP_CONTACT_ID)
-        return matches.firstOrNull()?.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        val first = matches.firstOrNull() ?: return null
+        runCatching { first.refresh() }
+        return first.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     private fun hasWhatsAppContactChanged(snapshot: ScreenNode): Boolean {
@@ -442,6 +445,7 @@ class ActionExecutor(
             return false
         }
         if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) {
+            lastAbortReason = "MISMATCH"
             RawLog.log("type_abort", "reason=mismatch snap=$snapshot cur=${snapshotOf(snapshot.id, pkg, target)} text=\"$text\"")
             return false
         }

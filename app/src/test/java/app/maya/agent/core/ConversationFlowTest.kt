@@ -99,4 +99,17 @@ class ConversationFlowTest {
         assertTrue(ConversationFlow.needsContactMatch(FlowState.EditingDraft("Vikram", "old"), "Send to Naga instead"))
         assertTrue(ConversationFlow.needsContactMatch(FlowState.ClarifyingPlan("Yaarukku?", "Veettukku vandhuttana?"), "Vikram."))
     }
+
+    @Test
+    fun stripsLeadingRecipientPrefixFromDraft() {
+        assertEquals("Thoongittiya?", ConversationFlow.stripLeadingRecipient("Naga-ku Thoongittiya?", "Naga"))
+        assertEquals("Vandhuttiya?", ConversationFlow.stripLeadingRecipient("Vikram: Vandhuttiya?", "Vikram"))
+        assertEquals("Hi", ConversationFlow.stripLeadingRecipient("Hi", "Naga"))
+        val gated = ConversationFlow.gatePlannedMessage(
+            PlannedTask("Message Naga", "whatsapp", "Naga", "Naga-ku Thoongittiya?"),
+            "Naga-ku Thoongittiya?-nu message anuppu",
+            listOf("Naga"),
+        )
+        assertEquals(FlowAction.RunMessage("Naga", "Thoongittiya?", "whatsapp"), gated)
+    }
 }

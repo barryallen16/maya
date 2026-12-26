@@ -337,7 +337,7 @@ class AgentLoop(
                     return LoopResult("stuck", step, "Screen did not change")
                 }
                 if (action is Action.Scroll || action is Action.Tap || action is Action.Open || action is Action.Type) {
-                    val tag = if (abortReason == "STALE" || abortReason == "MOVED") abortReason else "FAILED"
+                    val tag = if (abortReason == "STALE" || abortReason == "MOVED" || abortReason == "MISMATCH") abortReason else "FAILED"
                     history.addLast("$entry($tag)")
                     if (history.size > MAX_HISTORY) history.removeFirst()
                     if (settleMs > 0L && step < maxSteps) runtime.execute(Action.Wait(settleMs), null)
@@ -441,6 +441,9 @@ class AgentLoop(
         } else {
             APP_RULES[tree.packageName]?.let { notes.add(it) }
             if (inYouTube && tree.nodes.size >= 10) {
+                if (tree.nodes.any { it.role == "SeekBar" } && history.any { it.startsWith("Tap(") }) {
+                    notes.add("Note: A video player is already open (SeekBar visible). Reply done immediately unless asked to skip or change videos.")
+                }
                 val queryNode = tree.nodes.firstOrNull { it.viewId?.endsWith(":id/search_query") == true }
                 if (queryNode != null) {
                     notes.add("Note: Search results are already shown below. Tap the matching video or channel button directly - do NOT tap element ${queryNode.id} (${queryNode.label}).")
@@ -451,6 +454,8 @@ class AgentLoop(
             notes.add("Note: Previous reply was cut off. Emit ONLY one short plain action line with no explanation.")
         } else if (last == "PARSE_ERROR") {
             notes.add("Note: Reply with ONE plain line starting with tap <number>, type <number> <text>, scroll down, open <app>, back, home, or done <summary>. Use ONLY numbers like tap 5 (never [5] or #ids).")
+        } else if (last?.startsWith("Type(") == true && last.endsWith("(MISMATCH)")) {
+            notes.add("Note: That field already changed text. Read the fresh screen and tap #send if the draft matches.")
         } else if (last?.startsWith("Type(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous type failed because the target was not editable. Pick an (editable) field, tap Back, or tap the chat/message button first.")
         } else if (last?.startsWith("Type(") == true) {

@@ -184,6 +184,18 @@ object ConversationFlow {
         }
     }
 
+    fun stripLeadingRecipient(draft: String, contact: String?): String {
+        val clean = draft.trim()
+        val name = contact?.trim().orEmpty()
+        if (clean.isEmpty() || name.length < 2) return clean
+        val pattern = Regex(
+            "^${Regex.escape(name)}(?:[-\\s]?(?:kku|ku|kitta|kita|ke|ko))?[:\\-,\\s]+(.+)$",
+            RegexOption.IGNORE_CASE,
+        )
+        val stripped = pattern.matchEntire(clean)?.groupValues?.getOrNull(1)?.trim()
+        return if (!stripped.isNullOrEmpty()) stripped else clean
+    }
+
     fun gatePlannedMessage(
         task: PlannedTask,
         originalUtterance: String,
@@ -193,7 +205,7 @@ object ConversationFlow {
         val contact = task.contact?.trim()?.takeIf { it.isNotEmpty() }
             ?: matchedContacts.singleOrNull()
         val rawDraft = task.draft?.trim().orEmpty()
-        val cleanedDraft = stripMessageWrappers(rawDraft)
+        val cleanedDraft = stripLeadingRecipient(stripMessageWrappers(rawDraft), contact)
         val validDraft = cleanedDraft.takeIf { !looksLikeCommandEcho(it, originalUtterance, contact) }
         val app = task.app?.trim()?.takeIf { it.isNotEmpty() } ?: "whatsapp"
         return when {

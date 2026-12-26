@@ -794,7 +794,10 @@ class MayaService : AccessibilityService() {
                             for (rawTask in resolvedDecision.tasks) {
                                 val goalLower = rawTask.goal.lowercase()
                                 val isReadOnlyWhatsApp = rawTask.contact.isNullOrBlank() && rawTask.draft.isNullOrBlank() &&
-                                    (goalLower.contains("unread") || goalLower.contains("read ") || goalLower.contains("check ") || goalLower == "open whatsapp")
+                                    (goalLower == "open whatsapp" ||
+                                        goalLower.contains("unread") ||
+                                        goalLower.contains("read ") ||
+                                        (goalLower.contains("check ") && listOf("message", "chat", "inbox", "dm", "whatsapp").any { goalLower.contains(it) }))
                                 val isMsgTask = rawTask.quick == null && !isReadOnlyWhatsApp && (
                                     rawTask.app.equals("whatsapp", ignoreCase = true) ||
                                         (rawTask.app == null && looksLikeAmbiguousMessage(utterance))
