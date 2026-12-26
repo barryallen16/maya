@@ -192,7 +192,12 @@ class AudioIO {
             recorder.release()
             if (btRouted) audioManager?.let { disableBtMic(it) }
         }
-        if (isCancelled() || !heardSpeech) return null
+        if (isCancelled() || !heardSpeech) {
+            if (!isCancelled() && !heardSpeech) {
+                onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech agc=${agc != null}")
+            }
+            return null
+        }
         val raw = pcm.toByteArray()
         if (raw.isEmpty()) return null
         val (normalized, stats) = analyzeAndNormalizePcm16(raw)

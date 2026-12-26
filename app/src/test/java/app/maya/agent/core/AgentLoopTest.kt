@@ -777,4 +777,14 @@ class AgentLoopTest {
         assertTrue(runtime.lastUserPrompt.contains("</screen_content>"))
         assertTrue(AgentLoop.SYSTEM_PROMPT.contains("<screen_content>"))
     }
+
+    @Test
+    fun warnsAgainstImmediateDoneOnLauncherStepOne() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.android.launcher", label = "WhatsApp"))),
+            modelReplies = ArrayDeque(listOf("done Ok")),
+        )
+        AgentLoop(runtime).run("open whatsapp")
+        assertTrue(runtime.lastUserPrompt.contains("on the launcher and have not acted yet"))
+    }
 }

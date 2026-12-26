@@ -104,12 +104,13 @@ class SarvamClient(
         text: String,
         languageCode: String = DEFAULT_TTS_LANGUAGE,
         speaker: String? = DEFAULT_SPEAKER,
+        pace: Double = 1.0,
     ): ByteArray {
         val payload = JSONObject()
             .put("text", text)
             .put("target_language_code", languageCode)
             .put("model", MODEL_BULBUL)
-            .put("pace", 1)
+            .put("pace", pace.coerceIn(0.5, 2.0))
             .put("speech_sample_rate", 24000)
             .apply {
                 if (!speaker.isNullOrBlank()) put("speaker", speaker)

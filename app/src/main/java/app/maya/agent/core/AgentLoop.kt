@@ -234,6 +234,8 @@ class AgentLoop(
         val notes = mutableListOf<String>()
         if (tree.packageName == "app.maya.agent") {
             notes.add("Note: You are inside Maya itself. Do not tap Maya buttons; emit open <app> or done.")
+        } else if (tree.packageName == "com.android.launcher" && step == 1) {
+            notes.add("Note: You are on the launcher and have not acted yet. Open or tap the requested app instead of replying done.")
         }
         val inYouTube = tree.packageName in YOUTUBE_PACKAGES
         if (inYouTube && looksLikePersonMessageGoal(goal)) {
