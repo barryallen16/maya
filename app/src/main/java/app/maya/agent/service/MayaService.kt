@@ -273,10 +273,10 @@ class MayaService : AccessibilityService() {
         goal: String,
         speakOutcome: Boolean = false,
         onFinished: ((LoopResult) -> Unit)? = null,
-    ) {
+    ): Boolean {
         if (!running.compareAndSet(false, true)) {
             Toast.makeText(this, "Maya is already running", Toast.LENGTH_SHORT).show()
-            return
+            return false
         }
         val wantsSpeech = speakOutcome || isTouchExplorationEnabled()
         val apiKey = readApiKey()
@@ -290,7 +290,7 @@ class MayaService : AccessibilityService() {
                 }, "maya-tts-err").start()
             }
             onFinished?.invoke(result)
-            return
+            return true
         }
 
         stopped.set(false)
@@ -312,7 +312,7 @@ class MayaService : AccessibilityService() {
             val effectiveGoal = if (directQuick == null && apiKey.isNotEmpty() && goal.any { it.code > 127 }) {
                 val trStart = System.currentTimeMillis()
                 val translated = runCatching {
-                    client.translate(goal, sourceLanguageCode = "ta-IN", targetLanguageCode = "en-IN")
+                    client.translate(goal, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
                 }.onSuccess {
                     RawLog.log("translate", "ok ms=${System.currentTimeMillis() - trStart} inChars=${goal.length} outChars=${it.length}")
                 }.onFailure { err ->
@@ -360,8 +360,10 @@ class MayaService : AccessibilityService() {
             var liveNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
             val runtime = object : AgentRuntime {
                 override fun captureTree(): ScreenTree {
+                    val prev = liveNodes.values.toList()
                     val captured = currentExecutor.captureScreen()
                     liveNodes = captured.liveNodes
+                    currentExecutor.recycleLiveNodes(prev)
                     return captured.tree
                 }
 
@@ -373,6 +375,7 @@ class MayaService : AccessibilityService() {
                         userPrompt,
                         model = SarvamClient.MODEL_CONVERSATIONS,
                         maxTokens = ACTION_MAX_TOKENS,
+                        disableReasoning = true,
                     )
                     RawLog.log("llm_res", "ms=${System.currentTimeMillis() - llmStart} chars=${reply.length}")
                     return reply
@@ -500,6 +503,7 @@ class MayaService : AccessibilityService() {
             }
             resumeWakeWordIfIdle()
         }, "maya-agent-loop").start()
+        return true
     }
 
     private fun preOpenTargetApp(goal: String, currentExecutor: ActionExecutor) {
@@ -613,7 +617,7 @@ class MayaService : AccessibilityService() {
             var parsed = VoiceConfirm.parse(raw)
             var translated = ""
             if (parsed == VoiceReply.UNKNOWN && raw.any { it.code > 127 }) {
-                translated = client.translate(raw, sourceLanguageCode = "ta-IN", targetLanguageCode = "en-IN")
+                translated = client.translate(raw, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
                 parsed = VoiceConfirm.parse(translated)
             }
             RawLog.log("confirm_stt", "rawChars=${raw.length} translatedChars=${translated.length} parsed=$parsed")
@@ -658,6 +662,9 @@ class MayaService : AccessibilityService() {
             s.startsWith("Stopped after ", ignoreCase = true) -> "Steps முடிஞ்சிடுச்சு, நிறுத்தியாச்சு."
             s.startsWith("Timer set for ", ignoreCase = true) -> "${s.removePrefix("Timer set for ")}-க்கு timer வச்சிட்டேன்."
             s.startsWith("Alarm set for ", ignoreCase = true) -> "${s.removePrefix("Alarm set for ")}-க்கு alarm வச்சிட்டேன்."
+            s.startsWith("Timer requested for ", ignoreCase = true) -> "${s.removePrefix("Timer requested for ")}-க்கு timer open பண்ணிட்டேன்."
+            s.startsWith("Alarm requested for ", ignoreCase = true) -> "${s.removePrefix("Alarm requested for ")}-க்கு alarm open பண்ணிட்டேன்."
+            s.startsWith("Choose ", ignoreCase = true) -> s
             s.startsWith("Opened ", ignoreCase = true) -> "${s.removePrefix("Opened ")} open பண்ணிட்டேன்."
             s.equals("Done", ignoreCase = true) -> "முடிஞ்சிடுச்சு."
             s.any { it in '\u0B80'..'\u0BFF' } -> s

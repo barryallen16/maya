@@ -532,7 +532,8 @@ class AgentLoopTest {
     @Test
     fun systemPromptDefaultsMessageToWhatsApp() {
         assertTrue(AgentLoop.SYSTEM_PROMPT.contains("treat 'message' as WhatsApp"))
-        assertTrue(AgentLoop.SYSTEM_PROMPT.contains("natural Tanglish"))
+        assertTrue(AgentLoop.SYSTEM_PROMPT.contains("language requested by the user"))
+        assertFalse(AgentLoop.SYSTEM_PROMPT.contains("natural Tanglish"))
     }
 
     @Test

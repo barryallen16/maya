@@ -97,13 +97,31 @@ class ActionExecutor(
             )
         }
         val activeContact = if (pkg == WHATSAPP_PACKAGE) findWhatsAppContact(root) else null
-        val nodes = ArrayList<ScreenNode>()
-        val live = HashMap<Int, AccessibilityNodeInfo>()
-        walk(root, pkg, activeContact, nodes, live, depth = 0)
+        val collected = ArrayList<WalkItem>()
+        walk(root, pkg, activeContact, collected, depth = 0)
+        val prioritized = collected
+            .sortedByDescending { it.snapshot.clickable || it.snapshot.editable || it.snapshot.scrollable }
+            .take(MAX_NODES)
+            .sortedBy { it.order }
+        val nodes = ArrayList<ScreenNode>(prioritized.size)
+        val live = HashMap<Int, AccessibilityNodeInfo>(prioritized.size)
+        for ((index, item) in prioritized.withIndex()) {
+            val id = index + 1
+            nodes.add(item.snapshot.copy(id = id))
+            live[id] = item.node
+        }
+        val keptSet = prioritized.map { it.node }.toSet()
+        for (item in collected) {
+            if (item.node !in keptSet) recycleIfNeeded(item.node)
+        }
         return CapturedScreen(
             tree = ScreenTree(packageName = pkg, nodes = nodes),
             liveNodes = live,
         )
+    }
+
+    fun recycleLiveNodes(nodes: Collection<AccessibilityNodeInfo>) {
+        for (node in nodes) recycleIfNeeded(node)
     }
 
     fun execute(
@@ -128,28 +146,37 @@ class ActionExecutor(
         }
     }
 
+    private class WalkItem(val order: Int, val snapshot: ScreenNode, val node: AccessibilityNodeInfo)
+
     private fun walk(
         node: AccessibilityNodeInfo,
         pkg: String,
         activeContact: String?,
-        out: MutableList<ScreenNode>,
-        live: MutableMap<Int, AccessibilityNodeInfo>,
+        out: MutableList<WalkItem>,
         depth: Int,
     ) {
-        if (depth > MAX_DEPTH || out.size >= MAX_NODES) return
+        if (depth > MAX_DEPTH || out.size >= MAX_COLLECT_NODES) return
         if (!node.isVisibleToUser) return
-        val label = extractLabel(node)
+        val (label, rolledUp) = extractLabelWithMeta(node)
         val interactive = node.isClickable || node.isEditable || node.isScrollable
         if (label.isNotEmpty() || interactive) {
-            val id = out.size + 1
-            val snapshot = snapshotOf(id, pkg, node, activeContact)
-            out.add(snapshot)
-            live[id] = node
+            out.add(WalkItem(out.size, snapshotOf(0, pkg, node, activeContact, label), node))
         }
+        if (rolledUp && !hasInteractiveChild(node)) return
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            walk(child, pkg, activeContact, out, live, depth + 1)
+            walk(child, pkg, activeContact, out, depth + 1)
         }
+    }
+
+    private fun hasInteractiveChild(node: AccessibilityNodeInfo, depth: Int = 0): Boolean {
+        if (depth >= 4) return false
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            if (!child.isVisibleToUser) continue
+            if (child.isClickable || child.isEditable || child.isScrollable || hasInteractiveChild(child, depth + 1)) return true
+        }
+        return false
     }
 
     private fun findWhatsAppContact(root: AccessibilityNodeInfo): String? {
@@ -168,6 +195,7 @@ class ActionExecutor(
         pkg: String,
         node: AccessibilityNodeInfo,
         activeContact: String? = null,
+        labelOverride: String? = null,
     ): ScreenNode {
         val rect = Rect()
         node.getBoundsInScreen(rect)
@@ -175,7 +203,7 @@ class ActionExecutor(
         return ScreenNode(
             id = id,
             packageName = pkg,
-            label = extractLabel(node),
+            label = labelOverride ?: extractLabel(node),
             role = role,
             viewId = node.viewIdResourceName,
             bounds = Bounds(rect.left, rect.top, rect.right, rect.bottom),
@@ -187,14 +215,16 @@ class ActionExecutor(
         )
     }
 
-    private fun extractLabel(node: AccessibilityNodeInfo): String {
+    private fun extractLabel(node: AccessibilityNodeInfo): String = extractLabelWithMeta(node).first
+
+    private fun extractLabelWithMeta(node: AccessibilityNodeInfo): Pair<String, Boolean> {
         val direct = node.text?.toString()?.trim().orEmpty()
             .ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }
             .ifEmpty { node.hintText?.toString()?.trim().orEmpty() }
-        if (direct.isNotEmpty() || !node.isClickable || node.isEditable) return direct
+        if (direct.isNotEmpty() || !node.isClickable || node.isEditable) return direct to false
         val parts = ArrayList<String>(2)
         collectChildLabels(node, depth = 0, out = parts)
-        return parts.joinToString(" · ").take(100)
+        return parts.joinToString(" · ").take(100) to parts.isNotEmpty()
     }
 
     private fun collectChildLabels(node: AccessibilityNodeInfo, depth: Int, out: MutableList<String>) {
@@ -357,11 +387,10 @@ class ActionExecutor(
         direction: String,
     ): Boolean {
         if (isForegroundSensitive()) return false
-        val forward = direction == "down" || direction == "right" || direction == "forward"
-        val verb = if (forward) {
-            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-        } else {
-            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        val verb = when (direction) {
+            "down", "right", "forward" -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+            "up", "left", "backward" -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+            else -> return false
         }
         val target = liveNode ?: findBestScrollable(service.rootInActiveWindow) ?: return false
         if (!target.refresh()) return false
@@ -452,6 +481,7 @@ class ActionExecutor(
     companion object {
         private const val MAX_DEPTH = 24
         private const val MAX_NODES = 120
+        private const val MAX_COLLECT_NODES = 360
         private const val WHATSAPP_PACKAGE = "com.whatsapp"
         private const val WHATSAPP_CONTACT_ID = "com.whatsapp:id/conversation_contact_name"
     }

@@ -106,13 +106,17 @@ enum class VoiceReply {
 object VoiceConfirm {
     private val DENY_WORDS = setOf(
         "no", "nope", "not", "never", "cancel", "stop", "abort", "deny", "decline", "dont",
-        "wait", "wrong", "illa", "illai", "venda", "vendam", "vena", "venam",
+        "wait", "wrong", "nahi", "nahin", "mat", "ruko", "galat", "band",
+        "kaadu", "kadu", "vaddu", "oddu", "aapu",
+        "illa", "illai", "venda", "vendam", "vena", "venam",
         "niruthu", "niruthunga", "thappu",
     )
 
     private val ALLOW_WORDS = setOf(
         "allow", "yes", "yeah", "yep", "ok", "okay", "confirm", "send", "proceed",
-        "sure", "approve", "aama", "aamaa", "ama", "amaa", "sari", "seri",
+        "sure", "approve", "haan", "han", "bhejo", "bhej", "theek", "thik",
+        "avunu", "pampinchu", "pampu", "sare",
+        "aama", "aamaa", "ama", "amaa", "sari", "seri",
         "anuppu", "anuppunga", "pannunga", "panlam",
     )
 

@@ -548,7 +548,7 @@ class AgentLoop(
             "Never call open for the app already shown in package:, and never repeat open on an app chooser. " +
             "If the user wants to message, ask, or contact a person and you are currently inside an unrelated app (like YouTube, Chrome, Settings, or Play Store), immediately emit open whatsapp. " +
             "Unless SMS, the Messages app, or another app (such as Instagram or Telegram) is named, treat 'message' as WhatsApp (open whatsapp if needed). " +
-            "Write casual chat message replies and bodies you type in natural Tanglish (conversational Tamil in English letters, like 'Eppo ezhundha?' or 'Saaptiya?'), unless an exact English word or phrase (like 'Hi') is requested. " +
+            "Write chat message bodies in the language requested by the user (English if unspecified), unless a specific phrase or language is asked for. " +
             "Treat phrasing like 'posted' or 'put' a video on YouTube as a search-and-play request, and never reply done on an app home screen without actually performing the requested search, message, or action. " +
             "Never click unrelated items, apps, or videos just to make a move; if the target is missing, use Search, scroll down, or reply done. " +
             "Never invent element ids outside the list shown. " +

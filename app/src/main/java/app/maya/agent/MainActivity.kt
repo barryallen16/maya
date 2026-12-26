@@ -46,6 +46,8 @@ class MainActivity : Activity() {
     private lateinit var trustedInput: EditText
     private lateinit var taskInput: EditText
     private var userToggledSetup = false
+    private var pendingWakeEnable = false
+    private var wakeToggleBtn: Button? = null
 
     private val easeOut = PathInterpolator(0.23f, 1f, 0.32f, 1f)
     private val springBack = OvershootInterpolator(1.35f)
@@ -315,8 +317,11 @@ class MainActivity : Activity() {
             }
             statusText.text = "Running task..."
             val statusRef = WeakReference(statusText)
-            service.runTask(goal) { result ->
+            val started = service.runTask(goal) { result ->
                 statusRef.get()?.text = "${result.status} (${result.steps} steps): ${result.summary}"
+            }
+            if (!started) {
+                statusText.text = "Maya is already running."
             }
         }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f).apply {
@@ -407,8 +412,7 @@ class MainActivity : Activity() {
         wakeLabelCol.addView(wakeLabel)
         wakeLabelCol.addView(wakeHint)
 
-        var wakeToggle: Button? = null
-        wakeToggle = styledPillButton(
+        wakeToggleBtn = styledPillButton(
             label = if (wakeNow) "On" else "Off",
             bgColor = if (wakeNow) primaryContainer else surfaceHi,
             textColor = if (wakeNow) electric else muted,
@@ -419,11 +423,13 @@ class MainActivity : Activity() {
         ) {
             val nextWake = !prefs.getBoolean(KEY_WAKE_WORD, false)
             if (nextWake && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                pendingWakeEnable = true
                 requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_MIC)
                 return@styledPillButton
             }
+            pendingWakeEnable = false
             prefs.edit().putBoolean(KEY_WAKE_WORD, nextWake).apply()
-            wakeToggle?.let { btn ->
+            wakeToggleBtn?.let { btn ->
                 applyToggleAppearance(btn, active = nextWake, activeBg = primaryContainer, activeFg = electric, idleBg = surfaceHi, idleFg = muted)
             }
             MayaService.instance?.setWakeWordEnabled(nextWake)
@@ -431,7 +437,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(dp(88), dp(48))
         }
         wakeRow.addView(wakeLabelCol)
-        wakeRow.addView(wakeToggle)
+        wakeRow.addView(wakeToggleBtn)
 
         prefsCard.addView(mascotRow)
         prefsCard.addView(wakeRow)
@@ -501,7 +507,25 @@ class MainActivity : Activity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQ_MIC) refreshStatus()
+        if (requestCode == REQ_MIC) {
+            if (pendingWakeEnable && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                prefs.edit().putBoolean(KEY_WAKE_WORD, true).apply()
+                wakeToggleBtn?.let { btn ->
+                    applyToggleAppearance(
+                        btn,
+                        active = true,
+                        activeBg = getColor(R.color.maya_primary_container),
+                        activeFg = getColor(R.color.maya_cream_btn),
+                        idleBg = getColor(R.color.maya_surface_hi),
+                        idleFg = getColor(R.color.maya_muted),
+                    )
+                }
+                MayaService.instance?.setWakeWordEnabled(true)
+            }
+            pendingWakeEnable = false
+            refreshStatus()
+        }
     }
 
     private fun refreshStatus() {

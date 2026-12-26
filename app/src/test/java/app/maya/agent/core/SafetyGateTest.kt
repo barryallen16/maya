@@ -45,7 +45,12 @@ class SafetyGateTest {
     fun parsesCancelWordsWithDenyPriority() {
         assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("aama"))
         assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("yes send"))
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("haan"))
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("avunu"))
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("pampinchu"))
         assertEquals(VoiceReply.DENY, VoiceConfirm.parse("no"))
+        assertEquals(VoiceReply.DENY, VoiceConfirm.parse("nahi"))
+        assertEquals(VoiceReply.DENY, VoiceConfirm.parse("vaddu"))
         assertEquals(VoiceReply.DENY, VoiceConfirm.parse("never send it"))
         assertEquals(VoiceReply.DENY, VoiceConfirm.parse("don\u2019t send"))
         assertEquals(VoiceReply.DENY, VoiceConfirm.parse("illa vendam"))
