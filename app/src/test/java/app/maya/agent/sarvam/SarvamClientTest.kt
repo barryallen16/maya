@@ -1,28 +1,55 @@
 package app.maya.agent.sarvam
 
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
+import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.fail
 import org.junit.Test
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.concurrent.atomic.AtomicInteger
 
 class SarvamClientTest {
+    private val jsonMedia = "application/json".toMediaType()
+
+    private fun ok(request: Request, body: String = """{"translated_text":"hello"}"""): Response {
+        return Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body(body.toResponseBody(jsonMedia))
+            .build()
+    }
+
+    private fun errorResponse(request: Request, code: Int, message: String): Response {
+        return Response.Builder()
+            .request(request)
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message(message)
+            .body("""{"error":"$message"}""".toResponseBody(jsonMedia))
+            .build()
+    }
+
+    private fun stubHttp(attempts: AtomicInteger, block: (chain: Interceptor.Chain, attempt: Int) -> Response): OkHttpClient {
+        return OkHttpClient.Builder()
+            .addInterceptor { chain -> block(chain, attempts.incrementAndGet()) }
+            .build()
+    }
+
     @Test
     fun rejectsTruncatedChatReply() {
         val body = """{"choices":[{"finish_reason":"length","message":{"content":"type 1 hello"}}]}"""
         val http = OkHttpClient.Builder()
-            .addInterceptor { chain ->
-                Response.Builder()
-                    .request(chain.request())
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .body(body.toResponseBody("application/json".toMediaType()))
-                    .build()
-            }
+            .addInterceptor { chain -> ok(chain.request(), body) }
             .build()
         val client = SarvamClient(apiKey = "test", http = http)
         try {
@@ -31,5 +58,75 @@ class SarvamClientTest {
         } catch (e: SarvamException) {
             assertEquals(502, e.statusCode)
         }
+    }
+
+    @Test
+    fun retriesSocketTimeoutThenSucceeds() {
+        val attempts = AtomicInteger(0)
+        val http = stubHttp(attempts) { chain, attempt ->
+            if (attempt == 1) throw SocketTimeoutException("timeout")
+            ok(chain.request())
+        }
+        val client = SarvamClient(apiKey = "test", http = http)
+        assertEquals("hello", client.translate("hi"))
+        assertEquals(2, attempts.get())
+    }
+
+    @Test
+    fun throwsAfterThreeSocketTimeouts() {
+        val attempts = AtomicInteger(0)
+        val http = stubHttp(attempts) { _, _ -> throw SocketTimeoutException("timeout") }
+        val client = SarvamClient(apiKey = "test", http = http)
+        assertThrows(SocketTimeoutException::class.java) { client.translate("hi") }
+        assertEquals(3, attempts.get())
+    }
+
+    @Test
+    fun unknownHostFailsFastWithoutRetry() {
+        val attempts = AtomicInteger(0)
+        val http = stubHttp(attempts) { _, _ -> throw UnknownHostException("api.sarvam.ai") }
+        val client = SarvamClient(apiKey = "test", http = http)
+        assertThrows(UnknownHostException::class.java) { client.translate("hi") }
+        assertEquals(1, attempts.get())
+    }
+
+    @Test
+    fun cancelledAfterFirstIoFailureThrows499WithoutRetry() {
+        val attempts = AtomicInteger(0)
+        val http = stubHttp(attempts) { _, _ -> throw SocketTimeoutException("timeout") }
+        val client = SarvamClient(apiKey = "test", http = http, isCancelled = { attempts.get() > 0 })
+        val e = assertThrows(SarvamException::class.java) { client.translate("hi") }
+        assertEquals(499, e.statusCode)
+        assertEquals(1, attempts.get())
+    }
+
+    @Test
+    fun sharesMaxAttemptsAcrossIoAndHttpFailuresAndDoesNotRetry401() {
+        val attempts = AtomicInteger(0)
+        val http = stubHttp(attempts) { chain, attempt ->
+            when (attempt) {
+                1 -> throw SocketTimeoutException("timeout")
+                2 -> errorResponse(chain.request(), 500, "Internal Server Error")
+                else -> ok(chain.request())
+            }
+        }
+        assertEquals("hello", SarvamClient(apiKey = "test", http = http).translate("hi"))
+        assertEquals(3, attempts.get())
+
+        val authAttempts = AtomicInteger(0)
+        val authHttp = stubHttp(authAttempts) { chain, _ -> errorResponse(chain.request(), 401, "Unauthorized") }
+        val e = assertThrows(SarvamException::class.java) { SarvamClient(apiKey = "test", http = authHttp).translate("hi") }
+        assertEquals(401, e.statusCode)
+        assertEquals(1, authAttempts.get())
+    }
+
+    @Test
+    fun defaultClientsShareOneOkHttpClientAndKeepInjected() {
+        val first = SarvamClient(apiKey = "test")
+        val second = SarvamClient(apiKey = "test")
+        assertSame(first.http, second.http)
+
+        val injected = OkHttpClient.Builder().build()
+        assertSame(injected, SarvamClient(apiKey = "test", http = injected).http)
     }
 }
