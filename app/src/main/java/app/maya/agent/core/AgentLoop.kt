@@ -274,8 +274,9 @@ class AgentLoop(
             }
             val isSearchTransition = (action is Action.Type && isSearchNode(snapshot)) ||
                 (action is Action.Tap && isSuggestionRow(snapshot))
+            val isChooserTransition = tree.packageName == "android" && action is Action.Tap
             val settled = if (settleMs > 0L && action !is Action.Wait) {
-                waitUntilSettled(tree, action is Action.Open, isSearchTransition)
+                waitUntilSettled(tree, action is Action.Open || isChooserTransition, isSearchTransition)
             } else {
                 null
             }
@@ -650,7 +651,7 @@ class AgentLoop(
             "Never call open for the app already shown in package:, and never repeat open on an app chooser. " +
             "If the user wants to message, ask, or contact a person and you are currently inside an unrelated app (like YouTube, Chrome, Settings, or Play Store), immediately emit open whatsapp. " +
             "Unless SMS, the Messages app, or another app (such as Instagram or Telegram) is named, treat 'message' as WhatsApp (open whatsapp if needed). " +
-            "Preserve the user's own language and words for chat message bodies. Write Tamil/Tanglish, Hindi/Hinglish, or Telugu/Tenglish messages in natural romanized letters (like 'Saaptiya?' or 'Eppo ezhundha?') - never translate them into English unless the user explicitly asks for English. " +
+            "Preserve the user's own language and words for chat message bodies, writing Tamil/Tanglish, Hindi/Hinglish, or Telugu/Tenglish in natural romanized letters (like 'Saaptiya?' or 'Veettukku vandhuttaen') - never translate them into English unless asked. Strip command and quotative wrappers (-nu, appadinnu, sollittu, sollu, solliduchu, anuppu, bhejo, pampu, saying, tell, send) so only the actual message is typed. " +
             "Treat phrasing like 'posted' or 'put' a video on YouTube as a search-and-play request, and never reply done on an app home screen without actually performing the requested search, message, or action. " +
             "Never click unrelated items, apps, or videos just to make a move; if the target is missing, use Search, scroll down, or reply done. " +
             "Never invent element ids outside the list shown. " +

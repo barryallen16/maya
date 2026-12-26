@@ -534,6 +534,7 @@ class AgentLoopTest {
         assertTrue(AgentLoop.SYSTEM_PROMPT.contains("treat 'message' as WhatsApp"))
         assertTrue(AgentLoop.SYSTEM_PROMPT.contains("never translate them into English"))
         assertTrue(AgentLoop.SYSTEM_PROMPT.contains("romanized letters"))
+        assertTrue(AgentLoop.SYSTEM_PROMPT.contains("Strip command and quotative wrappers"))
     }
 
     @Test

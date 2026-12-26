@@ -241,11 +241,11 @@ class MayaService : AccessibilityService() {
                 resumeWakeWordIfIdle()
                 return@Thread
             }
-            RawLog.log("mic", "start maxMs=7000")
+            RawLog.log("mic", "start maxMs=10000")
             val micStartMs = System.currentTimeMillis()
             val result = audioIO.recordWav(
                 context = this,
-                maxDurationMs = 7_000L,
+                maxDurationMs = 10_000L,
                 isCancelled = { stopped.get() },
                 onReady = { vibrateWake(durationMs = 20L, amplitude = 120) },
                 onStats = { RawLog.log("mic_stats", it) },
@@ -789,15 +789,16 @@ class MayaService : AccessibilityService() {
         allowAutoSend: Boolean,
         wantsSpeech: Boolean,
     ): Boolean {
-        val voiceGrace = allowAutoSend && wantsSpeech && apiKey.isNotEmpty() &&
+        val isWhatsAppSend = allowAutoSend || prompt.startsWith("[whatsapp] Send to ")
+        val voiceGrace = isWhatsAppSend && wantsSpeech && apiKey.isNotEmpty() &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val cardPrompt = if (voiceGrace) "$prompt\n(Say send or cancel, or tap below)" else prompt
-        val spokenPrompt = if (allowAutoSend) {
+        val spokenPrompt = if (isWhatsAppSend) {
             formatMessagePreviewSpeech(prompt)
         } else {
             "${formatConfirmForSpeech(prompt)} Allow இல்ல cancel?"
         }
-        val allowText = if (allowAutoSend) "Send" else "Allow"
+        val allowText = if (isWhatsAppSend) "Send" else "Allow"
         if (!overlayCtrl.startConfirmPrompt(cardPrompt, spokenPrompt, allowLabel = allowText) { stopped.get() }) {
             RawLog.log("confirm", "start_failed autoSend=$allowAutoSend")
             return false
