@@ -9,6 +9,14 @@ data class TargetInfo(
 )
 
 object SafetyGate {
+    private val CALL_SCREEN_PACKAGES = setOf(
+        "com.android.incallui",
+        "com.google.android.dialer",
+        "com.android.dialer",
+        "com.samsung.android.incallui",
+        "com.oplus.incallui",
+    )
+
     private const val WHATSAPP_PACKAGE = "com.whatsapp"
     private const val WHATSAPP_SEND_ID = "com.whatsapp:id/send"
 
@@ -48,11 +56,11 @@ object SafetyGate {
     )
 
     private val ALWAYS_REGEX = ALWAYS_CONFIRM_WORDS.map {
-        Regex("(^|[^\\p{L}])${Regex.escape(it)}([^\\p{L}]|$)", RegexOption.IGNORE_CASE)
+        Regex("(^|[^\\p{L}\\p{M}])${Regex.escape(it)}([^\\p{L}\\p{M}]|$)", RegexOption.IGNORE_CASE)
     }
 
     private val MESSAGE_REGEX = MESSAGE_SEND_WORDS.map {
-        Regex("(^|[^\\p{L}])${Regex.escape(it)}([^\\p{L}]|$)", RegexOption.IGNORE_CASE)
+        Regex("(^|[^\\p{L}\\p{M}])${Regex.escape(it)}([^\\p{L}\\p{M}]|$)", RegexOption.IGNORE_CASE)
     }
 
     private fun viewIdShortName(viewId: String?): String {
@@ -77,6 +85,7 @@ object SafetyGate {
     fun isMessagingSend(action: Action, target: TargetInfo?): Boolean {
         val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
         if (!acts || target == null) return false
+        if (target.packageName in CALL_SCREEN_PACKAGES) return false
         val label = target.label.trim()
         val viewIdText = viewIdShortName(target.viewId)
         if (matchesWord(ALWAYS_REGEX, label, viewIdText)) return false
@@ -101,6 +110,7 @@ object SafetyGate {
     ): Boolean {
         val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
         if (!acts || target == null) return false
+        if (target.packageName in CALL_SCREEN_PACKAGES) return false
         val label = target.label.trim()
         if (label.isEmpty()) return false
         val viewIdText = viewIdShortName(target.viewId)
@@ -120,6 +130,7 @@ object SafetyGate {
         val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
         if (!acts) return null
         if (target == null) return formatPrompt(null)
+        if (target.packageName in CALL_SCREEN_PACKAGES) return formatPrompt(target)
         val label = target.label.trim()
         if (label.isEmpty()) return formatPrompt(target)
         val viewIdText = viewIdShortName(target.viewId)
@@ -172,6 +183,7 @@ object VoiceConfirm {
         "kaadu", "kadu", "vaddu", "oddu", "aapu",
         "illa", "illai", "venda", "vendam", "vena", "venam",
         "niruthu", "niruthunga", "thappu",
+        "இல்ல", "இல்லை", "வேண்டாம்", "வேணாம்", "நிறுத்து", "நிறுத்துங்க", "ரத்து", "கேன்சல்", "தப்பு",
     )
 
     private val ALLOW_WORDS = setOf(
@@ -180,6 +192,7 @@ object VoiceConfirm {
         "avunu", "pampinchu", "pampu", "sare",
         "aama", "aamaa", "ama", "amaa", "sari", "seri",
         "anuppu", "anuppunga", "pannunga", "panlam",
+        "ஆமா", "ஆமாம்", "சரி", "அனுப்பு", "அனுப்புங்க", "பண்ணுங்க", "பண்ணலாம்", "சென்ட்",
     )
 
     private val FILLER_WORDS = setOf("um", "umm", "uh", "uhh", "hmm", "hm", "er", "ah")
@@ -188,6 +201,7 @@ object VoiceConfirm {
         "change", "edit", "say", "tell", "instead", "replace", "rewrite", "write", "type",
         "add", "make", "switch", "actually",
         "maathu", "maathunga", "sollu", "sollunga", "badlu", "badlo", "likho", "bolo", "marche", "cheppu",
+        "மாத்து", "மாத்துங்க", "சொல்லு", "சொல்லுங்க",
     )
 
     fun parse(raw: String): VoiceReply {
@@ -231,7 +245,7 @@ object VoiceConfirm {
         return raw.lowercase()
             .replace("'", "")
             .replace("\u2019", "")
-            .split(Regex("[^\\p{L}\\p{N}]+"))
+            .split(Regex("[^\\p{L}\\p{M}\\p{N}]+"))
             .filter { it.isNotEmpty() }
     }
 }

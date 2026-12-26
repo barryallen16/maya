@@ -37,6 +37,8 @@ object ConversationFlow {
         "stop it", "stop now", "never send", "dont send", "don't send", "no send",
         "vendam", "venam", "niruthu", "niruthunga", "nahi", "nahin", "ruko", "band",
         "vaddu", "oddu", "aapu", "abort",
+        "வேண்டாம்", "வேணாம்", "வேணா", "நிறுத்து", "நிறுத்துங்க", "பண்ணாத", "அனுப்பாத",
+        "ரத்து", "கேன்சல்", "ஸ்டாப்",
     )
 
     private val CANCEL_ONLY_WORDS = setOf(
@@ -44,12 +46,14 @@ object ConversationFlow {
         "vendam", "venam", "vena", "niruthu", "niruthunga", "nahi", "nahin",
         "ruko", "band", "vaddu", "oddu", "aapu", "karo", "pannu", "pannidu",
         "it", "this", "that", "please", "now", "wait",
+        "வேண்டாம்", "வேணாம்", "வேணா", "நிறுத்து", "நிறுத்துங்க", "இல்ல", "இல்லை",
+        "பண்ணாத", "அனுப்பாத", "ரத்து", "கேன்சல்", "ஸ்டாப்",
     )
 
     private val BARE_EDIT_WORDS = setOf(
         "change", "edit", "maathu", "maathunga", "modify", "update", "replace",
         "no", "wait", "actually", "it", "that", "this", "draft", "message", "text",
-        "please",
+        "please", "மாத்து", "மாத்துங்க", "எடிட்", "சேஞ்ச்", "மெசேஜ்",
     )
 
     private val SWITCH_CONTACT_CUES = listOf(
@@ -60,7 +64,7 @@ object ConversationFlow {
         "message", "msg", "whatsapp", "pannu", "pannunga", "anuppu", "anuppunga",
         "send", "text", "tell", "kelu", "sollu", "sollunga", "bhejo", "pampu",
         "pampinchu", "please", "பண்ணு", "பண்ணுங்க", "அனுப்பு", "அனுப்புங்க",
-        "சொல்லு", "சொல்லுங்க", "கேளு", "கேளுங்க", "மெசேஜ்",
+        "சொல்லு", "சொல்லுங்க", "கேளு", "கேளுங்க", "மெசேஜ்", "வாட்ஸ்அப்",
     )
 
     private val FILLER_ONLY_WORDS = setOf(
@@ -69,12 +73,12 @@ object ConversationFlow {
     )
 
     private val TRAILING_WRAPPER_REGEX = Regex(
-        "(?:\\s*[-\\s]*(?:appadinnu|appadi|sollittu|solliduchu|sollunga|sollu|anuppunga|anuppu|kelunga|kelu|pannunga|pannu|pampinchu|pampu|bhejo|message|please|send|saying))+\\s*[.!?]*$",
+        "(?:\\s*[-\\s]*(?:appadinnu|appadi|sollittu|solliduchu|sollunga|sollu|anuppunga|anuppu|kelunga|kelu|pannunga|pannu|pampinchu|pampu|bhejo|message|please|send|saying|அப்படின்னு|சொல்லிட்டு|சொல்லுங்க|சொல்லு|அனுப்புங்க|அனுப்பு|கேளுங்க|கேளு|பண்ணுங்க|பண்ணு))+\\s*[.!?]*$",
         RegexOption.IGNORE_CASE,
     )
 
     private val TRAILING_QUOTATIVE_SUFFIX_REGEX = Regex(
-        "(?:-nu|nnu)\\s*$",
+        "(?:-nu|nnu|-?ன்னு|-?னு)\\s*$",
         RegexOption.IGNORE_CASE,
     )
 
@@ -87,7 +91,12 @@ object ConversationFlow {
         val tokens = tokenize(clean)
         if (tokens.isEmpty()) return false
         val hasHardStop = tokens.any {
-            it in setOf("cancel", "stop", "abort", "vendam", "venam", "niruthu", "niruthunga", "nahi", "nahin", "ruko", "vaddu", "oddu", "aapu", "no", "illa", "illai")
+            it in setOf(
+                "cancel", "stop", "abort", "vendam", "venam", "vena", "niruthu", "niruthunga",
+                "nahi", "nahin", "ruko", "vaddu", "oddu", "aapu", "no", "illa", "illai",
+                "வேண்டாம்", "வேணாம்", "வேணா", "நிறுத்து", "நிறுத்துங்க", "இல்ல", "இல்லை",
+                "பண்ணாத", "அனுப்பாத", "ரத்து", "கேன்சல்", "ஸ்டாப்",
+            )
         }
         return hasHardStop && tokens.all { it in CANCEL_ONLY_WORDS }
     }
@@ -96,7 +105,10 @@ object ConversationFlow {
         val tokens = tokenize(raw)
         if (tokens.isEmpty()) return false
         val hasEditVerb = tokens.any {
-            it in setOf("change", "edit", "maathu", "maathunga", "modify", "update", "replace")
+            it in setOf(
+                "change", "edit", "maathu", "maathunga", "modify", "update", "replace",
+                "மாத்து", "மாத்துங்க", "எடிட்", "சேஞ்ச்",
+            )
         }
         return hasEditVerb && tokens.all { it in BARE_EDIT_WORDS }
     }
@@ -140,7 +152,14 @@ object ConversationFlow {
         }
         if (nonEchoTokens.isEmpty()) return true
         val cleanUtt = normalize(utterance)
-        if (cleanDraft == cleanUtt && draftTokens.any { it in setOf("message", "msg", "whatsapp", "pannu", "pannunga", "anuppu", "anuppunga") }) {
+        if (cleanDraft == cleanUtt && draftTokens.any {
+                it in setOf(
+                    "message", "msg", "whatsapp", "pannu", "pannunga", "anuppu", "anuppunga",
+                    "மெசேஜ்", "வாட்ஸ்அப்", "பண்ணு", "பண்ணுங்க", "அனுப்பு", "அனுப்புங்க",
+                    "சொல்லு", "சொல்லுங்க", "கேளு", "கேளுங்க",
+                )
+            }
+        ) {
             return true
         }
         return false
@@ -189,7 +208,7 @@ object ConversationFlow {
         val name = contact?.trim().orEmpty()
         if (clean.isEmpty() || name.length < 2) return clean
         val pattern = Regex(
-            "^${Regex.escape(name)}(?:[-\\s]?(?:kku|ku|kitta|kita|ke|ko))?[:\\-,\\s]+(.+)$",
+            "^${Regex.escape(name)}(?:[-\\s]?(?:kku|ku|kitta|kita|ke|ko|க்கு|கு|உக்கு|கிட்ட|ஓட))?[:\\-,\\s]+(.+)$",
             RegexOption.IGNORE_CASE,
         )
         val stripped = pattern.matchEntire(clean)?.groupValues?.getOrNull(1)?.trim()

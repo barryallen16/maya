@@ -170,7 +170,14 @@ object MayaPlanner {
     private fun quickGoal(cmd: QuickCommand): String = when (cmd) {
         is QuickCommand.SetTimer -> "Set timer for ${cmd.seconds}s"
         is QuickCommand.SetAlarm -> "Set alarm for %02d:%02d".format(cmd.hour, cmd.minute)
+        is QuickCommand.SetAlarmIn -> "Set alarm in ${cmd.seconds}s"
         is QuickCommand.OpenSettings -> cmd.summary
+        is QuickCommand.TellTime -> if (cmd.date) "Tell today's date" else "Tell current time"
+        is QuickCommand.Media -> "Media ${cmd.action}"
+        is QuickCommand.Volume -> "Volume ${cmd.direction}"
+        is QuickCommand.Torch -> if (cmd.on) "Torch on" else "Torch off"
+        is QuickCommand.Navigate -> "Navigate to ${cmd.place}"
+        is QuickCommand.Answer -> cmd.text
     }
 
     private val PLACEHOLDER_CANDIDATES = setOf("list contacts", "contact name", "opt1", "option 1", "none")

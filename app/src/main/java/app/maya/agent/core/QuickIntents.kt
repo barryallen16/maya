@@ -3,47 +3,139 @@ package app.maya.agent.core
 sealed class QuickCommand {
     data class SetTimer(val seconds: Int, val label: String = "Maya timer") : QuickCommand()
     data class SetAlarm(val hour: Int, val minute: Int, val label: String = "Maya alarm") : QuickCommand()
+    data class SetAlarmIn(val seconds: Int, val label: String = "Maya alarm") : QuickCommand()
     data class OpenSettings(val action: String, val summary: String) : QuickCommand()
+    data class TellTime(val date: Boolean) : QuickCommand()
+    data class Media(val action: String) : QuickCommand()
+    data class Volume(val direction: String) : QuickCommand()
+    data class Torch(val on: Boolean) : QuickCommand()
+    data class Navigate(val place: String) : QuickCommand()
+    data class Answer(val text: String) : QuickCommand()
 }
 
 object QuickIntents {
     private val BLOCK_QUICK_REGEX = Regex(
-        "\\b(cancel|delete|remove|stop|turn off|off|message|msg|text|whatsapp|tell|ask|search|play|watch|video|youtube|read|reply|and|then|connect|turn|toggle|enable|disable|tap|scroll|type)\\b",
+        "\\b(cancel|delete|remove|stop|snooze|dismiss|change|edit|move|turn off|off|message|msg|text|whatsapp|tell|ask|search|play|watch|video|youtube|read|reply|and|then|connect|turn|toggle|enable|disable|tap|scroll|type)\\b",
         RegexOption.IGNORE_CASE,
     )
-    private val DURATION_PART_REGEX = Regex("(\\d+)\\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)\\b", RegexOption.IGNORE_CASE)
-    private val ALARM_REGEX = Regex("^(?:set|put|add|make|create|wake me up with)?\\s*(?:an?|me an?)?\\s*alarm\\s+(?:for|at)\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?$|^alarm\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?$", RegexOption.IGNORE_CASE)
+    private val DURATION_PART_REGEX = Regex("(\\d+(?:\\.\\d+)?)\\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)\\b", RegexOption.IGNORE_CASE)
+    private val ALARM_REGEX = Regex("^(?:set|put|add|make|create|wake me up with)?\\s*(?:an?|me an?)?\\s*alarm\\s+(?:for|at)\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$|^alarm\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$", RegexOption.IGNORE_CASE)
+    private val WAKE_AT_REGEX = Regex("^wake me(?: up)?\\s+at\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$()()()", RegexOption.IGNORE_CASE)
+    private val RELATIVE_ALARM_REGEX = Regex("^(?:(?:set|put|add|make|create)\\s+)?(?:an?\\s+|me\\s+an?\\s+)?alarm\\s+(?:in|after|for)\\s+(.+)$|^wake me(?: up)?\\s+(?:in|after)\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val TIME_QUESTION = Regex(
+        "^(?:(?:what(?:'s| is) the |what )?time(?: is it| now| please| enna| ennachu| evlo| aachu| kya (?:hai|hua))?" +
+            "|(?:can you )?(?:tell me |say )(?:the )?(?:time|current time)(?: now)?|(?:the )?current time" +
+            "|(?:ippo |ipo |ippa )?(?:mani|time) (?:enna|evlo|ennachu|aachu|enna aachu)|(?:ippo |ipo )?enna (?:time|mani)(?: aachu)?" +
+            "|kya time hai|time kya hai|kitne baje(?: hai| hain)?)$",
+    )
+    private val DATE_QUESTION = Regex(
+        "^(?:what(?:'s| is) (?:the |today's )?(?:date|day)(?: today)?|what(?:'s| is) today(?:'s date)?|today'?s date|what day is (?:it|today)" +
+            "|(?:can you )?tell me (?:the |today's )?date|(?:today |innaikku |inniki |inaiku |indha )?(?:date|thethi|kizhamai) (?:enna|ennachu)" +
+            "|(?:innaikku|inniki|inaiku) enna (?:date|kizhamai|naal|thethi)|aaj (?:kya date hai|kaunsa din hai|kya din hai))$",
+    )
+    private val MEDIA_PATTERNS = listOf(
+        "next" to Regex("^(?:play )?(?:the )?(?:next|adutha|aduththa)(?: song| track| paatu| video)?(?: podu| play pannu| pannu| please)?$|^skip(?: this)?(?: song| track)?$"),
+        "previous" to Regex("^(?:play )?(?:the )?(?:previous|prev|munthaiya|mundhina|pazhaya)(?: song| track| paatu| video)(?: podu| play pannu| pannu)?$|^previous$|^go back to (?:the )?previous song$"),
+        "pause" to Regex("^(?:pause|nippattu|niruthu)(?: the)?(?: song| music| video| paatu)?(?: pannu)?$|^(?:song|music|video|paatu)(?:-?a|-?va)? (?:pause pannu|nippattu|niruthu)$"),
+        "play" to Regex("^(?:play|resume|continue)(?: the)?(?: song| music| video)?(?: pannu)?$|^(?:song|music|paatu)(?:-?a|-?va)? (?:play|resume) pannu$"),
+    )
+    private val VOLUME_UP = Regex("^(?:turn |increase (?:the )?|raise (?:the )?)?(?:volume|sound)(?: up| increase| adhigam pannu| athigama vai| koottu| kootu| jaasthi pannu| konjam adhigam pannu)$|^increase (?:the )?(?:volume|sound)$")
+    private val VOLUME_DOWN = Regex("^(?:turn |decrease (?:the )?|lower (?:the )?|reduce (?:the )?)?(?:volume|sound)(?: down| decrease| kammi pannu| korai| koraichu vai| konjam kammi pannu)$|^(?:decrease|lower|reduce) (?:the )?(?:volume|sound)$")
+    private val VOLUME_MUTE = Regex("^(?:mute|mute (?:the )?(?:phone|sound|volume)|(?:volume|sound) mute pannu|mute pannu)$")
+    private val VOLUME_UNMUTE = Regex("^(?:unmute|unmute (?:the )?(?:phone|sound|volume)|unmute pannu)$")
+    private val VOLUME_MAX = Regex("^(?:full volume(?: vai| podu)?|max(?:imum)? volume|volume (?:full|max)(?: pannu| vai)?)$")
+    private val TORCH = Regex("^(?:turn |switch )?(?:the )?(torch|flash ?light|flash|light)(?:-?a)? (on|off)(?: pannu| panni vidu| please)?$|^(?:turn |switch )(on|off) (?:the )?(torch|flash ?light|flash)$")
+    private val NAVIGATE = Regex("^(?:navigate|directions?|route|show (?:me )?the way|take me|show route) to (.+)$|^(.+?)\\s*-?\\s*(?:ku|kku|ukku|ikku) (?:vazhi|route|direction|way|map)(?: kaattu| kaatu| sollu| podu| kaami)?$")
+    private val ARITHMETIC = Regex("^(?:what is |what's |how much is |calculate )?(-?\\d+(?:\\.\\d+)?) ?(plus|\\+|minus|-|into|times|x|\\*|multiplied by|divided by|by|/) ?(-?\\d+(?:\\.\\d+)?)(?: evlo| enna| how much| equals| =)?$")
+    private val MERIDIEM_REGEX = Regex("\\b([ap])\\.?\\s?m\\b\\.?", RegexOption.IGNORE_CASE)
     private val WIFI_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?wi-?fi(?:\\s+settings)?$", RegexOption.IGNORE_CASE)
     private val BT_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?bluetooth(?:\\s+settings)?$", RegexOption.IGNORE_CASE)
     private val DISPLAY_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?(?:display|brightness)(?:\\s+settings)?$", RegexOption.IGNORE_CASE)
 
+    private fun arithmetic(m: MatchResult): QuickCommand? {
+        val a = m.groupValues[1].toDoubleOrNull() ?: return null
+        val b = m.groupValues[3].toDoubleOrNull() ?: return null
+        val (word, value) = when (m.groupValues[2]) {
+            "plus", "+" -> "plus" to a + b
+            "minus", "-" -> "minus" to a - b
+            "into", "times", "x", "*", "multiplied by" -> "into" to a * b
+            else -> if (b == 0.0) return null else "divided by" to a / b
+        }
+        val shown = if (value == Math.rint(value) && kotlin.math.abs(value) < 1e12) value.toLong().toString()
+        else "%.2f".format(java.util.Locale.US, value).trimEnd('0').trimEnd('.')
+        fun n(x: Double) = if (x == Math.rint(x)) x.toLong().toString() else x.toString()
+        return QuickCommand.Answer("${n(a)} $word ${n(b)}, விடை $shown.")
+    }
+
+    private fun durationSeconds(text: String): Int? {
+        val parts = DURATION_PART_REGEX.findAll(text).toList()
+        if (parts.isEmpty()) return null
+        val total = parts.sumOf { m ->
+            val count = m.groupValues[1].toDoubleOrNull() ?: 0.0
+            val unit = m.groupValues[2].lowercase()
+            when {
+                unit.startsWith("h") -> count * 3600
+                unit.startsWith("m") -> count * 60
+                else -> count
+            }
+        }
+        return kotlin.math.round(total).toInt()
+    }
+
     fun needsIndicTranslation(text: String): Boolean = text.any { it in '\u0900'..'\u0DFF' }
 
     fun match(raw: String): QuickCommand? {
-        val text = raw.trim().lowercase().replace(Regex("[.,!?]+$"), "").replace(Regex("\\s+"), " ")
-        if (text.isEmpty() || BLOCK_QUICK_REGEX.containsMatchIn(text)) return null
+        val text = raw.trim().lowercase()
+            .replace(Regex("^(?:hey |hi |ok |okay )?maya[,.!]?\\s*"), "")
+            .replace(Regex("\\bplease\\b"), " ")
+            .replace(MERIDIEM_REGEX) { "${it.groupValues[1].lowercase()}m" }
+            .replace(Regex("[,!?]+"), " ")
+            .replace(Regex("\\.+$"), "")
+            .replace(Regex("\\bhalf an hour\\b|\\bhalf hour\\b"), "30 minutes")
+            .replace(Regex("\\ban hour\\b"), "1 hour")
+            .replace(Regex("\\ba minute\\b"), "1 minute")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (text.isEmpty()) return null
+        val question = text.removeSuffix(" maya").trim()
+        if (TIME_QUESTION.matches(question)) return QuickCommand.TellTime(date = false)
+        if (DATE_QUESTION.matches(question)) return QuickCommand.TellTime(date = true)
+        MEDIA_PATTERNS.firstOrNull { it.second.matches(question) }?.let { return QuickCommand.Media(it.first) }
+        when {
+            VOLUME_UP.matches(question) -> return QuickCommand.Volume("up")
+            VOLUME_DOWN.matches(question) -> return QuickCommand.Volume("down")
+            VOLUME_MUTE.matches(question) -> return QuickCommand.Volume("mute")
+            VOLUME_UNMUTE.matches(question) -> return QuickCommand.Volume("unmute")
+            VOLUME_MAX.matches(question) -> return QuickCommand.Volume("max")
+        }
+        TORCH.matchEntire(question)?.let { m ->
+            val state = m.groupValues[2].ifEmpty { m.groupValues[3] }
+            return QuickCommand.Torch(state == "on")
+        }
+        ARITHMETIC.matchEntire(question)?.let { m -> arithmetic(m)?.let { return it } }
+        NAVIGATE.matchEntire(question)?.let { m ->
+            val place = m.groupValues[1].ifEmpty { m.groupValues[2] }.trim().removePrefix("the ").trim()
+            if (place.length in 2..80 && !BLOCK_QUICK_REGEX.containsMatchIn(place)) return QuickCommand.Navigate(place)
+        }
+        if (BLOCK_QUICK_REGEX.containsMatchIn(text)) return null
 
         if (text.contains("timer") && !text.contains(" in ")) {
-            val parts = DURATION_PART_REGEX.findAll(text).toList()
             val stripped = text
                 .replace(DURATION_PART_REGEX, "")
-                .replace(Regex("\\b(set|start|put|make|add|create|a|an|me|the|for|timer|please)\\b"), "")
+                .replace(Regex("\\b(set|start|put|make|add|create|a|an|me|the|for|of|timer|please)\\b"), "")
                 .trim()
-            if (parts.isNotEmpty() && stripped.isEmpty()) {
-                val totalSeconds = parts.sumOf { m ->
-                    val count = m.groupValues[1].toIntOrNull() ?: 0
-                    val unit = m.groupValues[2].lowercase()
-                    when {
-                        unit.startsWith("h") -> count * 3600
-                        unit.startsWith("m") -> count * 60
-                        else -> count
-                    }
-                }
-                if (totalSeconds in 1..86400) return QuickCommand.SetTimer(totalSeconds)
-            }
+            val totalSeconds = durationSeconds(text)
+            if (totalSeconds != null && stripped.isEmpty() && totalSeconds in 1..86400) return QuickCommand.SetTimer(totalSeconds)
         }
 
-        ALARM_REGEX.find(text)?.let { m ->
+        RELATIVE_ALARM_REGEX.find(text)?.let { m ->
+            val span = m.groupValues[1].ifEmpty { m.groupValues[2] }
+            val rest = span.replace(DURATION_PART_REGEX, "").replace(Regex("\\b(and|from now)\\b"), "").trim()
+            val seconds = durationSeconds(span)
+            if (seconds != null && rest.isEmpty() && seconds in 60..86400) return QuickCommand.SetAlarmIn(seconds)
+        }
+
+        (ALARM_REGEX.find(text) ?: WAKE_AT_REGEX.find(text))?.let { m ->
             var hour = (m.groupValues[1].ifEmpty { m.groupValues[4] }).toIntOrNull() ?: return@let
             val minute = (m.groupValues[2].ifEmpty { m.groupValues[5] }).toIntOrNull() ?: 0
             val meridiem = (m.groupValues[3].ifEmpty { m.groupValues[6] }).lowercase()

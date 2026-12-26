@@ -112,4 +112,68 @@ class ConversationFlowTest {
         )
         assertEquals(FlowAction.RunMessage("Naga", "Thoongittiya?", "whatsapp"), gated)
     }
+
+    @Test
+    fun cancelsTamilScriptPhrasesAndGuardsNegatedTamilReply() {
+        for (phrase in listOf("வேண்டாம்", "அனுப்பாத", "நிறுத்துங்க", "இல்லை", "ரத்து பண்ணு")) {
+            assertTrue(phrase, ConversationFlow.isCancelOrStop(phrase))
+            assertEquals(FlowAction.CancelAndReset, ConversationFlow.reduce(FlowState.Idle, phrase))
+            assertEquals(
+                FlowAction.CancelAndReset,
+                ConversationFlow.reduce(FlowState.EditingDraft("Vikram", "hi"), phrase),
+            )
+            assertEquals(
+                FlowAction.CancelAndReset,
+                ConversationFlow.reduce(FlowState.DraftingMessage("Arun", null), phrase),
+            )
+        }
+        assertTrue(ConversationFlow.isCancelOrStop("vena"))
+        assertFalse(ConversationFlow.isCancelOrStop("இல்லை, சாப்பிட்டியா சொல்லு"))
+    }
+
+    @Test
+    fun gatesTamilScriptEchoDraftAndBareEdit() {
+        val echoDraft = ConversationFlow.gatePlannedMessage(
+            PlannedTask(goal = "Message Vikram", app = "whatsapp", contact = "Vikram", draft = "Vikram-க்கு மெசேஜ் பண்ணு"),
+            originalUtterance = "Vikram-க்கு மெசேஜ் பண்ணு",
+            matchedContacts = listOf("Vikram"),
+        )
+        assertTrue(echoDraft is FlowAction.Ask)
+        assertEquals("Enna message anuppanum?", (echoDraft as FlowAction.Ask).question)
+        assertTrue(
+            ConversationFlow.looksLikeCommandEcho(
+                "Vikram-க்கு மெசேஜ் பண்ணு",
+                "Vikram-க்கு மெசேஜ் பண்ணு",
+                "Vikram",
+            ),
+        )
+
+        val bareEdit = ConversationFlow.reduce(FlowState.EditingDraft("Priya", "old"), "மெசேஜ் மாத்து")
+        assertTrue(bareEdit is FlowAction.Ask)
+        assertEquals("Enna maathanum?", (bareEdit as FlowAction.Ask).question)
+    }
+
+    @Test
+    fun stripsTamilScriptQuotativesAndRecipientPrefixes() {
+        assertEquals(
+            "வீட்டுக்கு வந்துட்டியா",
+            ConversationFlow.stripMessageWrappers("வீட்டுக்கு வந்துட்டியா அப்படின்னு சொல்லிட்டு"),
+        )
+        assertEquals(
+            "சாப்பிட்டியா",
+            ConversationFlow.stripMessageWrappers("சாப்பிட்டியா-ன்னு அனுப்புங்க."),
+        )
+        assertEquals(
+            "சாப்பிட்டியா?",
+            ConversationFlow.stripLeadingRecipient("Vikram-க்கு சாப்பிட்டியா?", "Vikram"),
+        )
+        assertEquals(
+            "வந்தியா?",
+            ConversationFlow.stripLeadingRecipient("Arun-உக்கு வந்தியா?", "Arun"),
+        )
+        assertEquals(
+            "கிளம்பிட்டியா?",
+            ConversationFlow.stripLeadingRecipient("Priya கிட்ட கிளம்பிட்டியா?", "Priya"),
+        )
+    }
 }

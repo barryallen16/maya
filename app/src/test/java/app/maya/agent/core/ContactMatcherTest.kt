@@ -104,4 +104,33 @@ class ContactMatcherTest {
         )
         assertEquals(null, ContactMatcher.pickBestWhatsAppNumber("Vikram", differentCountrySameTail))
     }
+
+    @Test
+    fun stripsCodemixIndicSuffixesForMatching() {
+        val contacts = listOf("Vikram", "Arun", "Priya")
+
+        val tamilExact = ContactMatcher.match("Vikram-க்கு message அனுப்பு", contacts)
+        assertEquals("Vikram-க்கு message அனுப்பு", tamilExact.correctedText)
+        assertEquals(listOf("Vikram"), tamilExact.matchedNames)
+
+        val tamilLower = ContactMatcher.match("vikram-க்கு message அனுப்பு", contacts)
+        assertEquals("Vikram-க்கு message அனுப்பு", tamilLower.correctedText)
+        assertEquals(listOf("Vikram"), tamilLower.matchedNames)
+
+        val hindiExact = ContactMatcher.match("Vikram-को message भेजो", contacts)
+        assertEquals("Vikram-को message भेजो", hindiExact.correctedText)
+        assertEquals(listOf("Vikram"), hindiExact.matchedNames)
+
+        val teluguLower = ContactMatcher.match("vikram-కు message పంపు", contacts)
+        assertEquals("Vikram-కు message పంపు", teluguLower.correctedText)
+        assertEquals(listOf("Vikram"), teluguLower.matchedNames)
+
+        val arunTamil = ContactMatcher.match("Arun-க்கு hi", contacts)
+        assertEquals("Arun-க்கு hi", arunTamil.correctedText)
+        assertEquals(listOf("Arun"), arunTamil.matchedNames)
+
+        val priyaHindi = ContactMatcher.match("Priya-को hi", contacts)
+        assertEquals("Priya-को hi", priyaHindi.correctedText)
+        assertEquals(listOf("Priya"), priyaHindi.matchedNames)
+    }
 }

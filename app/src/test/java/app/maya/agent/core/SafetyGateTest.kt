@@ -236,4 +236,32 @@ class SafetyGateTest {
         assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), sendMoney, setOf("Amma")))
         assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), sendMoney, prismRiskScore = 0.0))
     }
+
+    @Test
+    fun confirmsAllCallScreenPackagesEvenWithSafeLabelAndLowPrismScore() {
+        val packages = listOf(
+            "com.android.incallui",
+            "com.google.android.dialer",
+            "com.android.dialer",
+            "com.samsung.android.incallui",
+            "com.oplus.incallui",
+        )
+        for (pkg in packages) {
+            val target = TargetInfo(packageName = pkg, label = "Back", activeContact = "Vikram")
+            assertFalse(pkg, SafetyGate.needsPrismScore(Action.Tap(1), target))
+            assertNotNull(
+                pkg,
+                SafetyGate.reasonToConfirm(
+                    Action.Tap(1),
+                    target,
+                    trustedContacts = setOf("Vikram"),
+                    prismRiskScore = 0.0,
+                ),
+            )
+        }
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("அனுப்பு"))
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("ஆமா"))
+        assertEquals(VoiceReply.DENY, VoiceConfirm.parse("வேண்டாம்"))
+        assertEquals(VoiceReply.DENY, VoiceConfirm.parse("நிறுத்து"))
+    }
 }

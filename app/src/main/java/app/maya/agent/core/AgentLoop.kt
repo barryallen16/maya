@@ -763,7 +763,11 @@ class AgentLoop(
     private fun isWhatsAppHeaderTap(tree: ScreenTree, snapshot: ScreenNode?): Boolean {
         if (tree.packageName != "com.whatsapp" || snapshot == null) return false
         val vid = snapshot.viewId?.lowercase().orEmpty()
-        return vid.endsWith(":id/conversation_contact") || vid.endsWith(":id/contact_photo_view")
+        return vid.endsWith(":id/conversation_contact") ||
+            vid.endsWith(":id/contact_photo_view") ||
+            vid.endsWith(":id/conversation_contact_photo") ||
+            vid.endsWith(":id/conversation_contact_name") ||
+            vid.endsWith(":id/conversation_contact_status")
     }
 
     private fun currentWhatsAppOpenContact(tree: ScreenTree, snapshot: ScreenNode?): String? {

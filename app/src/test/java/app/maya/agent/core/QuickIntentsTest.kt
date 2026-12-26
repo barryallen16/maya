@@ -21,7 +21,7 @@ class QuickIntentsTest {
         assertEquals(QuickCommand.SetAlarm(7, 30), QuickIntents.match("set alarm for 7:30 am"))
         assertEquals(QuickCommand.SetAlarm(18, 0), QuickIntents.match("alarm at 6 pm"))
         assertNull(QuickIntents.match("cancel the alarm at 7 am"))
-        assertNull(QuickIntents.match("set an alarm in 5 minutes"))
+        assertEquals(QuickCommand.SetAlarmIn(300), QuickIntents.match("set an alarm in 5 minutes"))
         assertNull(QuickIntents.match("message Ravi that the alarm went off at 3"))
     }
 
@@ -151,5 +151,67 @@ class QuickIntentsTest {
             "com.google.android.youtube",
             AppMatcher.findTargetApp("open youtube", apps)?.packageName,
         )
+    }
+
+    @Test
+    fun matchesRelativeAlarmWithinBounds() {
+        assertEquals(QuickCommand.SetAlarmIn(1800), QuickIntents.match("alarm in 30 minutes"))
+        assertEquals(QuickCommand.SetAlarmIn(1800), QuickIntents.match("wake me up in half an hour"))
+        assertEquals(QuickCommand.SetAlarmIn(3600), QuickIntents.match("alarm in an hour"))
+        assertEquals(QuickCommand.SetAlarmIn(60), QuickIntents.match("alarm in 1 minute"))
+        assertEquals(QuickCommand.SetAlarmIn(86400), QuickIntents.match("alarm in 24 hours"))
+        assertNull(QuickIntents.match("alarm in 30 seconds"))
+        assertNull(QuickIntents.match("alarm in 59 seconds"))
+        assertNull(QuickIntents.match("alarm in 25 hours"))
+        assertNull(QuickIntents.match("alarm in 86401 seconds"))
+    }
+
+    @Test
+    fun matchesTimeAndDateQuestions() {
+        assertEquals(QuickCommand.TellTime(date = false), QuickIntents.match("what time is it"))
+        assertEquals(QuickCommand.TellTime(date = false), QuickIntents.match("ippo mani enna"))
+        assertEquals(QuickCommand.TellTime(date = false), QuickIntents.match("kya time hai"))
+        assertEquals(QuickCommand.TellTime(date = true), QuickIntents.match("what is today's date"))
+        assertEquals(QuickCommand.TellTime(date = true), QuickIntents.match("innaikku enna thethi"))
+    }
+
+    @Test
+    fun matchesMediaControlsAndSkipsNamedSongRequests() {
+        assertEquals(QuickCommand.Media("next"), QuickIntents.match("next song"))
+        assertEquals(QuickCommand.Media("next"), QuickIntents.match("skip"))
+        assertEquals(QuickCommand.Media("previous"), QuickIntents.match("previous song"))
+        assertEquals(QuickCommand.Media("pause"), QuickIntents.match("pause"))
+        assertEquals(QuickCommand.Media("play"), QuickIntents.match("resume"))
+        assertNull(QuickIntents.match("play anirudh songs"))
+    }
+
+    @Test
+    fun matchesVolumeCommands() {
+        assertEquals(QuickCommand.Volume("up"), QuickIntents.match("volume up"))
+        assertEquals(QuickCommand.Volume("down"), QuickIntents.match("sound kammi pannu"))
+        assertEquals(QuickCommand.Volume("mute"), QuickIntents.match("mute"))
+        assertEquals(QuickCommand.Volume("unmute"), QuickIntents.match("unmute"))
+        assertEquals(QuickCommand.Volume("max"), QuickIntents.match("full volume"))
+    }
+
+    @Test
+    fun matchesTorchCommands() {
+        assertEquals(QuickCommand.Torch(true), QuickIntents.match("turn on the torch"))
+        assertEquals(QuickCommand.Torch(false), QuickIntents.match("flashlight off pannu"))
+    }
+
+    @Test
+    fun matchesNavigateAndRejectsBlockedVerbInPlace() {
+        assertEquals(QuickCommand.Navigate("marina beach"), QuickIntents.match("navigate to Marina Beach"))
+        assertEquals(QuickCommand.Navigate("t nagar"), QuickIntents.match("T Nagar-ku vazhi kaattu"))
+        assertNull(QuickIntents.match("navigate to search mall"))
+        assertNull(QuickIntents.match("navigate to Marina Beach and play music"))
+    }
+
+    @Test
+    fun matchesArithmeticAndRejectsDivideByZero() {
+        assertEquals(QuickCommand.Answer("25 into 4, விடை 100."), QuickIntents.match("25 times 4"))
+        assertEquals(QuickCommand.Answer("10 plus 5, விடை 15."), QuickIntents.match("10 plus 5"))
+        assertNull(QuickIntents.match("100 divided by 0"))
     }
 }
