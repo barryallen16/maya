@@ -15,8 +15,14 @@ object ContactMatcher {
         "this", "what", "when", "where", "have", "been", "will", "would", "could", "should",
         "just", "now", "then", "also", "after", "before", "into", "onto", "about", "here",
         "there", "good", "morning", "night", "yeah", "okay", "sure", "done", "back", "home",
-        "anuppu", "anuppunga", "sollu", "sollunga", "pannu", "pannunga", "panna", "podu",
-        "vaika", "vai", "edhu", "eppo", "enga", "enna", "saaptiya", "varen", "irukku",
+        "anuppu", "anuppunga", "sollu", "sollunga", "sollittu", "solliduchu", "appadinnu",
+        "pannu", "pannunga", "panna", "panni", "pandradha", "pandradhu", "pandren", "panren",
+        "podu", "podunga", "vaika", "vai", "edhu", "eppo", "enga", "enna", "ennenna",
+        "saaptiya", "varen", "irukku", "irukka", "irukken", "irukkum", "irukkira",
+        "ippa", "ippo", "indha", "andha", "unga", "avanga", "namma", "yaaroda", "aagudhu",
+        "vandhu", "vandha", "vandhuttaen", "vandhuttiya", "vandhirukkiya", "edhana", "oru",
+        "paattu", "padichu", "maathu", "maathunga", "change", "edit", "remove", "latest",
+        "video", "content", "channel", "discord", "rapido", "facebook", "app", "box", "mark",
         "illa", "illai", "vendam", "venam", "aama", "sari", "seri", "bhejo", "pampu",
         "pampinchu", "nahi", "haan", "avunu", "vaddu",
     )
@@ -30,7 +36,11 @@ object ContactMatcher {
             .map { it.trim() }
             .filter { it.length in 2..64 }
             .distinctBy { it.lowercase() }
-            .map { IndexedContact(it, it.lowercase(), phonetic(it), it.split(Regex("\\s+")).size) }
+            .mapNotNull { display ->
+                val cleanLower = display.lowercase().replace(Regex("[^\\p{L}\\p{N}\\s]"), "").replace(Regex("\\s+"), " ").trim()
+                if (cleanLower.length < 2) null
+                else IndexedContact(display, cleanLower, phonetic(cleanLower), cleanLower.split(' ').size)
+            }
         if (indexed.isEmpty()) return ContactMatchResult(text, emptyList())
 
         val singleContacts = indexed.filter { it.wordCount == 1 }
@@ -110,8 +120,8 @@ object ContactMatcher {
         if (pMatches.size == 1) return pMatches[0].display
         if (pMatches.size > 1) return null
 
-        if (lower.length < 4) return null
-        val maxDist = if (pQuery.length >= 8) 2 else 1
+        if (lower.length < 6) return null
+        val maxDist = if (pQuery.length >= 9) 2 else 1
         var best: IndexedContact? = null
         var bestDist = Int.MAX_VALUE
         var tied = false
@@ -121,9 +131,9 @@ object ContactMatcher {
             val dPhon = editDistance(pQuery, c.phonetic)
             val candidateDist = minOf(dRaw, dPhon)
             val allowed = when {
-                candidateDist == 1 && dRaw == 1 -> lower.length >= 4 && c.lower.length >= 4
-                candidateDist == 1 -> pQuery.length >= 5 && c.phonetic.length >= 5
-                candidateDist == 2 -> pQuery.length >= 8 && c.phonetic.length >= 8
+                candidateDist == 1 && dRaw == 1 -> lower.length >= 6 && c.lower.length >= 6
+                candidateDist == 1 -> pQuery.length >= 6 && c.phonetic.length >= 6 && dRaw <= 2
+                candidateDist == 2 -> pQuery.length >= 9 && c.phonetic.length >= 9 && dRaw <= 2 && c.lower.firstOrNull() == lower.firstOrNull()
                 else -> false
             }
             if (!allowed) continue

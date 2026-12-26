@@ -79,7 +79,19 @@ class ConversationSession(
         val clean = text.trim()
         if (clean.isEmpty()) return
         expireIfIdle()
+        val last = turns.lastOrNull()
+        if (last != null && last.role == "maya" && last.text == clean.take(MAX_TURN_CHARS)) return
         appendTurn("maya", clean)
+    }
+
+    @Synchronized
+    fun clearTaskContext() {
+        activeApp = null
+        activeContact = null
+        activeDraft = null
+        clarifyCount = 0
+        pendingTasks.clear()
+        lastActivityMs = clockMs()
     }
 
     @Synchronized

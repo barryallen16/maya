@@ -71,5 +71,16 @@ class ConversationSessionTest {
         assertTrue(summary.contains("activeContact: Vikram"))
         assertTrue(summary.contains("activeDraft: reached"))
         assertTrue(summary.contains("user: message Vikram and set timer"))
+
+        session.recordMaya("Same question?")
+        session.recordMaya("Same question?")
+        assertEquals(1, session.recentTurns().count { it.text == "Same question?" })
+
+        session.clearTaskContext()
+        assertNull(session.activeApp)
+        assertNull(session.activeContact)
+        assertNull(session.activeDraft)
+        assertEquals(0, session.pendingTaskCount())
+        assertEquals(0, session.clarifyCount)
     }
 }

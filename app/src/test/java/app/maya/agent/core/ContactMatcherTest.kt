@@ -54,4 +54,12 @@ class ContactMatcherTest {
         assertEquals("Amma-ku naalaikku varen-nu anuppu", res.correctedText)
         assertEquals(listOf("Amma"), res.matchedNames)
     }
+
+    @Test
+    fun rejectsTamilWordFalsePositivesFromLargePhonebook() {
+        val contacts = listOf("Appa", "Diva", "Pandiyamma\uD83D\uDC9E")
+        assertTrue(ContactMatcher.match("YouTube open panni ennenna video ippa irukkunnu sollu.", contacts).matchedNames.isEmpty())
+        assertTrue(ContactMatcher.match("Message panni verifying check pandradha appadinnu sollittu.", contacts).matchedNames.isEmpty())
+        assertTrue(ContactMatcher.match("wifi-ku vandhu Diya", contacts).matchedNames.isEmpty())
+    }
 }

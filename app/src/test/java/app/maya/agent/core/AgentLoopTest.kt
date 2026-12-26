@@ -1186,4 +1186,89 @@ class AgentLoopTest {
         assertEquals("done", res.status)
         assertEquals(listOf(Action.Tap(4)), executed)
     }
+
+    @Test
+    fun enforcesPinnedDraftBlocksWrongOpenChatRedundantOpenAndRecyclerTap() {
+        val vikramChat = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "Back", "Button", "com.whatsapp:id/whatsapp_toolbar_home", Bounds(0, 0, 100, 100), true, false, false),
+                ScreenNode(2, "com.whatsapp", "Vikram", "LinearLayout", "com.whatsapp:id/conversation_contact", Bounds(100, 0, 500, 100), true, false, false),
+                ScreenNode(3, "com.whatsapp", "Message", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Vikram"),
+            ),
+        )
+        var calls = 0
+        val executed = mutableListOf<Action>()
+        val draftRuntime = object : AgentRuntime {
+            override fun captureTree() = vikramChat
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                calls++
+                return if (calls == 1) "type 3 hallucinated text" else "done Typed"
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                executed.add(action)
+                return true
+            }
+            override fun isStopped() = false
+        }
+        AgentLoop(draftRuntime, expectedContact = "Vikram", pinnedDraft = "Veettukku vandhirukkiya?", maxSteps = 3).run("msg")
+        assertEquals(listOf(Action.Type(3, "Veettukku vandhirukkiya?")), executed)
+
+        var wrongCalls = 0
+        val wrongExec = mutableListOf<Action>()
+        val wrongOpenRuntime = object : AgentRuntime {
+            override fun captureTree() = vikramChat
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                wrongCalls++
+                return if (wrongCalls == 1) "type 3 hi" else {
+                    assertTrue(userPrompt.contains("WRONG_OPEN_CHAT"))
+                    "back"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                wrongExec.add(action)
+                return true
+            }
+            override fun isStopped() = false
+        }
+        AgentLoop(wrongOpenRuntime, expectedContact = "Ravi", maxSteps = 2).run("msg ravi")
+        assertEquals(listOf(Action.Back), wrongExec)
+
+        val ytTree = ScreenTree(
+            packageName = "app.morphe.android.youtube",
+            nodes = listOf(
+                ScreenNode(1, "app.morphe.android.youtube", "", "RecyclerView", null, Bounds(0, 100, 1000, 900), true, false, true),
+            ),
+        )
+        var ytCalls = 0
+        val ytRuntime = object : AgentRuntime {
+            override fun captureTree() = ytTree
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                ytCalls++
+                return when (ytCalls) {
+                    1 -> "open youtube"
+                    2 -> {
+                        assertTrue(userPrompt.contains("ALREADY_OPEN"))
+                        "tap 1"
+                    }
+                    else -> {
+                        assertTrue(userPrompt.contains("USE_SCROLL"))
+                        "done ok"
+                    }
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        assertEquals("done", AgentLoop(ytRuntime, maxSteps = 4).run("play song").status)
+    }
 }

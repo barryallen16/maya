@@ -11,7 +11,7 @@ class MayaPlannerTest {
         val reply = MayaPlanner.parse("```json\n{\"type\":\"reply\",\"spoken\":\"Sari, mudinjiduchu.\"}\n```")
         assertEquals(PlanDecision.Reply("Sari, mudinjiduchu."), reply)
 
-        val ask = MayaPlanner.parse("Sure:\n{\"type\":\"ask\",\"question\":\"Endha Vikram?\",\"candidates\":[\"Vikram Home\",\"Vikram Work\"]}")
+        val ask = MayaPlanner.parse("Sure:\n{\"type\":\"ask\",\"question\":\"Endha Vikram?\",\"candidates\":[\"Vikram Home\",\"Vikram Work\",\"list contacts\"]}")
         assertEquals(PlanDecision.Ask("Endha Vikram?", listOf("Vikram Home", "Vikram Work")), ask)
 
         val run = MayaPlanner.parse(

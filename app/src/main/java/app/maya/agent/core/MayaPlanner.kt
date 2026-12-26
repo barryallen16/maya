@@ -17,19 +17,23 @@ object MayaPlanner {
         "Valid shapes:\n" +
         "1) {\"type\":\"reply\",\"spoken\":\"short natural reply\"}\n" +
         "2) {\"type\":\"ask\",\"question\":\"short question\",\"candidates\":[\"opt1\"]}\n" +
-        "3) {\"type\":\"run\",\"spoken\":\"short ack\",\"tasks\":[{\"goal\":\"exact task\",\"app\":\"whatsapp|instagram|youtube|settings|...\",\"contact\":\"exact name\",\"draft\":\"clean body\"}]}\n" +
+        "3) {\"type\":\"run\",\"spoken\":\"short ack\",\"tasks\":[{\"goal\":\"exact task\",\"app\":\"whatsapp|instagram|youtube|discord|settings|...\",\"contact\":\"exact name\",\"draft\":\"clean body\"}]}\n" +
         "Quick task objects allowed inside tasks: " +
         "{\"quick\":\"timer\",\"seconds\":600}, " +
         "{\"quick\":\"alarm\",\"hour\":7,\"minute\":30}, " +
         "{\"quick\":\"settings\",\"action\":\"wifi|bluetooth|display|settings\"}.\n" +
         "Rules:\n" +
         "- Resolve pronouns (him, her, that, it) and edits from <session>.\n" +
-        "- When the user wants to message someone and <contacts> is empty or has more than one ambiguous match and <session> does not resolve it, return type ask instead of guessing.\n" +
-        "- When a message request is missing the message body, return type ask.\n" +
+        "- If the user asks what is on screen, which channel is playing, or to read a visible message and <screen_summary> already shows the answer, return type reply with that exact fact.\n" +
+        "- Never return type reply saying 'checking', 'opening', or 'done' without reading the actual answer from <screen_summary>. Use type run when you need to open or inspect an app.\n" +
+        "- When the user wants to message someone and <contacts> is empty or ambiguous and <session> does not resolve it, return type ask instead of guessing. Never put placeholders like 'list contacts' in candidates.\n" +
+        "- When a message request is missing the body, or when the user says only 'change'/'edit'/'maathu' with no new text, return type ask.\n" +
         "- Preserve Tamil/Tanglish, Hindi/Hinglish, or Telugu/Tenglish message text in romanized letters; never translate it into English unless asked.\n" +
         "- Strip command and quotative wrappers (-nu, appadinnu, sollittu, sollu, solliduchu, anuppu, bhejo, pampu, saying, tell, send) from draft.\n" +
-        "- For multiple actions in one request, return multiple tasks in order.\n" +
-        "- Default 'message' to whatsapp unless SMS, Messages, Instagram, Telegram, or email is named.\n" +
+        "- For non-message tasks (open YouTube, Discord, play video, read messages), leave contact and draft empty.\n" +
+        "- Never reuse a cancelled draft or goal from <session> for a new request.\n" +
+        "- Never set app to settings or emit quick settings when the user named another app like Discord or YouTube.\n" +
+        "- Default 'message' to whatsapp unless SMS, Messages, Instagram, Telegram, Discord, or email is named.\n" +
         "- Keep spoken and question short (under 12 words) in Tanglish or English matching the user.\n" +
         "- Never return a quick action for payments, banking, deletes, or account security."
 
@@ -39,14 +43,16 @@ object MayaPlanner {
         matchedContacts: List<String>,
         foregroundPackage: String,
         activeDraftOverride: String? = null,
+        screenSummary: String = "",
     ): String {
         val contacts = if (matchedContacts.isEmpty()) "none" else matchedContacts.joinToString(", ")
         val fg = foregroundPackage.ifBlank { "unknown" }
+        val screen = screenSummary.trim().takeIf { it.isNotEmpty() }?.let { "\n<screen_summary>\n$it\n</screen_summary>" }.orEmpty()
         val extra = activeDraftOverride?.takeIf { it.isNotBlank() }?.let { "\n<revision_draft>\n$it\n</revision_draft>" }.orEmpty()
         return "<utterance>\n${utterance.trim()}\n</utterance>\n" +
             "<session>\n${sessionSummary.ifBlank { "none" }}\n</session>\n" +
             "<contacts>\n$contacts\n</contacts>\n" +
-            "<foreground>\n$fg\n</foreground>$extra"
+            "<foreground>\n$fg\n</foreground>$screen$extra"
     }
 
     fun parse(raw: String): PlanDecision? {
@@ -131,12 +137,14 @@ object MayaPlanner {
         is QuickCommand.OpenSettings -> cmd.summary
     }
 
+    private val PLACEHOLDER_CANDIDATES = setOf("list contacts", "contact name", "opt1", "option 1", "none")
+
     private fun parseStringList(arr: JSONArray?): List<String> {
         if (arr == null) return emptyList()
         val out = mutableListOf<String>()
         for (i in 0 until arr.length()) {
             val s = arr.optString(i).trim()
-            if (s.isNotEmpty()) out.add(s)
+            if (s.isNotEmpty() && s.lowercase() !in PLACEHOLDER_CANDIDATES) out.add(s)
         }
         return out.take(5)
     }
