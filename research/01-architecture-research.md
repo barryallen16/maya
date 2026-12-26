@@ -1,6 +1,6 @@
 # Architecture research: making a hands-free phone agent fast and reliable
 
-Goal set by the team: an all-doing voice assistant for a person who cannot use their hands, with
+Goal: an all-doing voice assistant for a person who cannot use their hands, with
 "LLM-level intelligence and no latency", speaking Tamil / Tanglish / English / Hindi, on Sarvam AI.
 
 ## What the research says

@@ -34,7 +34,7 @@ Real-app scenarios check the outcome from device state, so they stay free of May
 YouTube's media session reports PLAYING, and Maps reaches the foreground with a navigation
 activity.
 
-Measured on the Android 35 Google APIs image:
+Measured on the API 35 Google APIs image:
 
 | App | Result | Why |
 |---|---|---|

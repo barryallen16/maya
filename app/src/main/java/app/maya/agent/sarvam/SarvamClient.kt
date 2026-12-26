@@ -40,12 +40,6 @@ data class PrismDecision(
         }
         return null
     }
-
-    fun topChoice(question: String): String? {
-        val answer = answers[question] ?: return null
-        return answer.optString("choice").takeIf { it.isNotBlank() }
-            ?: answer.optString("answer").takeIf { it.isNotBlank() }
-    }
 }
 
 class SarvamClient(
@@ -204,23 +198,6 @@ class SarvamClient(
             .put("model", model)
             .put("messages", messages)
             .put("reasoning_effort", "none")
-
-        return callChat(payload)
-    }
-
-    fun followUpTurn(
-        systemPrompt: String,
-        lastOutcome: String,
-        userUtterance: String,
-    ): String {
-        val messages = JSONArray()
-            .put(JSONObject().put("role", "system").put("content", systemPrompt))
-            .put(JSONObject().put("role", "assistant").put("content", lastOutcome))
-            .put(JSONObject().put("role", "user").put("content", userUtterance))
-        val payload = JSONObject()
-            .put("model", MODEL_CONVERSATIONS)
-            .put("messages", messages)
-            .put("temperature", 0.2)
 
         return callChat(payload)
     }

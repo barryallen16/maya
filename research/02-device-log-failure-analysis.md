@@ -1,6 +1,6 @@
 # Device-log failure analysis (earlier build, 2026-12-26 09:51–12:11)
 
-Source: 8 unique raw logs from a team member's test phone, 56 tasks, 66 recordings, 254 LLM calls,
+Source: 8 unique raw logs from a test phone, 56 tasks, 66 recordings, 254 LLM calls,
 259 agent steps. The raw logs and per-task table stay out of this repository because they contain
 personal data (contact names and message text); this page keeps only aggregates.
 "(inf)" marks an inference from later context.

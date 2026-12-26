@@ -21,7 +21,6 @@ sealed class FlowState {
     data class ClarifyingPlan(
         val question: String,
         val originalUtterance: String = "",
-        val clarifyLeft: Int = ConversationFlow.DEFAULT_CLARIFY_LEFT,
     ) : FlowState()
 }
 

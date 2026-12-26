@@ -23,7 +23,7 @@ The modes are:
 
 ```sh
 adb shell am broadcast -a app.maya.agent.DEBUG_SARVAM -p app.maya.agent --es base_url http://10.0.2.2:8787   # data="mock"
-adb shell am broadcast -a app.maya.agent.DEBUG_SARVAM -p app.maya.agent --ez reset true                     # back to the public API
+adb shell am broadcast -a app.maya.agent.DEBUG_SARVAM -p app.maya.agent --ez reset true                     # back to the built-in URL (public API by default)
 ./gradlew assembleDebug -Pmaya.sarvamBaseUrl=http://10.0.2.2:8787    # or build it in
 ```
 

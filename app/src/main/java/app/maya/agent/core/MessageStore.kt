@@ -69,9 +69,6 @@ class MessageStore(
         return items.size
     }
 
-    @Synchronized
-    fun clear() = items.clear()
-
     private fun prune() {
         val cutoff = clock() - ttlMs
         items.removeAll { it.timeMs < cutoff }

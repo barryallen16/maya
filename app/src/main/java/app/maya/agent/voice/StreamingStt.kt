@@ -58,7 +58,6 @@ class StreamingStt(
     /** The server heard speech that has not been finalised into a sentence yet. */
     @Volatile
     private var speechOpen = false
-    private val speechEnded = AtomicBoolean(false)
 
     @Volatile
     private var socket: WebSocket? = null
@@ -71,9 +70,6 @@ class StreamingStt(
     fun currentText(): String = segments.joinToString(" ")
 
     fun isFailed(): Boolean = failed.get()
-
-    /** The server's VAD has heard the end of speech at least once in this session. */
-    fun speechEnded(): Boolean = speechEnded.get()
 
     fun start() {
         startMs = System.currentTimeMillis()
@@ -95,10 +91,7 @@ class StreamingStt(
                 when (json.optString("event")) {
                     "transcript.partial" -> onPartial?.invoke(json.optString("text"))
                     "vad.speech_start" -> speechOpen = true
-                    "vad.speech_end" -> {
-                        speechEnded.set(true)
-                        onLog?.invoke("speech_end ms=${System.currentTimeMillis() - startMs}")
-                    }
+                    "vad.speech_end" -> onLog?.invoke("speech_end ms=${System.currentTimeMillis() - startMs}")
                     "transcript.final" -> {
                         val segment = json.optString("text").trim()
                         if (segment.isNotEmpty()) {

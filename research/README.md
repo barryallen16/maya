@@ -10,7 +10,7 @@ citations are in [references.md](references.md).
 | [02](02-device-log-failure-analysis.md) | Why the earlier build failed on real phones | 56 real tasks, 254 model calls, aggregated |
 | [03](03-planner-evaluation.md) | Planner accuracy and latency against the real model | 215 scenarios |
 | [04](04-capability-gaps-and-sarvam-updates.md) | Capability gaps for hands-free users; Sarvam platform updates | Voice Access, Voice Control, Sarvam docs |
-| [05](05-speech-recognition-benchmark.md) | Which speech-to-text settings fit this user | 31 clips × 268 requests, plus realtime tests |
+| [05](05-speech-recognition-benchmark.md) | Which speech-to-text settings fit this user | 31 clips, 268 requests, plus realtime tests |
 | [06](06-latency.md) | Where the waiting goes, and what was cut | Measured round trips |
 | [07](07-app-deep-links.md) | Deep links instead of screen tapping | Verified on a device with `pm resolve-activity` |
 | [08](08-screen-agent-reliability.md) | Making the screen agent dependable | Device-log failures, then tests |

@@ -262,7 +262,7 @@ class Device:
         return m.group(1).strip() if m else ""
 
     def stub_events(self, pkg, after_seq=0):
-        """Records from a stub app's event provider (see the stub-apps track): [{'seq', 'type', ...}]."""
+        """Records from a stub app's event provider (see testing/stub-apps): [{'seq', 'type', ...}]."""
         out = self.sh(f"content query --uri content://{pkg}.stub.events/events --where 'seq>{int(after_seq)}'")
         events = []
         for line in out.splitlines():

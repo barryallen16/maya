@@ -401,7 +401,7 @@ class MayaService : AccessibilityService() {
             activeStreamStt = stream
             try {
                 stream.start()
-                playWakeCue(apiKey)
+                playWakeCue()
                 wakeDetector?.pauseAndWait(timeoutMs = 1_500L, isCancelled = { stopped.get() })
                 if (stopped.get()) {
                     recording.set(false)
@@ -627,7 +627,7 @@ class MayaService : AccessibilityService() {
         mainHandler.postDelayed({ whenIdle(attempt + 1, stopsAtStart, action) }, IDLE_WAIT_STEP_MS)
     }
 
-    private fun playWakeCue(apiKey: String) {
+    private fun playWakeCue() {
         val expectedSeq = speechSeq.incrementAndGet()
         val cacheFile = File(cacheDir, "maya_cue_$WAKE_CUE_KEY.wav")
         val start = System.currentTimeMillis()

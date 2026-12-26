@@ -4,7 +4,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 from run_voice import analyze
 
 rows, finals, stops = [], [], []
-for path in sorted(glob.glob(os.path.join(os.path.dirname(__file__), "..", "runs", "*.log"))):
+for path in sorted(glob.glob(os.path.join(os.path.dirname(__file__), "runs", "*.log"))):
     ev = []
     for line in open(path):
         m = re.match(r"(\d+\.\d+) \[(\w+)\] (.*)", line.rstrip("\n"))

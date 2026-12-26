@@ -25,7 +25,6 @@ object DeepLinks {
     const val ACTION_VIEW = "android.intent.action.VIEW"
     const val ACTION_DIAL = "android.intent.action.DIAL"
     const val ACTION_SENDTO = "android.intent.action.SENDTO"
-    const val ACTION_SEARCH = "android.intent.action.SEARCH"
     const val ACTION_WEB_SEARCH = "android.intent.action.WEB_SEARCH"
     /** SearchManager.QUERY. */
     const val EXTRA_QUERY = "query"

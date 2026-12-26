@@ -2,18 +2,18 @@
 
 **Answer: direct tool steps.** On 128 commands sent to the real model, the tool planner was right
 on 91.4%, against 47.7% for the decision planner, at the same latency and with no invented text.
-The decision design's conversation layer and its pre-model payment refusal were kept.
+Maya also uses the decision design's conversation layer and its pre-model payment refusal.
 
 ## The two designs
 
-Both run at the same point in the pipeline, after the instant rules and direct calls.
+Both ran at the same point in the pipeline, after the instant rules and direct calls.
 
 - **Tool planner** (`Planner`):
   - one `sarvam-105b-conversations` call in JSON mode;
   - contacts and installed apps are offered as numbered lists;
   - the reply is a list of direct tool steps: call, WhatsApp message, app link, alarm, and so on;
   - `Planner.parse` validates and repairs the steps.
-- **Decision planner** (`MayaPlanner`, now removed):
+- **Decision planner**:
   - one `sarvam-105b` call in JSON mode;
   - the reply is a spoken answer, a question, or tasks handed to the screen agent;
   - a message gate checks the contact and the draft before a message task runs.
@@ -81,7 +81,6 @@ Both run at the same point in the pipeline, after the instant rules and direct c
   still go to the planner, which refuses anything that is not a plain message.
 - The conversation layer handles cancel words and the answers to the planner's questions about
   messages. `Planner.parse` records which message a question is about (`Plan.awaiting`).
-- `MayaPlanner` was removed.
 
 ## Limits
 

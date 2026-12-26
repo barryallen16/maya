@@ -49,5 +49,5 @@ made with Sarvam TTS (`bulbul:v4-flash`). To add one, put its text in `make_clip
 `SARVAM_API_KEY=... python3 testing/voice/make_clips.py`. Clips that already exist are not
 re-synthesized.
 
-`clip_index.py` identifies which clip a realtime session streamed. The Sarvam mock
-(`testing/sarvam-mock/`) uses it to replay recorded speech-to-text sessions offline.
+`clip_index.py` identifies which clip a realtime session streamed. It is a reference for the
+Sarvam mock (`testing/sarvam-mock/`), which replays recorded speech-to-text sessions offline.

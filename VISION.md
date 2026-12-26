@@ -24,7 +24,7 @@ After a spoken task completes, Maya listens for a 6-second hands-free follow-up 
 The app refuses open-ended background loops that act while the user did not ask.
 
 Future work (not wired today):
-- Shortcut replay caching for repeated flows.
+- Shortcut replay caching for repeated screen-agent flows.
 - Full-duplex streaming voice with live acoustic echo cancellation.
 - A second vision model fallback.
 

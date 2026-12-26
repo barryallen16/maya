@@ -9,6 +9,7 @@ local.properties
 *.aab
 .idea/
 *.iml
+.vscode/
 .kotlin/
 .codegraph/
 .e2e-out/
@@ -26,3 +27,4 @@ testing/e2e/artifacts/
 testing/voice/runs/
 testing/ui/artifacts/
 testing/sarvam-mock/reports/
+research/evals/planner-results-extended.jsonl

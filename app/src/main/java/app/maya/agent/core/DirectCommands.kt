@@ -124,9 +124,7 @@ object ContactResolver {
         return if (sim >= 0.72) sim * 0.9 else 0.0
     }
 
-    /** 1 - (edit distance / longer length), with common Indian-name spelling variants folded. */
-    fun similarity(a: String, b: String): Double = foldedSimilarity(fold(a), fold(b))
-
+    /** 1 - (edit distance / longer length), for names whose common spelling variants are already folded. */
     private fun foldedSimilarity(x: String, y: String): Double {
         if (x == y) return 1.0
         val longer = maxOf(x.length, y.length)

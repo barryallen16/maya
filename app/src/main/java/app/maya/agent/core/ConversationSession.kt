@@ -3,7 +3,6 @@ package app.maya.agent.core
 data class DialogueTurn(
     val role: String,
     val text: String,
-    val timestampMs: Long,
 )
 
 /**
@@ -153,7 +152,7 @@ class ConversationSession(
     }
 
     private fun appendTurn(role: String, text: String) {
-        turns.addLast(DialogueTurn(role, text.take(MAX_TURN_CHARS), clockMs()))
+        turns.addLast(DialogueTurn(role, text.take(MAX_TURN_CHARS)))
         while (turns.size > maxTurns) turns.removeFirst()
         lastActivityMs = clockMs()
     }

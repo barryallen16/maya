@@ -21,16 +21,16 @@ No raw odd integers appear in UI code.
 
 | Token | Value | Atlassian | Carbon | Role |
 | --- | --- | --- | --- | --- |
-| `space0` | 0dp | `space.0` | none | Touching elements |
-| `space1` | 4dp | `space.050` | `$spacing-02` | Tight internal pairing (label to hint, vertical chip pad) |
-| `space2` | 8dp | `space.100` | `$spacing-03` | Adjacent controls, icon-to-text gap, minimum control separation |
-| `space3` | 12dp | `space.150` | `$spacing-04` | Label to input, chip horizontal pad, compact vertical group gap |
-| `space4` | 16dp | `space.200` | `$spacing-05` | Compact outer margin, card gap, card vertical pad, grid gutter |
-| `space5` | 20dp | `space.250` | none | Card horizontal pad, comfortable button horizontal pad |
-| `space6` | 24dp | `space.300` | `$spacing-06` | Medium outer margin, major section gap inside a card |
-| `space8` | 32dp | `space.400` | `$spacing-07` | Expanded outer margin, bottom scroll breathing room, wide gutter |
-| `space10` | 40dp | `space.500` | `$spacing-08` | Large empty-state or hero break on wide viewports |
-| `space12` | 48dp | `space.600` | `$spacing-09` | Minimum interactive touch target height (`minTouch`) |
+| `SPACE_0` | 0dp | `space.0` | none | Touching elements |
+| `SPACE_1` | 4dp | `space.050` | `$spacing-02` | Tight internal pairing (label to hint, vertical chip pad) |
+| `SPACE_2` | 8dp | `space.100` | `$spacing-03` | Adjacent controls, icon-to-text gap, minimum control separation |
+| `SPACE_3` | 12dp | `space.150` | `$spacing-04` | Label to input, chip horizontal pad, compact vertical group gap |
+| `SPACE_4` | 16dp | `space.200` | `$spacing-05` | Compact outer margin, card gap, card vertical pad, grid gutter |
+| `SPACE_5` | 20dp | `space.250` | none | Card horizontal pad, comfortable button horizontal pad |
+| `SPACE_6` | 24dp | `space.300` | `$spacing-06` | Medium outer margin, major section gap inside a card |
+| `SPACE_8` | 32dp | `space.400` | `$spacing-07` | Expanded outer margin, bottom scroll breathing room, wide gutter |
+| `SPACE_10` | 40dp | `space.500` | `$spacing-08` | Large empty-state or hero break on wide viewports |
+| `SPACE_12` | 48dp | `space.600` | `$spacing-09` | Minimum interactive touch target height (`MIN_TOUCH`) |
 
 Structural rhythm rule: keep gaps inside a group at 4-12dp, gaps between groups at 16-24dp, and gaps between cards or major regions at 16dp on compact and 24dp on expanded screens.
 Always put more space above a section label than below it.
@@ -41,15 +41,15 @@ Radii follow the same 4dp grid.
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `radiusSm` | 12dp | Pressed pill deformation |
-| `radiusMd` | 16dp | Text inputs and inner visual frames |
-| `radiusLg` | 24dp | Cards, mascot badge, and confirm overlay |
-| `radiusPill` | 999dp | Buttons, status chips, readiness pill, and model trace pill |
+| `RADIUS_SM` | 12dp | Pressed pill deformation |
+| `RADIUS_MD` | 16dp | Text inputs and inner visual frames |
+| `RADIUS_LG` | 24dp | Cards, mascot badge, and confirm overlay |
+| `RADIUS_PILL` | 999dp | Buttons, status chips, readiness pill, and model trace pill |
 
 ## Touch targets and interactive states
 
 - Minimum interactive size is 48x48dp across every button, toggle, and overlay action (exceeds Apple HIG's 44pt floor and meets Material 3's 48dp requirement).
-- Minimum gap between adjacent touch targets is 8dp (`space2`).
+- Minimum gap between adjacent touch targets is 8dp (`SPACE_2`).
 - Never lock buttons or toggles to fixed heights or narrow fixed widths.
 Use `minHeight = 48dp`, `minWidth`, `WRAP_CONTENT`, and horizontal padding so `font_scale` at 1.3x or 2.0x never clips text.
 - Every button gives press feedback (ripple plus optional scale/radius easing when reduced motion is off) and tactile haptic feedback on tap.
@@ -90,8 +90,8 @@ Contrast ratios were checked against WCAG 2.1 AA (4.5:1 normal text, 3.0:1 large
 | `maya_divider` | `#2B59C3` | Subtle decorative hairline strokes | 2.23:1 on `surface` (decorative only) |
 | `maya_focus_border` | `#618AE6` | Input focus border and interactive outlines | 4.22:1 on `surface`, 3.08:1 on `surface_hi` |
 
-Upgrading `maya_cream_btn` from `#9D91CC` to `#C8BFF2` fixes the previous AA failure on active toggles and chips (3.13:1 up to 5.19:1 on `primary_container`, 3.60:1 up to 5.97:1 on `surface_hi`).
-Adding `maya_focus_border` (`#618AE6`) gives keyboard and touch focus outlines at least 3.08:1 contrast on inputs and outlined overlay actions.
+`maya_cream_btn` (`#C8BFF2`) meets AA on active toggles and chips (5.19:1 on `primary_container`, 5.97:1 on `surface_hi`).
+`maya_focus_border` (`#618AE6`) gives keyboard and touch focus outlines at least 3.08:1 contrast on inputs and outlined overlay actions.
 System bars stay dark navy with white icons (`APPEARANCE_LIGHT_STATUS_BARS = 0` and `APPEARANCE_LIGHT_NAVIGATION_BARS = 0`).
 
 ## Responsive layout and grid rules
@@ -106,8 +106,8 @@ Maya uses Material 3 window size classes for layout adaptation and safe-area ins
 
 Overlays apply the same rules:
 - Confirm card enforces horizontal outer margins (`16dp` compact, capped at `560dp` width on tablets) and adds bottom `navigationBars` / `displayCutout` inset offsets so it never touches screen edges or hides behind gesture bars.
-- Model trace pill uses top `statusBars` / `displayCutout` inset plus `8dp` breathing room instead of a hardcoded `44dp` offset.
-- Floating mascot uses `56dp` (`space12 + space2`) diameter and snaps cleanly away from screen edges using `16dp` horizontal margin.
+- Model trace pill uses top `statusBars` / `displayCutout` inset plus `8dp` breathing room.
+- Floating mascot uses `56dp` (`MASCOT_SIZE`) diameter and snaps cleanly away from screen edges using `16dp` horizontal margin.
 
 ## Accessibility and motion checklist
 

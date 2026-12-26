@@ -51,7 +51,6 @@ class SileroVad private constructor(
 
     data class VadStats(
         val activeFrames: Int,
-        val totalFrames: Int,
         val maxProb: Float,
         val meanProb: Float,
     ) {
@@ -85,13 +84,11 @@ class SileroVad private constructor(
             }
         }
         return if (total > 0) {
-            VadStats(active, total, maxProb, sumProb / total)
+            VadStats(active, maxProb, sumProb / total)
         } else {
-            VadStats(if (lastProb >= threshold) 1 else 0, 1, lastProb, lastProb)
+            VadStats(if (lastProb >= threshold) 1 else 0, lastProb, lastProb)
         }
     }
-
-    fun updateBytes(bytes: ByteArray, length: Int): Float = updateBytesDetailed(bytes, length).maxProb
 
     private fun runFrame(): Float {
         System.arraycopy(context, 0, inputBuf, 0, CONTEXT_SAMPLES)

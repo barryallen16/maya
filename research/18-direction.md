@@ -70,8 +70,7 @@ change.
 - **Accuracy:** the 555-command planner suite (`research/evals/`) and the router's held-out sets.
 - **Behaviour:** the emulator scenario loop and the voice scenarios (`testing/`), including a
   check that nobody is cut off, using paused and hesitating speech.
-- **Latency:** a timestamp at each stage in Maya's metadata log, reported as p50 and p90 by the
-  voice runner.
+- **Latency:** a timestamp at each stage in Maya's metadata log, reported by the voice runner.
 - **Safety invariants on every run:**
   - spoken yes before every call and send;
   - no money movement;

@@ -192,7 +192,7 @@ class QuickIntentsTest {
 
     @Test
     fun neverSetsAnAlarmOrTimerForOtherRequests() {
-        // Phrases another branch's parser wrongly turned into alarms or timers.
+        // Requests that mention an alarm or a timer but ask for something else.
         listOf(
             "delete the alarm at 7 am",
             "cancel alarm at 7 am",

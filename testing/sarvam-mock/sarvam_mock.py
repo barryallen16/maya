@@ -415,7 +415,7 @@ class Store:
 
 
 # ---------------------------------------------------------------------------------------------
-# Upstream: the real API, paced for a key shared with other agents
+# Upstream: the real API, paced for a rate-limited key that other clients may share
 
 
 class BudgetExhausted(Exception):

@@ -4,15 +4,14 @@ How to turn a spoken, code-mixed command into the exact phone action with LLM-le
 without LLM-level latency.
 
 - **Date:** 2026-12-26. Web sources were read on this date.
-- **Scope:** research only. No code, phone or emulator was touched. This repository
-  was read, not modified.
+- **Scope:** research only.
 - **Evidence labels:**
   - **[M]** measured by Maya's own research notes (`research/03`, `05`, `06`, `11`, `12`) or read from its code [R1][R2].
   - **[V]** read on the cited page today.
   - **[S]** vendor or author claim, read on the page but not independently reproduced.
-  - **[E]** my estimate. The arithmetic is shown next to it.
+  - **[E]** estimate. The arithmetic is shown next to it.
   - **[U]** unverified: seen only in a search snippet, or not found.
-- **Numbering:** sections follow the brief: 1 latency budget, 2 options catalogue, 3 decision matrix,
+- **Numbering:** sections are 1 latency budget, 2 options catalogue, 3 decision matrix,
   4 recommended architecture, 5 references. References are cited as `[R#]`.
 
 ---
@@ -64,7 +63,7 @@ without LLM-level latency.
 
 | Constraint | As given | Challenge / nuance |
 |---|---|---|
-| Sarvam plus minimal on-device work | Team preference; `VISION.md` says "Sarvam only, end to end" | Sarvam's own platform now hosts third-party open models: Gemma 4 31B, Qwen 3.8 27B, GLM-5.3 Flash, DeepSeek V4.1 Flash, EmbeddingGemma 2 [V][R4]. Maya already uses `qwen38-27b` through Sarvam for vision. **"Sarvam as provider" is wider than "Sarvam models".** Options that call another vendor, or that put a model on the phone, are marked **⚑ breaks preference**. |
+| Sarvam plus minimal on-device work | Project preference; `VISION.md` says "Sarvam only, end to end" | Sarvam's own platform now hosts third-party open models: Gemma 4 31B, Qwen 3.8 27B, GLM-5.3 Flash, DeepSeek V4.1 Flash, EmbeddingGemma 2 [V][R4]. Maya already uses `qwen38-27b` through Sarvam for vision. **"Sarvam as provider" is wider than "Sarvam models".** Options that call another vendor, or that put a model on the phone, are marked **⚑ breaks preference**. |
 | POCO F6: Snapdragon 8s Gen 3, 12 GB RAM, HyperOS (Android 15/16) | Fixed | The 8s Gen 3 is a cut-down 8 Gen 3, so most published phone benchmarks are for a faster chip (see 2b). Treat 8 Gen 3 numbers as an upper bound. |
 | Privacy (contacts, messages) | Today Sarvam receives audio, keyterms, the transcript, up to 6 matching contact names and the app list (`README.md`) | On-device routing would keep the common commands' text on the phone. Sarvam inference runs on GPUs in India [V][R5], which matters for data residency. |
 | Cost | Not a blocker today | Per command [E] (from Sarvam prices [V][R8]): STT for a 4 s command ≈ ₹0.033 (₹0.49/min); planner ≈ ₹0.03 uncached (3,000 input tokens at ₹10/1M) or ≈ ₹0.006 with a 2,500-token cached prefix; a 50-character TTS reply ≈ ₹0.10 (₹2 per 1,000 characters). From 2027 the changelog prices (₹15 input / ₹5 cached / ₹60 output [V][R17]) give about ₹0.047 uncached or ₹0.022 cached per plan. **TTS, not the LLM, is the largest per-command cost** either way, so caching phrases saves money as well as time. |
@@ -334,7 +333,7 @@ MobileLLM-R1 were not researched in the time available.
 
 **Latency of Maya's planner on the phone** [E] (8 Gen 3-class figures above; the F6 will be slower).
 Maya's planner prompt is about 2,100 system tokens plus about 700 user tokens, about 2,800 in total
-(my count over `Planner.kt` and the eval harness: 8,249 characters of system prompt, 96 of them Tamil
+(counted over `Planner.kt` and the eval harness: 8,249 characters of system prompt, 96 of them Tamil
 script). Output is about 20–60 tokens.
 
 | Setup | Arithmetic | Decision latency |
@@ -445,8 +444,8 @@ The single biggest block of waiting is the 1.0 s silence wait (section 1).
 - The recorder stops either when the server's final arrives and `DirectCommands.looksUnfinished` is
   false, or after 1.0 s of local silence (2.2 s if the command looks unfinished).
 - `awaitFinal` then sends `{"event":"end"}`, which finalises what is buffered.
-- Partial transcripts are delivered, but `MayaService` passes no `onPartial` handler, so they are
-  unused today.
+- Partial transcripts are delivered (`onPartial`); `MayaService` reads them only to choose the
+  longer wait after an unfinished sentence.
 
 So **the lever is *when* the recorder stops**. Every option below decides that moment. If one
 socket is ever kept open across turns, `endpointing=manual` with `{"event":"flush"}` "force-finalizes
@@ -533,7 +532,7 @@ Can Maya skip "STT final, then planner" and go from audio straight to a tool cal
 ### 2i. The GUI-agent half (leftover screen tasks)
 
 The screen agent takes about 1.06 s per step at p50, and the LLM is only about 20% of that [M]. About
-16% of the corpus plans are `open_app + ui_task` (88 of 545 parsed results; my tally of
+16% of the corpus plans are `open_app + ui_task` (88 of 545 parsed results; tallied from
 `research/evals`).
 
 | Option | How it works | Latency | Accuracy evidence | Fit | Effort | Risks |
@@ -574,7 +573,7 @@ YouTube with the phone set to Tamil and to Hindi.
   section 2.
 - **Code-mix** is the strength of the evidence on Tanglish and Tamil.
 - **Privacy:** 5 means the text stays on the phone.
-- Scores are my judgement from the cited evidence, not measurements. Section 4.4 lists the
+- Scores are judgements from the cited evidence, not measurements. Section 4.4 lists the
   experiments that would replace them with numbers.
 - **⚑** marks options that break the "Sarvam plus minimal on-device" preference.
 
@@ -659,7 +658,8 @@ Ordered by gain against effort. Every step is reversible, and none changes the s
      decision ready, first audio byte, action dispatched.
    - Without these, no later change can be judged.
 2. **Shorten the end of turn without a new model.**
-   - Pass `onPartial` (unused today) into the listening loop.
+   - Use the latest partial (`onPartial`), which today only lengthens the wait after an unfinished
+     sentence.
    - When the latest partial already matches a complete instant rule or direct call, stop the
      recorder after about 0.4–0.5 s of silence instead of 1.0 s. Keep 2.2 s when `looksUnfinished`
      is true. In yes/no windows, use about 0.3–0.35 s.
@@ -723,9 +723,9 @@ Ordered by gain against effort. Every step is reversible, and none changes the s
 
 ## 5. References
 
-All web sources were read on 2026-12-26, either by me or by one of the four research threads of this
-survey. Labels in the text show how each number was checked: [V] read on the page; [S] vendor or
-author claim; [U] unverified. A few later checks of the threads' claims are noted in the text:
+All web sources were read on 2026-12-26. Labels in the text show how each number was checked:
+[V] read on the page; [S] vendor or author claim; [U] unverified. Claims that were checked again
+later are noted in the text:
 Alexa predictive ASR [R222], "Why Agent Caching Fails" [R74], the Play policy [R84][R85], Pipecat
 [R102] and indic-e5-small [R196].
 
@@ -795,7 +795,7 @@ Alexa predictive ASR [R222], "Why Agent Caching Fails" [R74], the Play policy [R
 - R85 — Google Play Accessibility API policy: https://support.google.com/googleplay/android-developer/answer/10964491
 - R86 — MobileGPT: https://arxiv.org/abs/2312.03003
 - R87 — V-Droid: https://arxiv.org/abs/2503.15937
-- Also consulted by the GUI thread (no number cited above):
+- Also consulted (no number cited above):
   - UI-TARS https://arxiv.org/abs/2501.12326
   - UI-TARS-2 https://arxiv.org/abs/2509.02544
   - GUI-Actor https://arxiv.org/abs/2506.03143
@@ -901,7 +901,7 @@ Alexa predictive ASR [R222], "Why Agent Caching Fails" [R74], the Play policy [R
 - R232 — Qwen3-Omni: https://arxiv.org/html/2509.17765
 - R233 — Ultravox v0.6: https://huggingface.co/fixie-ai/ultravox-v0_6-llama-3_1-8b
 - R234 — Voxtral: https://mistral.ai/news/voxtral
-- Also consulted by the NLU thread:
+- Also consulted:
   - XLM-R https://arxiv.org/abs/1911.02116
   - LaBSE https://arxiv.org/abs/2007.01852
   - multilingual-e5-small https://huggingface.co/intfloat/multilingual-e5-small

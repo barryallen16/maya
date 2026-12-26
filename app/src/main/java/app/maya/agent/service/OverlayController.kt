@@ -356,15 +356,6 @@ class OverlayController(private val service: AccessibilityService) {
         }
     }
 
-    fun showConfirmPrompt(
-        message: String,
-        isStopped: () -> Boolean,
-        timeoutMs: Long = 30_000L,
-    ): Boolean {
-        if (!startConfirmPrompt(message, message, isStopped = isStopped)) return false
-        return awaitConfirmPrompt(isStopped, timeoutMs)
-    }
-
     fun startConfirmPrompt(
         message: String,
         spokenAnnouncement: String = message,
@@ -556,11 +547,6 @@ class OverlayController(private val service: AccessibilityService) {
             pending.latch.countDown()
         }
     }
-
-    fun awaitConfirmPrompt(
-        isStopped: () -> Boolean,
-        timeoutMs: Long = 30_000L,
-    ): Boolean = awaitConfirmChoice(isStopped, timeoutMs) == ConfirmChoice.ALLOW
 
     fun awaitConfirmChoice(
         isStopped: () -> Boolean,
