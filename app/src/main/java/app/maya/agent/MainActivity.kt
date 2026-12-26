@@ -29,6 +29,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import app.maya.agent.service.MayaService
+import app.maya.agent.service.RawLog
 import java.lang.ref.WeakReference
 
 class MainActivity : Activity() {
@@ -490,11 +491,21 @@ class MainActivity : Activity() {
             },
         )
 
+        val logsCard = tonalCard(surface, radiusDp = 28, padH = 20, padV = 18, bottomMargin = 14)
+        logsCard.addView(sectionHeading("Logs", cream))
+        logsCard.addView(
+            styledPillButton("Clear logs", surfaceHi, cream, rippleColor = cream, topMargin = 10) {
+                RawLog.clear(this@MainActivity)
+                Toast.makeText(this@MainActivity, "Logs cleared", Toast.LENGTH_SHORT).show()
+            },
+        )
+
         if (isReadyNow) {
             root.addView(runCard)
             root.addView(prefsCard)
             root.addView(trustedCard)
             root.addView(extraSensitiveCard)
+            root.addView(logsCard)
             root.addView(setupCard)
         } else {
             root.addView(setupCard)
@@ -502,6 +513,7 @@ class MainActivity : Activity() {
             root.addView(prefsCard)
             root.addView(trustedCard)
             root.addView(extraSensitiveCard)
+            root.addView(logsCard)
         }
 
         val footer = TextView(this).apply {

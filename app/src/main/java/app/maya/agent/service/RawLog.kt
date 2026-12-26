@@ -27,6 +27,13 @@ object RawLog {
         }
     }
 
+    fun clear(context: Context) {
+        synchronized(lock) {
+            File(context.filesDir, FILE_NAME).delete()
+            File(context.filesDir, PREV_FILE_NAME).delete()
+        }
+    }
+
     fun log(stage: String, detail: String) {
         val compact = detail.replace(Regex("[\\r\\n]+"), " | ").take(240)
         Log.d(TAG, "[$stage] $compact")
