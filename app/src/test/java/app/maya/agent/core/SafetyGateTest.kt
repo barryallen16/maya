@@ -442,4 +442,85 @@ class SafetyGateTest {
         assertNotNull(prompt)
         assertTrue(prompt.orEmpty().contains("unlabeled"))
     }
+
+    @Test
+    fun skipsPrismAndConfirmForSearchLabel() {
+        // D2-T1
+        val target = TargetInfo("com.example.app", "Search")
+        assertFalse(SafetyGate.needsPrismScore(Action.Tap(1), target))
+        assertNull(SafetyGate.reasonToConfirm(Action.Tap(1), target))
+        assertNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.9))
+    }
+
+    @Test
+    fun voiceCallStillConfirmsPerA3() {
+        // D2-T2
+        val target = TargetInfo("com.example.app", "Voice call")
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.0))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), target))
+    }
+
+    @Test
+    fun cancelSubscriptionStillRequiresPrism() {
+        // D2-T3
+        val target = TargetInfo("com.example.app", "Cancel subscription")
+        assertTrue(SafetyGate.needsPrismScore(Action.Tap(1), target))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), target))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.9))
+        assertNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.1))
+    }
+
+    @Test
+    fun skipsPrismForAllSafeLabelsRegardlessOfCaseAndWhitespace() {
+        // D2-X1
+        val labels = listOf(
+            "Search", "  search  ", "SEARCH YOUTUBE", "Search YouTube",
+            "Navigate Up", "navigate up", "BACK", "back", "More Options", " close ",
+        )
+        for (label in labels) {
+            val target = TargetInfo("com.example.app", label)
+            assertFalse(label, SafetyGate.needsPrismScore(Action.Tap(1), target))
+            assertNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target))
+            assertNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.9))
+        }
+    }
+
+    @Test
+    fun contextDependentLabelsStillRequirePrism() {
+        // D2-X2
+        val labels = listOf("Cancel", "OK", "Continue", "Next", "Done")
+        for (label in labels) {
+            val target = TargetInfo("com.example.app", label)
+            assertTrue(label, SafetyGate.needsPrismScore(Action.Tap(1), target))
+            assertNotNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target))
+        }
+    }
+
+    @Test
+    fun onlyExactSafeLabelsSkipPrism() {
+        // D2-X3
+        val labels = listOf("Search settings", "Back up", "Close all", "Search youtube music")
+        for (label in labels) {
+            val target = TargetInfo("com.example.app", label)
+            assertTrue(label, SafetyGate.needsPrismScore(Action.Tap(1), target))
+            assertNotNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target))
+        }
+    }
+
+    @Test
+    fun riskViewIdStillConfirmsEvenForSafeLabel() {
+        // D2-X4
+        val target = TargetInfo("com.example.app", "Search", viewId = "com.x:id/checkout_button")
+        assertFalse(SafetyGate.needsPrismScore(Action.Tap(1), target))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), target))
+    }
+
+    @Test
+    fun safeLabelWithSendViewIdStillUsesSendGate() {
+        // D2-X5
+        val target = TargetInfo("com.whatsapp", "Search", activeContact = "Amma", viewId = "com.whatsapp:id/send")
+        assertTrue(SafetyGate.isMessagingSend(Action.Tap(1), target))
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), target, setOf("Amma")))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), target))
+    }
 }

@@ -49,6 +49,11 @@ object SafetyGate {
         "పంపు", "పంపండి", "ప్రత్యుత్తరం",
     )
 
+    // Context-dependent words like cancel/ok/continue/next/done are deliberately excluded.
+    private val SAFE_LABELS = setOf(
+        "search", "search youtube", "navigate up", "back", "more options", "close",
+    )
+
     private val ALWAYS_REGEX = ALWAYS_CONFIRM_WORDS.map {
         Regex("(^|[^\\p{L}])${Regex.escape(it)}([^\\p{L}]|$)", RegexOption.IGNORE_CASE)
     }
@@ -65,6 +70,8 @@ object SafetyGate {
     private fun matchesWord(patterns: List<Regex>, label: String, viewIdText: String): Boolean {
         return patterns.any { it.containsMatchIn(label) || it.containsMatchIn(viewIdText) }
     }
+
+    private fun isSafeLabel(label: String): Boolean = label.trim().lowercase() in SAFE_LABELS
 
     fun isMessageSend(target: TargetInfo?): Boolean {
         if (target == null) return false
@@ -106,6 +113,7 @@ object SafetyGate {
         val viewIdText = viewIdShortName(target.viewId)
         if (matchesWord(ALWAYS_REGEX, label, viewIdText)) return false
         if (matchesWord(MESSAGE_REGEX, label, viewIdText)) return false
+        if (isSafeLabel(label)) return false
         return true
     }
 
@@ -130,6 +138,8 @@ object SafetyGate {
         if (matchesWord(MESSAGE_REGEX, label, viewIdText)) {
             return formatPrompt(target)
         }
+
+        if (isSafeLabel(label)) return null
 
         if (prismRiskScore == null || !(prismRiskScore < prismThreshold)) {
             return formatPrompt(target)

@@ -989,4 +989,30 @@ class AgentLoopTest {
         assertEquals(1, runtime.confirmCalls)
         assertEquals(listOf(Action.Tap(1)), runtime.executed)
     }
+
+    @Test
+    fun tapsSearchLabelWithoutPrismOrConfirm() {
+        // D2-T4
+        val node = ScreenNode(
+            id = 1,
+            packageName = "com.google.android.youtube",
+            label = "Search",
+            role = "Button",
+            viewId = "com.google.android.youtube:id/search_btn",
+            bounds = Bounds(0, 200, 1000, 320),
+            clickable = true,
+            editable = false,
+            scrollable = false,
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(ScreenTree("com.google.android.youtube", listOf(node)))),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Done")),
+            riskScore = 0.9,
+        )
+        val result = AgentLoop(runtime, maxSteps = 2).run("search youtube")
+        assertEquals("done", result.status)
+        assertEquals(0, runtime.riskCalls)
+        assertEquals(0, runtime.confirmCalls)
+        assertEquals(listOf(Action.Tap(1)), runtime.executed)
+    }
 }
