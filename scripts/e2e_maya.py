@@ -34,6 +34,7 @@ KEEP_TAGS = (
     "[agent]", "[llm_res]", "[llm_meta]", "[prism]", "[execute]",
     "[confirm]", "[ask_mic]", "[tap_abort]", "[type_abort]",
     "[scroll_abort]", "[gesture_abort]", "[tap_refind]", "[result]",
+    "[app_link]", "[tts_stream]", "[stt_stream]",
 )
 ABORT_RULES = (
     ("self_app_action", r"\[execute\] action=(?:Tap|LongPress|Type|Point)\b[^\n]*pkg=app\.maya\.agent\b"),
@@ -354,6 +355,7 @@ def collect_metrics(raw_log: str) -> dict:
     planner_ms = [int(v) for v in re.findall(r"\[planner\] ms=(\d+)", raw_log)]
     llm_ms = [int(v) for v in re.findall(r"\[llm_res\] ms=(\d+)", raw_log)]
     prism_ms = [int(v) for v in re.findall(r"\[prism\] ms=(\d+)", raw_log)]
+    tts_stream_first_audio_ms = [int(v) for v in re.findall(r"\[tts_stream\] first_audio ms=(\d+)", raw_log)]
     def stats(vals: list[int]) -> dict:
         if not vals:
             return {"n": 0, "p50": 0, "max": 0}
@@ -364,6 +366,9 @@ def collect_metrics(raw_log: str) -> dict:
         "planner_ms": stats(planner_ms),
         "llm_ms": stats(llm_ms),
         "prism_ms": stats(prism_ms),
+        "tts_stream_first_audio_ms": stats(tts_stream_first_audio_ms),
+        "app_link_ok_count": len(re.findall(r"\[app_link\][^\n]*ok=true", raw_log)),
+        "stt_stream_ok_count": len(re.findall(r"\[stt\] ok [^\n]*stream=true", raw_log)),
         "service_restarts_during_tasks": during_tasks.count("[service] connected"),
         "reasoning_true_count": raw_log.count("hasReason=true"),
         "truncate_retries": raw_log.count("truncate_retry"),
@@ -680,13 +685,42 @@ def run_youtube_search(out_dir: Path, controls: CachedControls, sent_goals: list
     res.events = key_events(log_slice)
     res.screenshot = screencap(out_dir / "10_youtube.png")
     matched = extract_matched_count(log_slice)
+    used_app_link = bool(re.search(r"\[app_link\] pkg=[^\n]*youtube[^\n]*action=SEARCH ok=true", log_slice))
     typed_editable = bool(re.search(r"\[execute\] action=Type\b[^\n]*youtube[^\n]*edit=true[^\n]*ok=true", log_slice))
     check(res, "no_early_abort", not aborted, aborted)
     check(res, "no_false_contact_match", matched is None or matched == 0, f"matched={matched}")
     check(res, "youtube_foreground", "youtube" in fg.lower(), f"fg={fg}")
-    check(res, "typed_into_search_box", typed_editable, "expected Type on edit=true in YouTube")
+    check(res, "deeplink_or_editable_search", used_app_link or typed_editable, f"app_link={used_app_link} type={typed_editable}")
     check(res, "status_done", extract_status(log_slice) == "done", f"status={extract_status(log_slice)}")
     check(res, "no_unlabeled_recycler_confirm", "[confirm] start" not in log_slice, "YouTube search must not trigger confirm")
+    res.duration_s = round(time.monotonic() - t0, 2)
+    return res
+
+
+def run_quick_cmd(
+    name: str,
+    goal: str,
+    expected_cmd: str,
+    controls: CachedControls,
+    sent_goals: list[str],
+) -> StepResult:
+    t0 = time.monotonic()
+    res = StepResult(name=name, status="PASS", duration_s=0.0)
+    offset = submit_goal(goal, controls, sent_goals)
+    log_slice, hit, aborted = wait_for_log(
+        offset,
+        [r"\[result\] status="],
+        timeout_s=10.0,
+        abort_rules=[("unexpected_planner", r"\[planner\] ms=")],
+        require_task_start=True,
+    )
+    res.events = key_events(log_slice)
+    status = extract_status(log_slice)
+    check(res, "no_early_abort", not aborted, aborted)
+    check(res, "result_received", hit is not None, f"status={status}")
+    check(res, "status_done", status == "done", f"status={status}")
+    check(res, "no_planner_call", "[planner] ms=" not in log_slice, f"{name} should bypass planner")
+    check(res, "quick_intent_used", f"[quick] cmd={expected_cmd} status=done" in log_slice, f"expected quick {expected_cmd}")
     res.duration_s = round(time.monotonic() - t0, 2)
     return res
 
@@ -748,6 +782,8 @@ def main() -> int:
         ("08_whatsapp_fast_path_reuse", lambda: run_whatsapp_fast_path_reuse(out_dir, controls, sent_goals, args.contact1.strip())),
         ("09_whatsapp_punct_confirm", lambda: run_whatsapp_punct_confirm(out_dir, controls, sent_goals, args.contact2.strip())),
         ("10_youtube_search", lambda: run_youtube_search(out_dir, controls, sent_goals)),
+        ("10b_quick_time", lambda: run_quick_cmd("10b_quick_time", "what time is it", "TellTime", controls, sent_goals)),
+        ("10c_quick_math", lambda: run_quick_cmd("10c_quick_math", "25 times 4", "Answer", controls, sent_goals)),
     ]
     if args.only:
         suite = [(n, fn) for n, fn in suite if any(tok in n for tok in args.only)]
