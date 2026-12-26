@@ -28,28 +28,32 @@ Note: release APKs in this repo are currently debug-signed with a local gitignor
 ## How it works
 
 ```text
-Say "Hey Maya" (on-device openWakeWord ONNX on phone mic) or tap floating mascot
-  -> AudioIO (16 kHz PCM, BT headset mic routing, 1,400ms RMS silence auto-stop)
-  -> saaras:v4 (translate STT, static app keyterms only)
-  -> QuickIntents (English timers, alarms, Wi-Fi, Bluetooth, Display, Settings)
-     OR mayura:v1 (auto-detects and translates non-ASCII text to en-IN)
-     OR 10-step AgentLoop (interactive-first screen tree wrapped in <screen_content>)
-       -> sarvam-105b-conversations (action planning, reasoning off)
-       -> qwen38-27b (720px JPEG fallback when screen tree is empty or model replies look)
-  -> SafetyGate (local risky-word rules + sarvam-prism noul risk check + confirm card)
+Say "Hey Maya" (openWakeWord + Silero VAD on phone mic, foreground mic service) or tap mascot
+  -> Cached wake cue before BT SCO switch
+  -> AudioIO (16 kHz PCM, BT headset mic routing, 16x gain cap, peak-limited to 28000 above 8x, Silero VAD)
+  -> saaras:v4 (translit STT, keeps Tanglish/Hinglish/Tenglish in romanized letters)
+  -> QuickIntents (0ms exact English timers, alarms, Wi-Fi, Bluetooth, Display, Settings)
+     OR MayaPlanner (sarvam-105b-conversations JSON turn + ConversationSession with turnEpoch)
+       -> reply (speaks directly)
+       -> ask (speaks question, overlay Cancel/Reply card, listens, re-plans)
+       -> tasks[] (sequential quick intents and interactive AgentLoop runs)
+          -> AgentLoop (Action.Ask, fresh tree re-capture, wrong WA chat row guard)
+          -> qwen38-27b (720px JPEG fallback when screen tree is empty or model replies look)
+  -> SafetyGate (local rules + sarvam-prism noul risk check + Approve/Deny/Revise confirm card)
   -> bulbul:v4-flash (gokul_ta_narration, ta-IN, 24 kHz spoken reply)
+  -> 6s silent follow-up listening window (no wake word needed for next turn)
 ```
 
 Everything runs inside one `AccessibilityService` (`app.maya.agent.service.MayaService`).
-Pressing Volume Down stops active recording, playback, confirmation prompts, and in-flight HTTP requests.
+Pressing Volume Down bumps `turnEpoch` and stops active recording, playback, confirmation prompts, and in-flight HTTP requests.
 
 ## Sarvam AI models used
 
 | Model | Endpoint | Role |
 |---|---|---|
-| `saaras:v4` | `/speech-to-text` | Speech recognition in `translate` mode (default parameter `codemix` unused by voice path) |
-| `mayura:v1` | `/translate` | Translates non-ASCII commands and voice replies with `source_language_code: "auto"` |
-| `sarvam-105b-conversations` | `/v2/chat/completions` | Main screen-tree action loop with `reasoning_effort: null` and truncation rejection |
+| `saaras:v4` | `/speech-to-text` | Speech recognition in `translit` mode |
+| `mayura:v1` | `/translate` | Checks Indic-script confirm words with `source_language_code: "auto"` without overwriting drafts |
+| `sarvam-105b-conversations` | `/v2/chat/completions` | `MayaPlanner` JSON turn and screen-tree action loop with `reasoning_effort: "none"` |
 | `sarvam-105b` | `/v2/chat/completions` | Available in `SarvamClient`; not called on the hot loop |
 | `qwen38-27b` | `/v2/chat/completions` | Vision fallback using downscaled JPEGs (max 720px wide, quality 75) |
 | `sarvam-prism` | `/v2/systemone` | `noul` risk probabilities for taps not covered by local rules |
@@ -61,31 +65,33 @@ No other model provider is called.
 
 Checked on a OnePlus 7T (`HD1901`, Android 12, API 31, `arm64-v8a`):
 
-- English quick intents match before translation and check `resolveActivity` first.
+- Exact English quick intents match before calling `MayaPlanner` and check `resolveActivity` first.
 When two clock apps handle `SET_ALARM` or `SET_TIMER` (OnePlus Clock and Google Clock on this phone), Android opens the picker and Maya asks you to finish choosing instead of claiming the alarm or timer was set.
-- WhatsApp sends with a known contact read the draft aloud and ask you to say send or cancel (or tap below).
+- `ConversationSession` keeps recent turns, active contact/draft context, queued tasks, and monotonic `turnEpoch` across a 90-second idle window.
+- WhatsApp sends read the recipient and draft aloud and accept `send`, `cancel`, or a spoken or tapped `Reply` edit that updates the draft or contact and re-confirms.
 Silence or mic failure waits for a manual tap and cancels on timeout.
 All other sends, replies, payments, purchases, subscriptions, deletes, and removals require a manual tap.
-- Sensitive apps are blocked across all visible windows and inside `openApp`, including Paytm, PhonePe, Google Pay, SBI YONO, HDFC, IDBI, Axis, Kotak, CRED, MetaMask, DigiLocker, password managers, and authenticators.
-- Six cached `bulbul:v4-flash` (`gokul_ta_narration`, `ta-IN`) WAV files generated on device.
+- Sensitive apps are blocked across all visible windows and inside `openApp`, including Paytm, PhonePe, Google Pay, SBI YONO, HDFC, IDBI, Axis, Kotak, Groww, Zerodha, MobiKwik, MetaMask, DigiLocker, password managers, and authenticators.
+- Wake word uses openWakeWord ONNX plus Silero VAD inside a foreground microphone service, speaks a cached Tamil cue before switching to BT SCO, and uses a 16x gain cap (peak-limited to 28,000 when gain exceeds 8x) for quiet Bluetooth headset mics.
 - Classic Bluetooth `bt_sco` routing works on this phone; LE Audio (`TYPE_BLE_HEADSET`) headsets are untested.
 
 ### Does not work with yet
 
 - Non-Tamil spoken replies and voice prompts (TTS currently uses `gokul_ta_narration` / `ta-IN` and Tanglish phrases).
 - Always-on wake word over a Bluetooth headset mic (stays on the phone mic to avoid forcing call-mode audio).
+- Full-duplex streaming voice with mid-sentence acoustic echo cancellation.
 - Encrypted Keystore storage for the Sarvam API key (currently in `MODE_PRIVATE` `SharedPreferences`).
 - `armeabi-v7a` or emulator x86_64 builds (`abiFilters` targets `arm64-v8a`).
-- Bounded follow-up turns (`SarvamClient.followUpTurn` is unwired), shortcut replay caching, and a second vision model.
+- Shortcut replay caching and a second vision model.
 - Instrumented Android tests covering `MayaService`, `ActionExecutor`, `OverlayController`, and `WakeWordDetector`.
 
 ## Privacy and data boundaries
 
-Your Sarvam API key and trusted contact names stay in local Android `SharedPreferences` (`maya_prefs`).
-Voice commands send only static app keyterms (`STT_KEYTERMS`), never your installed app list or contact names.
-Logs in `maya_raw.log` and logcat record only timings, sizes, status codes, action verbs, and package names, never transcripts, prompts, contacts, or screen text.
+Your Sarvam API key, extra sensitive apps, and trusted contact names stay in local Android `SharedPreferences` (`maya_prefs`).
+Optional `READ_CONTACTS` is used only on-device for fuzzy local contact matching (up to 5,000 entries).
+Voice requests send only static app keyterms (`STT_KEYTERMS`) and user-saved trusted contact names to Sarvam `keyterms`, never your full phonebook or installed app list.
+Logs in `maya_raw.log` and logcat record only timings, sizes, status codes, action verbs, and package names, never transcripts, prompts, contacts, questions, answers, drafts, or screen text.
 Audio and compact screen trees wrapped in `<screen_content>` are sent only to Sarvam AI endpoints when you trigger a command.
-`READ_CONTACTS` is not requested.
 Maya has no analytics, no telemetry, no backend relay, and no committed secrets.
 
 ## Requirements
