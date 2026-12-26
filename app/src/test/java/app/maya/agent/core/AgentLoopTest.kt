@@ -1044,4 +1044,124 @@ class AgentLoopTest {
         }
         assertEquals("max_steps", AgentLoop(staleRuntime, maxSteps = 2).run("open chat").status)
     }
+
+    private fun rows(pkg: String, prefix: String, count: Int = 3, scrollable: Boolean = false): ScreenTree {
+        return ScreenTree(
+            packageName = pkg,
+            nodes = (1..count).map { idx ->
+                ScreenNode(idx, pkg, "$prefix $idx", "TextView", "id/$idx", Bounds(0, idx * 100, 500, idx * 100 + 80), true, false, scrollable)
+            },
+        )
+    }
+
+    @Test
+    fun stripsChatTemplateTokensAroundActionLines() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree())),
+            modelReplies = ArrayDeque(listOf("[/INST] tap 1", "done Opened Wi-Fi[/INST]</s>")),
+        )
+        val result = AgentLoop(runtime).run("open wifi")
+        assertEquals("done", result.status)
+        assertEquals("Opened Wi-Fi", result.summary)
+        assertEquals(listOf(Action.Tap(1)), runtime.executed)
+    }
+
+    @Test
+    fun waitsForUnknownWindowAfterLaunchInsteadOfMasking() {
+        val unknown = ScreenTree("", emptyList(), sensitiveMasked = true)
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(unknown, unknown, unknown, unknown, rows("com.instagram.android", "Chat"))),
+            modelReplies = ArrayDeque(listOf("done Opened")),
+        )
+        val result = AgentLoop(runtime, settleMs = 1L).run("open instagram messages")
+        assertEquals("done", result.status)
+        assertEquals(1, runtime.modelCalls)
+    }
+
+    @Test
+    fun stillMasksWhenWindowPackageNeverResolves() {
+        val runtime = FakeRuntime(trees = ArrayDeque(listOf(ScreenTree("", emptyList(), sensitiveMasked = true))))
+        val result = AgentLoop(runtime, settleMs = 1L).run("open bank")
+        assertEquals("masked", result.status)
+        assertEquals(0, runtime.modelCalls)
+        assertEquals(0, runtime.visionCalls)
+        assertTrue(runtime.executed.all { it is Action.Wait })
+    }
+
+    @Test
+    fun treatsEmptyTreeAsLoadingBeforeVisionFallback() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(ScreenTree("com.whatsapp", emptyList()), rows("com.whatsapp", "Chat"))),
+            modelReplies = ArrayDeque(listOf("done Opened")),
+        )
+        val result = AgentLoop(runtime, settleMs = 1L).run("open whatsapp")
+        assertEquals("done", result.status)
+        assertEquals(0, runtime.visionCalls)
+        assertEquals(1, runtime.modelCalls)
+    }
+
+    @Test
+    fun keepsWaitingForYouTubeResultsAfterHeaderOnlyCapture() {
+        val yt = "com.google.android.youtube"
+        val searchBox = ScreenNode(2, yt, "Search YouTube", "EditText", "$yt:id/search_edit_text", Bounds(100, 50, 900, 150), true, true, false)
+        val searchTree = ScreenTree(yt, listOf(ScreenNode(1, yt, "Navigate up", "ImageButton", null, Bounds(0, 50, 90, 150), true, false, false), searchBox, ScreenNode(3, yt, "Voice search", "ImageButton", null, Bounds(900, 50, 1000, 150), true, false, false)))
+        val header = rows(yt, "Header", count = 6, scrollable = true)
+        val results = rows(yt, "DJ C2 video", count = 12)
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(searchTree, header, header, header, results, results, results)),
+            modelReplies = ArrayDeque(listOf("type 2 DJ C2", "done Playing")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3, settleMs = 1L).run("play dj c2 video")
+        assertEquals("done", result.status)
+        assertTrue(runtime.lastUserPrompt.contains("DJ C2 video 12"))
+        assertFalse(runtime.lastUserPrompt.contains("Header 1"))
+    }
+
+    @Test
+    fun rechecksBeforeReportingNoChangeWhenScreenRedrawsLate() {
+        val before = rows("com.android.settings", "Row")
+        val after = rows("com.android.settings", "Display")
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(before, before, before, after, after)),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Opened")),
+        )
+        val result = AgentLoop(runtime, settleMs = 1L).run("open display")
+        assertEquals("done", result.status)
+        assertFalse(runtime.lastUserPrompt.contains("NO_CHANGE"))
+        assertTrue(runtime.lastUserPrompt.contains("Display 1"))
+    }
+
+    @Test
+    fun waitsForLaunchedAppInsteadOfReportingOpenNoChange() {
+        val launcher = rows("com.android.launcher", "App")
+        val whatsapp = rows("com.whatsapp", "Chat")
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(launcher, launcher, launcher, whatsapp, whatsapp)),
+            modelReplies = ArrayDeque(listOf("open whatsapp", "done Opened")),
+        )
+        val result = AgentLoop(runtime, settleMs = 1L).run("open whatsapp")
+        assertEquals("done", result.status)
+        assertFalse(runtime.lastUserPrompt.contains("did not leave this screen"))
+        assertTrue(runtime.lastUserPrompt.contains("package: com.whatsapp"))
+    }
+
+    @Test
+    fun rejectsWhatsAppChatHeaderTapOnMessageTask() {
+        val chat = ScreenTree(
+            "com.whatsapp",
+            listOf(
+                ScreenNode(1, "com.whatsapp", "Vikram", "TextView", "com.whatsapp:id/conversation_contact_name", Bounds(150, 50, 600, 150), true, false, false, activeContact = "Vikram"),
+                ScreenNode(2, "com.whatsapp", "Message", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Vikram"),
+            ),
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(chat)),
+            modelReplies = ArrayDeque(listOf("tap 1", "type 2 saaptiya", "done Typed")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 4).run("message Vikram saaptiya")
+        assertEquals("done", result.status)
+        assertEquals(listOf<Action>(Action.Type(2, "saaptiya")), runtime.executed)
+        assertEquals(0, runtime.confirmCalls)
+        assertTrue(runtime.lastUserPrompt.contains("Tap(1)@com.whatsapp(CHAT_HEADER)"))
+    }
 }

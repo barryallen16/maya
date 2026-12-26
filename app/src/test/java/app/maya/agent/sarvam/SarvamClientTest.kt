@@ -14,7 +14,10 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 class SarvamClientTest {
     private val jsonMedia = "application/json".toMediaType()
@@ -128,5 +131,28 @@ class SarvamClientTest {
 
         val injected = OkHttpClient.Builder().build()
         assertSame(injected, SarvamClient(apiKey = "test", http = injected).http)
+    }
+
+    @Test
+    fun prewarmSendsOneKeylessGetAndThrottlesRepeats() {
+        val seen = AtomicReference<Request?>(null)
+        val latch = CountDownLatch(1)
+        val http = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                seen.set(chain.request())
+                latch.countDown()
+                ok(chain.request(), "{}")
+            }
+            .build()
+        val now = 4_000_000_000_000L
+        assertEquals(true, SarvamClient.prewarm(http = http, nowMs = now))
+        assertEquals(true, latch.await(5, TimeUnit.SECONDS))
+        val request = seen.get()!!
+        assertEquals("GET", request.method)
+        assertEquals("/v2/models", request.url.encodedPath)
+        assertEquals(null, request.header("api-subscription-key"))
+        assertEquals(false, SarvamClient.prewarm(http = http, nowMs = now + 1_000L))
+        assertEquals(false, SarvamClient.shouldPrewarm(lastPrewarmMs = now, nowMs = now + 19_999L))
+        assertEquals(true, SarvamClient.shouldPrewarm(lastPrewarmMs = now, nowMs = now + 20_000L))
     }
 }

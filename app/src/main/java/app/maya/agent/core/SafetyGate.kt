@@ -9,6 +9,14 @@ data class TargetInfo(
 )
 
 object SafetyGate {
+    /** Every tap on the in-call screen (End, Hold, Mute, keypad) changes a live call. */
+    private val CALL_SCREEN_PACKAGES = setOf(
+        "com.android.incallui",
+        "com.google.android.dialer",
+        "com.android.dialer",
+        "com.samsung.android.incallui",
+    )
+
     private const val WHATSAPP_PACKAGE = "com.whatsapp"
     private const val WHATSAPP_SEND_ID = "com.whatsapp:id/send"
 
@@ -120,6 +128,7 @@ object SafetyGate {
         val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
         if (!acts) return null
         if (target == null) return formatPrompt(null)
+        if (target.packageName in CALL_SCREEN_PACKAGES) return formatPrompt(target)
         val label = target.label.trim()
         if (label.isEmpty()) return formatPrompt(target)
         val viewIdText = viewIdShortName(target.viewId)

@@ -13,3 +13,7 @@ local.properties
 .codegraph/
 .DS_Store
 Thumbs.db
+
+# Device test runs: personal test data and generated reports stay local
+tools/device-tests/local.json
+tools/device-tests/reports/

@@ -27,29 +27,46 @@ Note: release APKs in this repo are currently debug-signed with a local gitignor
 
 ## How it works
 
+Maya plans once, acts directly, and only taps through screens when nothing else fits.
+
 ```text
-Say "Hey Maya" (on-device openWakeWord ONNX on phone mic) or tap floating mascot
-  -> AudioIO (16 kHz PCM, BT headset mic routing, 1,400ms RMS silence auto-stop)
-  -> saaras:v4 (translate STT, static app keyterms only)
-  -> QuickIntents (English timers, alarms, Wi-Fi, Bluetooth, Display, Settings)
-     OR mayura:v1 (auto-detects and translates non-ASCII text to en-IN)
-     OR 10-step AgentLoop (interactive-first screen tree wrapped in <screen_content>)
-       -> sarvam-105b-conversations (action planning, reasoning off)
-       -> qwen38-27b (720px JPEG fallback when screen tree is empty or model replies look)
-  -> SafetyGate (local risky-word rules + sarvam-prism noul risk check + confirm card)
-  -> bulbul:v4-flash (gokul_ta_narration, ta-IN, 24 kHz spoken reply)
+Say "Hey Maya" (on-device openWakeWord ONNX) or tap the floating mascot
+  -> AudioIO (16 kHz PCM, Silero VAD end-of-speech, longer wait after an unfinished sentence)
+     streamed live to saaras:v4 realtime STT (codemix: your own words, names and digits; REST fallback)
+  -> 1. Instant rules, no model: timers, alarms (incl. "alarm in 10 minutes"), time and date,
+        media keys, volume, torch, navigation, arithmetic, settings screens
+  -> 2. Direct calls, no model: "call Jaya" / "Jaya-kku call pannu" / "Jaya ko call karo"
+        -> on-phone contact resolver -> spoken yes/no -> call
+  -> 3. One planner call: sarvam-105b-conversations (JSON mode) turns the command into tool
+        steps (call, WhatsApp message or call, open app, alarm, navigate, YouTube/web search,
+        media, volume, torch, settings, read screen, answer, ask) that run directly
+  -> 4. Screen agent only for what is left (AgentLoop on the screen tree, qwen38-27b vision
+        fallback), started on the right screen with a concrete goal
+  -> SafetyGate (local rules + sarvam-prism risk check + confirmation)
+  -> bulbul:v4-flash spoken reply (ta-IN)
 ```
 
-Everything runs inside one `AccessibilityService` (`app.maya.agent.service.MayaService`).
+Every call and message needs an explicit spoken "yes" first; silence or anything unclear
+cancels. Maya never moves money. If something is missing ("message pannu"), Maya asks and
+listens for the answer without the wake word.
+
+| Read more | |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | Pipeline, components and safety model, with diagrams |
+| [research/](research/README.md) | Evidence behind each design choice: device-log analysis, benchmarks, evaluations, references |
+| [tools/device-tests/](tools/device-tests/README.md) | End-to-end phone tests that check real outcomes (dry run; nobody is called or messaged) |
+
+Everything runs inside one `AccessibilityService` (`app.maya.agent.service.MayaService`), plus an
+optional notification listener (`MessageListener`) for reading and replying to messages by voice.
 Pressing Volume Down stops active recording, playback, confirmation prompts, and in-flight HTTP requests.
 
 ## Sarvam AI models used
 
 | Model | Endpoint | Role |
 |---|---|---|
-| `saaras:v4` | `/speech-to-text` | Speech recognition in `translate` mode (default parameter `codemix` unused by voice path) |
+| `saaras:v4` | `/speech-to-text-realtime/ws`, `/speech-to-text` | Streaming speech recognition in `codemix` mode with keyterms; REST upload as fallback |
 | `mayura:v1` | `/translate` | Translates non-ASCII commands and voice replies with `source_language_code: "auto"` |
-| `sarvam-105b-conversations` | `/v2/chat/completions` | Main screen-tree action loop with `reasoning_effort: null` and truncation rejection |
+| `sarvam-105b-conversations` | `/v2/chat/completions` | One-call planner (JSON mode) and the screen-tree action loop, `reasoning_effort: none` |
 | `sarvam-105b` | `/v2/chat/completions` | Available in `SarvamClient`; not called on the hot loop |
 | `qwen38-27b` | `/v2/chat/completions` | Vision fallback using downscaled JPEGs (max 720px wide, quality 75) |
 | `sarvam-prism` | `/v2/systemone` | `noul` risk probabilities for taps not covered by local rules |
@@ -76,16 +93,21 @@ All other sends, replies, payments, purchases, subscriptions, deletes, and remov
 - Always-on wake word over a Bluetooth headset mic (stays on the phone mic to avoid forcing call-mode audio).
 - Encrypted Keystore storage for the Sarvam API key (currently in `MODE_PRIVATE` `SharedPreferences`).
 - `armeabi-v7a` or emulator x86_64 builds (`abiFilters` targets `arm64-v8a`).
-- Bounded follow-up turns (`SarvamClient.followUpTurn` is unwired), shortcut replay caching, and a second vision model.
+- Shortcut replay caching and a second vision model.
 - Instrumented Android tests covering `MayaService`, `ActionExecutor`, `OverlayController`, and `WakeWordDetector`.
 
 ## Privacy and data boundaries
 
 Your Sarvam API key and trusted contact names stay in local Android `SharedPreferences` (`maya_prefs`).
-Voice commands send only static app keyterms (`STT_KEYTERMS`), never your installed app list or contact names.
+When you give a command, Sarvam AI receives: the audio; speech hints (app names plus the names of
+people you call or message through Maya, starred and trusted contacts); and for planning, the
+transcript, up to six contact names that match words you said, and your installed app names.
+Phone numbers never leave the phone. Recently contacted names are kept in `maya_prefs` to improve
+recognition.
 Logs in `maya_raw.log` and logcat record only timings, sizes, status codes, action verbs, and package names, never transcripts, prompts, contacts, or screen text.
 Audio and compact screen trees wrapped in `<screen_content>` are sent only to Sarvam AI endpoints when you trigger a command.
-`READ_CONTACTS` is not requested.
+Permissions: `READ_CONTACTS` (matching names on the phone) and `CALL_PHONE` (placing a call you
+confirmed without opening the dialer) are requested from the setup screen and are optional.
 Maya has no analytics, no telemetry, no backend relay, and no committed secrets.
 
 ## Requirements
@@ -97,6 +119,10 @@ Maya has no analytics, no telemetry, no backend relay, and no committed secrets.
 ## Test and feedback
 
 Run unit tests locally with `./gradlew testDebugUnitTest`.
+Debug builds include a test hook that runs a typed command through the same pipeline without the
+microphone; calls and sends are only logged:
+`adb shell am broadcast -a app.maya.agent.DEBUG_RUN -p app.maya.agent --es goal "call Jaya" --es confirm no --ez dryrun true`
+(read results with `adb logcat -s Maya`). The receiver is not part of release builds.
 GitHub Actions runs the same suite on every push and pull request.
 If Maya fails on a device, open an issue with your phone model, Android version, and what command failed.
 

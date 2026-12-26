@@ -51,19 +51,7 @@ class AgentLoop(
             if (runtime.isStopped()) {
                 return LoopResult("stopped", step - 1, "Stopped")
             }
-            var tree = runtime.captureTree()
-            if (tree.sensitiveMasked && tree.packageName.isEmpty() && settleMs > 0L && !runtime.isStopped()) {
-                repeat(2) {
-                    if (tree.sensitiveMasked && tree.packageName.isEmpty() && !runtime.isStopped()) {
-                        runtime.execute(Action.Wait(settleMs), null)
-                        tree = runtime.captureTree()
-                    }
-                }
-            }
-            if (!tree.sensitiveMasked && tree.nodes.size in 1..2 && settleMs > 0L && !runtime.isStopped()) {
-                runtime.execute(Action.Wait(settleMs), null)
-                tree = runtime.captureTree()
-            }
+            val tree = captureReadableTree()
             onEvent("step=$step pkg=${tree.packageName.ifEmpty { "unknown" }} nodes=${tree.nodes.size} masked=${tree.sensitiveMasked}")
             if (tree.sensitiveMasked) {
                 return LoopResult("masked", step - 1, "Paused on sensitive app")
@@ -175,6 +163,12 @@ class AgentLoop(
                 if (history.size > MAX_HISTORY) history.removeFirst()
                 continue
             }
+            if (action is Action.Tap && snapshot != null && isChatHeaderMisfire(tree, snapshot, cleanGoal)) {
+                onEvent("step=$step chat_header_rejected")
+                history.addLast("${describeAction(action)}@${tree.packageName}(CHAT_HEADER)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
             if (action is Action.Tap && tree.packageName == "com.android.launcher" && snapshot != null && runtime.isSensitiveApp(snapshot.label)) {
                 onEvent("step=$step tap_masked")
                 return LoopResult("masked", step, "Paused on sensitive app")
@@ -275,10 +269,17 @@ class AgentLoop(
             val isSearchTransition = (action is Action.Type && isSearchNode(snapshot)) ||
                 (action is Action.Tap && isSuggestionRow(snapshot))
             val isChooserTransition = tree.packageName == "android" && action is Action.Tap
-            val settled = if (settleMs > 0L && action !is Action.Wait) {
-                waitUntilSettled(tree, action is Action.Open || isChooserTransition, isSearchTransition)
+            val expectChange = action is Action.Open || isChooserTransition
+            var settled = if (settleMs > 0L && action !is Action.Wait) {
+                waitUntilSettled(tree, expectChange, isSearchTransition)
             } else {
                 null
+            }
+            if (settled != null && settled.matchesContent(tree) && !expectChange && !isSearchTransition && !runtime.isStopped()) {
+                // Slow screens often start redrawing after the short poll window. Look once more
+                // before telling the model its action did nothing, or it abandons a working step.
+                runtime.execute(Action.Wait(settleMs), null)
+                settled = runtime.captureTree()
             }
             val unchanged = settled != null && settled.matchesContent(tree)
             if (unchanged) {
@@ -369,6 +370,10 @@ class AgentLoop(
         } else if (last?.endsWith("(NO_CHANGE)") == true) {
             val repeated = last.substringBefore("@").ifEmpty { "previous action" }
             notes.add("Note: $repeated did not change the screen. Pick a different element, scroll, open the target app, or reply done.")
+        } else if (last?.endsWith("(CHAT_HEADER)") == true) {
+            val entryId = tree.nodes.firstOrNull { it.editable && it.viewId == WHATSAPP_ENTRY_ID }?.id
+            val how = if (entryId != null) "type $entryId <message>" else "type <id> <message>"
+            notes.add("Note: That was the chat header (contact info), not the message box. Emit $how next.")
         } else if (last?.contains("(INVALID_ID") == true) {
             notes.add("Note: That element id does not exist on this screen. Pick an id shown in brackets above, or emit open <app> / done.")
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(STALE)")) {
@@ -419,7 +424,7 @@ class AgentLoop(
     }
 
     private fun cleanActionLine(rawLine: String): String {
-        return rawLine.trim()
+        return rawLine.replace(CHAT_TEMPLATE_TOKEN, " ").trim()
             .trim('`')
             .removePrefix("- ")
             .removePrefix("* ")
@@ -571,6 +576,17 @@ class AgentLoop(
         }
     }
 
+    /**
+     * In an open WhatsApp chat the header (name, photo, status) opens contact info, a dead end for
+     * a message task; device logs show the model picking it instead of the message box. Rejecting
+     * the tap is stricter than executing it and costs one step.
+     */
+    private fun isChatHeaderMisfire(tree: ScreenTree, target: ScreenNode, goal: String): Boolean {
+        if (tree.packageName != "com.whatsapp" || target.viewId !in WHATSAPP_HEADER_IDS) return false
+        if (tree.nodes.none { it.editable && it.viewId == WHATSAPP_ENTRY_ID }) return false
+        return looksLikePersonMessageGoal(goal)
+    }
+
     private fun isSearchNode(node: ScreenNode?): Boolean {
         if (node == null) return false
         return node.viewId?.contains("search", ignoreCase = true) == true ||
@@ -587,19 +603,51 @@ class AgentLoop(
             (node.viewId?.endsWith(":id/linearLayout") == true || node.viewId?.endsWith(":id/text") == true)
     }
 
+    /**
+     * Right after a launch the active window can have no root or no package yet, and a new screen
+     * can expose only a node or two while it draws. Both mean "still loading", not "sensitive" or
+     * "unreadable", so poll a little longer before deciding. A window whose package never resolves
+     * still ends as masked, so the sensitive-app check stays fail-closed.
+     */
+    private fun captureReadableTree(): ScreenTree {
+        var tree = runtime.captureTree()
+        if (settleMs <= 0L) return tree
+        var unknownPolls = 0
+        var sparsePolls = 0
+        while (!runtime.isStopped()) {
+            val unknownWindow = tree.sensitiveMasked && tree.packageName.isEmpty()
+            val sparse = !tree.sensitiveMasked && tree.nodes.size <= SPARSE_NODE_LIMIT
+            when {
+                unknownWindow && unknownPolls < UNKNOWN_WINDOW_MAX_POLLS -> unknownPolls++
+                sparse && sparsePolls < SPARSE_MAX_POLLS -> sparsePolls++
+                else -> return tree
+            }
+            runtime.execute(Action.Wait(settleMs), null)
+            tree = runtime.captureTree()
+        }
+        return tree
+    }
+
+    /**
+     * Polls until two consecutive captures match (a stable tree) and the screen no longer looks
+     * like it is loading. Launches, chooser picks and searches must produce a new screen, so for
+     * them an unchanged screen only ends the wait once the whole budget is spent; otherwise a slow
+     * app is reported as "did not change" and the model abandons a step that worked.
+     */
     private fun waitUntilSettled(
         previous: ScreenTree,
-        isOpen: Boolean,
+        expectChange: Boolean,
         isSearchType: Boolean = false,
     ): ScreenTree? {
         val stepWait = when {
-            isOpen -> OPEN_SETTLE_MS / 3
+            expectChange -> OPEN_SETTLE_MS / 3
             isSearchType -> settleMs
             else -> minOf(settleMs, SETTLE_POLL_MS)
         }
+        val maxPolls = if (expectChange || isSearchType) SLOW_SETTLE_MAX_POLLS else SETTLE_MAX_POLLS
         var last = previous
         var latest: ScreenTree? = null
-        repeat(SETTLE_MAX_POLLS) { idx ->
+        for (idx in 0 until maxPolls) {
             if (runtime.isStopped()) return latest
             runtime.execute(Action.Wait(stepWait), null)
             val current = runtime.captureTree()
@@ -607,13 +655,25 @@ class AgentLoop(
             if (current.sensitiveMasked && current.packageName.isNotEmpty()) return current
             val changedFromPrev = !current.matchesContent(previous)
             val stable = current.matchesContent(last)
-            val searchLoadingOnly = isSearchType && current.nodes.size <= 8 && current.nodes.none { it.scrollable }
-            if (!searchLoadingOnly && current.nodes.size >= 3 && (changedFromPrev && stable || (idx > 0 && stable))) {
+            if (!looksLoading(current, isSearchType) && stable && (changedFromPrev || (idx > 0 && !expectChange && !isSearchType))) {
                 return current
             }
             last = current
         }
         return latest
+    }
+
+    /**
+     * Search results render in two passes: the header (back, query, filters, an empty list) first,
+     * results later. Capturing the header alone made the model re-tap the search bar, so a small
+     * post-search tree counts as loading. YouTube exposes its empty results list as scrollable, so
+     * the scrollable test alone does not catch it there.
+     */
+    private fun looksLoading(tree: ScreenTree, isSearchType: Boolean): Boolean {
+        if (tree.sensitiveMasked && tree.packageName.isEmpty()) return true
+        if (tree.nodes.size < 3) return true
+        return isSearchType && tree.nodes.size <= SEARCH_HEADER_NODE_LIMIT &&
+            (tree.nodes.none { it.scrollable } || tree.packageName in YOUTUBE_PACKAGES)
     }
 
     companion object {
@@ -622,6 +682,27 @@ class AgentLoop(
         private const val MAX_HISTORY = 8
         private const val SETTLE_POLL_MS = 150L
         private const val SETTLE_MAX_POLLS = 3
+        // Launches and searches on a mid-range phone over mobile data often take 1.5-2.5 s.
+        private const val SLOW_SETTLE_MAX_POLLS = 6
+        private const val SEARCH_HEADER_NODE_LIMIT = 8
+        // About 2 s at the service's 350 ms settle interval: long enough for a cold app start.
+        private const val UNKNOWN_WINDOW_MAX_POLLS = 6
+        private const val SPARSE_NODE_LIMIT = 2
+        private const val SPARSE_MAX_POLLS = 2
+
+        private const val WHATSAPP_ENTRY_ID = "com.whatsapp:id/entry"
+        private val WHATSAPP_HEADER_IDS = setOf(
+            "com.whatsapp:id/conversation_contact",
+            "com.whatsapp:id/conversation_contact_photo",
+            "com.whatsapp:id/conversation_contact_name",
+            "com.whatsapp:id/conversation_contact_status",
+        )
+
+        // Chat-template control tokens the model sometimes echoes around its action line.
+        private val CHAT_TEMPLATE_TOKEN = Regex(
+            "\\[/?INST]|\\[/?SYS]|<</?SYS>>|</?s>|<\\|[a-z_]+\\|>",
+            RegexOption.IGNORE_CASE,
+        )
 
         private val YOUTUBE_PACKAGES = setOf(
             "com.google.android.youtube",

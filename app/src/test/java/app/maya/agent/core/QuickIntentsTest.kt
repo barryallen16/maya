@@ -21,7 +21,7 @@ class QuickIntentsTest {
         assertEquals(QuickCommand.SetAlarm(7, 30), QuickIntents.match("set alarm for 7:30 am"))
         assertEquals(QuickCommand.SetAlarm(18, 0), QuickIntents.match("alarm at 6 pm"))
         assertNull(QuickIntents.match("cancel the alarm at 7 am"))
-        assertNull(QuickIntents.match("set an alarm in 5 minutes"))
+        assertEquals(QuickCommand.SetAlarmIn(300), QuickIntents.match("set an alarm in 5 minutes"))
         assertNull(QuickIntents.match("message Ravi that the alarm went off at 3"))
     }
 
@@ -151,5 +151,97 @@ class QuickIntentsTest {
             "com.google.android.youtube",
             AppMatcher.findTargetApp("open youtube", apps)?.packageName,
         )
+    }
+    @Test
+    fun matchesSpokenTimeFormats() {
+        assertEquals(QuickCommand.SetAlarm(19, 30), QuickIntents.match("set an alarm for 7:30 p.m"))
+        assertEquals(QuickCommand.SetAlarm(19, 30), QuickIntents.match("alarm at 7.30 pm"))
+        assertEquals(QuickCommand.SetAlarm(19, 30), QuickIntents.match("Set alarm for 7 30 PM."))
+        assertEquals(QuickCommand.SetAlarm(6, 0), QuickIntents.match("set an alarm for 6 a.m."))
+        assertEquals(QuickCommand.SetAlarm(7, 30), QuickIntents.match("alarm for 7.30"))
+        assertEquals(QuickCommand.SetAlarm(6, 15), QuickIntents.match("wake me up at 6:15 am"))
+        assertEquals(QuickCommand.SetAlarm(7, 0), QuickIntents.match("Hey Maya, set an alarm for 7 am please"))
+    }
+
+    @Test
+    fun relativeAlarmsAreWorkedOutFromNow() {
+        assertEquals(QuickCommand.SetAlarmIn(600), QuickIntents.match("alarm in 10 minutes"))
+        assertEquals(QuickCommand.SetAlarmIn(600), QuickIntents.match("set an alarm for 10 minutes"))
+        assertEquals(QuickCommand.SetAlarmIn(5400), QuickIntents.match("wake me up in 1 hour 30 minutes"))
+        assertEquals(QuickCommand.SetAlarmIn(1800), QuickIntents.match("set alarm after half an hour"))
+        assertEquals(QuickCommand.SetAlarmIn(3600), QuickIntents.match("alarm in an hour"))
+        assertNull(QuickIntents.match("alarm in 10 seconds")) // too short to be an alarm
+        assertNull(QuickIntents.match("alarm in the kitchen"))
+    }
+
+    @Test
+    fun timerAcceptsDecimalsAndSpokenAmounts() {
+        assertEquals(QuickCommand.SetTimer(5400), QuickIntents.match("timer 1.5 hours"))
+        assertEquals(QuickCommand.SetTimer(1800), QuickIntents.match("set a timer for half an hour"))
+        assertEquals(QuickCommand.SetTimer(60), QuickIntents.match("set a timer for a minute"))
+        assertEquals(QuickCommand.SetTimer(300), QuickIntents.match("start a timer of 5 minutes."))
+    }
+
+    @Test
+    fun neverSetsAnAlarmOrTimerForOtherRequests() {
+        // Phrases another branch's parser wrongly turned into alarms or timers.
+        listOf(
+            "delete the alarm at 7 am",
+            "cancel alarm at 7 am",
+            "remove the alarm at 6 am",
+            "turn off the alarm at 7 am",
+            "message amma that my alarm is at 7 am",
+            "tell amma the alarm is at 6 am",
+            "snooze alarm for 10 minutes",
+            "dismiss the alarm for 7 am",
+            "change my alarm to 7 am",
+            "cancel timer 5 minutes",
+            "play 10 minute timer video on youtube",
+            "search for 5 minute timer",
+            "set a timer for 5 minutes in the kitchen",
+            "what time is my alarm",
+            "i am late",
+        ).forEach { assertNull(it, QuickIntents.match(it)) }
+    }
+    @Test
+    fun answersTimeAndDateQuestionsLocally() {
+        listOf("what time is it", "What's the time?", "time enna", "ippo mani enna", "mani evlo", "tell me the time", "kya time hai", "Hey Maya, what time is it")
+            .forEach { assertEquals(it, QuickCommand.TellTime(date = false), QuickIntents.match(it)) }
+        listOf("what's the date today", "what day is it", "innaikku enna date", "date enna", "aaj kya date hai")
+            .forEach { assertEquals(it, QuickCommand.TellTime(date = true), QuickIntents.match(it)) }
+        assertNull(QuickIntents.match("tell amma the time"))
+        assertNull(QuickIntents.match("what time is the match"))
+        assertNull(QuickIntents.match("message jaya what time is it"))
+    }
+    @Test
+    fun deviceControlsNeedNoModel() {
+        mapOf(
+            "next song" to QuickCommand.Media("next"), "adutha paatu podu" to QuickCommand.Media("next"),
+            "previous song podu" to QuickCommand.Media("previous"), "pause" to QuickCommand.Media("pause"),
+            "song-a pause pannu" to QuickCommand.Media("pause"), "resume" to QuickCommand.Media("play"),
+            "volume up" to QuickCommand.Volume("up"), "volume kammi pannu" to QuickCommand.Volume("down"),
+            "sound kammi pannu" to QuickCommand.Volume("down"), "mute pannu" to QuickCommand.Volume("mute"),
+            "full volume vai" to QuickCommand.Volume("max"), "torch on pannu" to QuickCommand.Torch(true),
+            "flash light off pannu" to QuickCommand.Torch(false), "turn off the torch" to QuickCommand.Torch(false),
+            "navigate to chennai central" to QuickCommand.Navigate("chennai central"),
+            "Chennai Central-ku vazhi kaattu" to QuickCommand.Navigate("chennai central"),
+        ).forEach { (spoken, expected) -> assertEquals(spoken, expected, QuickIntents.match(spoken)) }
+    }
+
+    @Test
+    fun simpleArithmeticIsAnsweredLocally() {
+        assertEquals(QuickCommand.Answer("2 plus 2, விடை 4."), QuickIntents.match("2 plus 2 evlo"))
+        assertEquals(QuickCommand.Answer("12 into 3, விடை 36."), QuickIntents.match("what is 12 into 3"))
+        assertEquals(QuickCommand.Answer("10 divided by 4, விடை 2.5."), QuickIntents.match("10 divided by 4"))
+        assertNull(QuickIntents.match("10 divided by 0"))
+    }
+
+    @Test
+    fun deviceRulesDoNotSwallowRealRequests() {
+        listOf("play anirudh songs", "play the next episode on netflix", "stop the alarm", "message amma that the light is off",
+            "navigate to the settings and turn on wifi", "next week meeting podu").forEach {
+            val m = QuickIntents.match(it)
+            assertTrue("$it -> $m", m == null || m is QuickCommand.Navigate && it.startsWith("navigate to the settings").not())
+        }
     }
 }

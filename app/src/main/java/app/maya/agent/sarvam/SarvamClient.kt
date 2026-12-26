@@ -151,6 +151,7 @@ class SarvamClient(
         temperature: Double = 0.1,
         maxTokens: Int? = null,
         disableReasoning: Boolean = false,
+        jsonMode: Boolean = false,
     ): String {
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
@@ -162,9 +163,20 @@ class SarvamClient(
             .apply {
                 if (maxTokens != null) put("max_tokens", maxTokens)
                 if (disableReasoning) put("reasoning_effort", "none")
+                if (jsonMode) put("response_format", JSONObject().put("type", "json_object"))
             }
 
-        return callChat(payload)
+        return try {
+            callChat(payload)
+        } catch (e: SarvamException) {
+            // A model that rejects response_format still answers in JSON when the prompt asks for it.
+            if (jsonMode && e.statusCode == 400) {
+                payload.remove("response_format")
+                callChat(payload)
+            } else {
+                throw e
+            }
+        }
     }
 
     fun chatWithScreenshot(
@@ -320,12 +332,45 @@ class SarvamClient(
         private const val MAX_ATTEMPTS = 3
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
-        private val sharedHttpClient: OkHttpClient by lazy {
+        /**
+         * One client for every REST and streaming call, so they share one connection pool: the API
+         * negotiates HTTP/2, and a single warm connection then carries the planner, speech and
+         * translation calls without a new TCP and TLS handshake each.
+         */
+        internal val sharedHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(45, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
                 .build()
         }
+
+        private const val PREWARM_MIN_INTERVAL_MS = 20_000L
+
+        @Volatile
+        private var lastPrewarmMs = 0L
+
+        /**
+         * Opens a pooled connection to the API host in the background while the user is still
+         * speaking. A cold DNS, TCP and TLS setup measured about 0.4 s before the first byte; the
+         * planner and speech calls that follow reuse this connection instead. Uses the public model
+         * list, which needs no key, so nothing secret is sent. Failures are ignored: the real call
+         * simply connects by itself.
+         */
+        fun prewarm(baseUrl: String = DEFAULT_BASE_URL, http: OkHttpClient = sharedHttpClient, nowMs: Long = System.currentTimeMillis()): Boolean {
+            if (!shouldPrewarm(lastPrewarmMs, nowMs)) return false
+            lastPrewarmMs = nowMs
+            val request = Request.Builder().url("$baseUrl/v2/models").get().build()
+            http.newCall(request).enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: Call, e: IOException) = Unit
+                override fun onResponse(call: Call, response: okhttp3.Response) {
+                    response.close()
+                }
+            })
+            return true
+        }
+
+        /** A connection warmed in the last few seconds is still pooled; another request adds nothing. */
+        fun shouldPrewarm(lastPrewarmMs: Long, nowMs: Long): Boolean = nowMs - lastPrewarmMs >= PREWARM_MIN_INTERVAL_MS
     }
 }

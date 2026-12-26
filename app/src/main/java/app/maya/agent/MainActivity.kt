@@ -29,6 +29,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import app.maya.agent.service.MayaService
+import app.maya.agent.service.RawLog
 import java.lang.ref.WeakReference
 
 class MainActivity : Activity() {
@@ -472,11 +473,14 @@ class MainActivity : Activity() {
         contactsStateText = stateChip(electric, primaryContainer)
         trustedCard.addView(labeledStateRow("Phonebook matching (on-device)", contactsStateText, cream, topMargin = 14))
         trustedCard.addView(
-            styledPillButton("Allow contacts", surfaceHi, cream, rippleColor = cream, topMargin = 4) {
-                if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), REQ_CONTACTS)
+            styledPillButton("Allow contacts & calls", surfaceHi, cream, rippleColor = cream, topMargin = 4) {
+                // Calls go straight through (no dialer screen to tap) once CALL_PHONE is allowed.
+                val missing = arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.CALL_PHONE)
+                    .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+                if (missing.isNotEmpty()) {
+                    requestPermissions(missing.toTypedArray(), REQ_CONTACTS)
                 } else {
-                    Toast.makeText(this@MainActivity, "Contacts access already allowed", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Contacts and calls already allowed", Toast.LENGTH_SHORT).show()
                 }
             },
         )
@@ -508,11 +512,21 @@ class MainActivity : Activity() {
             },
         )
 
+        val logsCard = tonalCard(surface, radiusDp = 28, padH = 20, padV = 18, bottomMargin = 14)
+        logsCard.addView(sectionHeading("Logs", cream))
+        logsCard.addView(
+            styledPillButton("Clear logs", surfaceHi, cream, rippleColor = cream, topMargin = 10) {
+                RawLog.clear(this@MainActivity)
+                Toast.makeText(this@MainActivity, "Logs cleared", Toast.LENGTH_SHORT).show()
+            },
+        )
+
         if (isReadyNow) {
             root.addView(runCard)
             root.addView(prefsCard)
             root.addView(trustedCard)
             root.addView(extraSensitiveCard)
+            root.addView(logsCard)
             root.addView(setupCard)
         } else {
             root.addView(setupCard)
@@ -520,6 +534,7 @@ class MainActivity : Activity() {
             root.addView(prefsCard)
             root.addView(trustedCard)
             root.addView(extraSensitiveCard)
+            root.addView(logsCard)
         }
 
         val footer = TextView(this).apply {

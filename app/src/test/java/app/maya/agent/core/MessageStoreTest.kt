@@ -1,0 +1,81 @@
+package app.maya.agent.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MessageStoreTest {
+    private var now = 1_000_000L
+    private fun store(capacity: Int = 50) = MessageStore(capacity = capacity, ttlMs = 60_000L, clock = { now })
+    private fun msg(sender: String, text: String, at: Long = now, key: String = "k-$sender", app: String = "com.whatsapp") =
+        IncomingMessage(key, app, sender, text, at)
+
+    @Test
+    fun keepsNewestFirstAndDropsRepostsOfTheSameMessage() {
+        val s = store()
+        assertTrue(s.add(msg("Vikram", "naan late-aa varen", now - 10)))
+        assertTrue(s.add(msg("Amma", "saapadu ready", now)))
+        assertFalse(s.add(msg("Vikram", "naan late-aa varen", now - 10)))
+        assertEquals(listOf("Amma", "Vikram"), s.recent().map { it.sender })
+    }
+
+    @Test
+    fun capsAndExpiresSoNothingPilesUp() {
+        val s = store(capacity = 2)
+        s.add(msg("A", "one", now - 3))
+        s.add(msg("B", "two", now - 2))
+        s.add(msg("C", "three", now - 1))
+        assertEquals(listOf("C", "B"), s.recent().map { it.sender })
+        now += 61_000L
+        assertEquals(0, s.size())
+    }
+
+    @Test
+    fun filtersBySpokenNameAndIgnoresBlankMessages() {
+        val s = store()
+        s.add(msg("Vikram Kumar", "meeting at 5"))
+        s.add(msg("Jaya \u2764\uFE0F", "ok"))
+        assertFalse(s.add(msg("Amma", "  ")))
+        assertEquals(listOf("meeting at 5"), s.recent("Vikram").map { it.text })
+        assertEquals(listOf("ok"), s.recent("jaya").map { it.text })
+        assertTrue(s.recent("Karthik").isEmpty())
+    }
+
+    @Test
+    fun replyGoesToTheNewestConversationThatCanStillReply() {
+        val s = store()
+        s.add(msg("Vikram", "old", now - 5, key = "a"))
+        s.add(msg("Vikram", "new", now, key = "b"))
+        assertEquals("b", s.latestFrom("Vikram")!!.key)
+        assertEquals("a", s.latestFrom("Vikram") { it == "a" }!!.key)
+        s.removeKey("a")
+        assertNull(s.latestFrom("Vikram") { it == "a" })
+    }
+
+    @Test
+    fun picksTheInlineReplyActionOnly() {
+        val markRead = ReplyActionInfo("Mark as read", isReplySemantic = false, hasFreeFormInput = false)
+        val reply = ReplyActionInfo("Reply", isReplySemantic = true, hasFreeFormInput = true)
+        val typed = ReplyActionInfo("Answer", isReplySemantic = false, hasFreeFormInput = true)
+        assertEquals(1, MessageStore.pickReplyAction(listOf(markRead, reply)))
+        assertEquals(1, MessageStore.pickReplyAction(listOf(markRead, typed)))
+        assertNull(MessageStore.pickReplyAction(listOf(markRead)))
+    }
+
+    @Test
+    fun speaksOldestFirstWithAppAndGroupName() {
+        val lines = MessageStore.spokenLines(
+            listOf(
+                IncomingMessage("k2", "com.google.android.apps.messaging", "Amma", "saapadu ready", now),
+                IncomingMessage("k1", "com.whatsapp", "Vikram", "late-aa varen", now - 1, conversation = "Office"),
+            ),
+        )
+        assertEquals("2 messages இருக்கு.", lines[0])
+        assertEquals("Vikram, Office group-ல WhatsApp-ல: late-aa varen", lines[1])
+        assertEquals("Amma, SMS-ல: saapadu ready", lines[2])
+        assertEquals(listOf(MessageStore.NO_MESSAGES), MessageStore.spokenLines(emptyList()))
+        assertTrue(MessageStore.spokenLines(listOf(msg("A", "x".repeat(600)))).all { it.length <= 250 })
+    }
+}

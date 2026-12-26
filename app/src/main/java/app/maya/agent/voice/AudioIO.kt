@@ -119,6 +119,11 @@ class AudioIO {
         isCancelled: () -> Boolean = { false },
         onReady: (() -> Unit)? = null,
         onStats: ((String) -> Unit)? = null,
+        onPcm: ((ByteArray) -> Unit)? = null,
+        externalStop: () -> Boolean = { false },
+        silenceStopMs: Long = SILENCE_STOP_MS,
+        /** Overrides [silenceStopMs] while recording, e.g. to wait longer after an unfinished sentence. */
+        silenceStopProvider: (() -> Long)? = null,
     ): RecordResult {
         stopFlag.set(false)
         if (isCancelled()) return RecordResult.Cancelled
@@ -179,7 +184,9 @@ class AudioIO {
             while (!stopFlag.get() && !isCancelled()) {
                 val now = System.currentTimeMillis()
                 if (now >= deadline) break
-                if (heardSpeech && now - lastSpeechMs >= SILENCE_STOP_MS) break
+                if (heardSpeech && now - lastSpeechMs >= (silenceStopProvider?.invoke() ?: silenceStopMs)) break
+                // Streaming STT already has the final transcript: the turn is over.
+                if (externalStop()) break
                 if (!heardSpeech && now - startMs >= noSpeechTimeoutMs) {
                     onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech elapsedMs=${now - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null}")
                     return RecordResult.NoSpeech
@@ -187,6 +194,7 @@ class AudioIO {
                 val read = recorder.read(chunk, 0, chunk.size)
                 if (read > 0) {
                     pcm.write(chunk, 0, read)
+                    onPcm?.invoke(chunk.copyOf(read))
                     val isSpeech = if (vad != null) {
                         vad.updateBytes(chunk, read) >= VAD_SPEECH_THRESHOLD
                     } else {
@@ -243,6 +251,9 @@ class AudioIO {
             }
         }
         if (!hasBt) return BtRouteResult(false, 0L)
+        // Never take over audio routing during a phone or VoIP call: changing the mode or the
+        // communication device here would move or cut the call's audio.
+        if (isCallActive(am)) return BtRouteResult(false, 0L)
 
         val connectedLatch = CountDownLatch(1)
         val failed = AtomicBoolean(false)
@@ -321,7 +332,8 @@ class AudioIO {
                 am.isBluetoothScoOn = false
                 am.stopBluetoothSco()
             }
-            am.mode = AudioManager.MODE_NORMAL
+            // Only undo the mode this class set; a call that started meanwhile keeps its own mode.
+            if (am.mode == AudioManager.MODE_IN_COMMUNICATION) am.mode = AudioManager.MODE_NORMAL
         }
     }
 
@@ -402,6 +414,19 @@ class AudioIO {
     data class PcmStats(val rms: Double, val peak: Int, val gain: Double)
 
     companion object {
+        /** A phone call (ringing, active or screening) or a VoIP call such as WhatsApp is in progress. */
+        fun isCallActive(am: AudioManager): Boolean {
+            return when (am.mode) {
+                AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_RINGTONE -> true
+                else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && am.mode == AudioManager.MODE_CALL_SCREENING
+            }
+        }
+
+        fun isCallActive(context: Context): Boolean {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            return isCallActive(am)
+        }
+
         private const val SAMPLE_RATE = 16_000
         private const val CHANNEL_IN = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
