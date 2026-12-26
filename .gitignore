@@ -10,5 +10,6 @@ local.properties
 .idea/
 *.iml
 .kotlin/
+.codegraph/
 .DS_Store
 Thumbs.db
