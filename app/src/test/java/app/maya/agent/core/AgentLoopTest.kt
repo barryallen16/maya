@@ -1425,4 +1425,51 @@ class AgentLoopTest {
         }
         assertEquals("done", AgentLoop(ytRuntime, maxSteps = 3).run("play tamil song").status)
     }
+
+    @Test
+    fun blocksSelfAppInteractionAndExitsWrongWhatsAppChatViaBack() {
+        val mayaTree = ScreenTree(
+            "app.maya.agent",
+            listOf(
+                ScreenNode(1, "app.maya.agent", "goal", "EditText", null, Bounds(0, 100, 900, 200), true, true, false),
+                ScreenNode(2, "app.maya.agent", "Run", "Button", null, Bounds(0, 220, 400, 320), true, false, false),
+            ),
+        )
+        var mayaCalls = 0
+        val mayaRuntime = object : AgentRuntime {
+            override fun captureTree() = mayaTree
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                mayaCalls++
+                return when (mayaCalls) {
+                    1 -> "type 1 hi"
+                    2 -> {
+                        assertTrue(userPrompt.contains("SELF_APP_BLOCKED"))
+                        "tap 2"
+                    }
+                    else -> {
+                        assertTrue(userPrompt.contains("SELF_APP_BLOCKED"))
+                        "open whatsapp"
+                    }
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = action is Action.Open
+            override fun isStopped() = false
+        }
+        assertEquals("max_steps", AgentLoop(mayaRuntime, maxSteps = 3).run("msg").status)
+
+        val wrongChat = ScreenTree(
+            "com.whatsapp",
+            listOf(
+                ScreenNode(1, "com.whatsapp", "Naga", "LinearLayout", "com.whatsapp:id/conversation_contact", Bounds(100, 0, 500, 100), true, false, false, activeContact = "Naga"),
+                ScreenNode(2, "com.whatsapp", "Message", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Naga"),
+            ),
+        )
+        val wrongRuntime = FakeRuntime(trees = ArrayDeque(listOf(wrongChat)), modelReplies = ArrayDeque(listOf("done Ok")))
+        assertEquals("max_steps", AgentLoop(wrongRuntime, expectedContact = "Vikram", pinnedDraft = "Hi", maxSteps = 1).run("msg").status)
+        assertEquals(0, wrongRuntime.modelCalls)
+        assertEquals(listOf(Action.Back), wrongRuntime.executed)
+    }
 }

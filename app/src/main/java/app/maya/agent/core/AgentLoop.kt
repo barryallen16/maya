@@ -239,6 +239,14 @@ class AgentLoop(
                 if (history.size > MAX_HISTORY) history.removeFirst()
                 continue
             }
+            if ((action is Action.Tap || action is Action.LongPress || action is Action.Type || action is Action.Point) &&
+                tree.packageName == "app.maya.agent"
+            ) {
+                onEvent("step=$step self_app_blocked")
+                history.addLast("${describeAction(action)}@app.maya.agent(SELF_APP_BLOCKED)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
             if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
                 snapshot != null &&
                 isWrongWhatsAppChatRow(tree, snapshot, expectedContact)
@@ -250,7 +258,7 @@ class AgentLoop(
             }
             val openChatContact = currentWhatsAppOpenContact(tree, snapshot)
             if ((action is Action.Tap || action is Action.LongPress) &&
-                isMatchingWhatsAppHeaderTap(tree, snapshot, openChatContact, expectedContact)
+                isWhatsAppHeaderTap(tree, snapshot)
             ) {
                 onEvent("step=$step chat_header_blocked")
                 history.addLast("${describeAction(action)}@${tree.packageName}(ALREADY_IN_CHAT)")
@@ -480,6 +488,8 @@ class AgentLoop(
         } else if (last?.endsWith("(NO_CHANGE)") == true) {
             val repeated = last.substringBefore("@").ifEmpty { "previous action" }
             notes.add("Note: $repeated did not change the screen. Pick a different element, scroll, open the target app, or reply done.")
+        } else if (last?.endsWith("(SELF_APP_BLOCKED)") == true) {
+            notes.add("Note: Never tap or type inside app.maya.agent. Emit open <app> or home immediately.")
         } else if (last?.endsWith("(ALREADY_IN_CHAT)") == true) {
             notes.add("Note: You are already inside the target chat. Do not tap the header or profile photo; type directly into #entry or tap #send.")
         } else if (last?.endsWith("(WRONG_OPEN_CHAT)") == true) {
@@ -710,7 +720,13 @@ class AgentLoop(
         val wantDraft = draft?.trim().orEmpty()
         if (wantContact.length < 2 || wantDraft.isEmpty()) return null
         val openContact = currentWhatsAppOpenContact(tree, null) ?: return null
-        if (!matchesContactTitle(openContact, wantContact)) return null
+        if (!matchesContactTitle(openContact, wantContact)) {
+            return if (tree.nodes.any { it.viewId?.endsWith(":id/entry") == true || it.viewId?.endsWith(":id/conversation_contact") == true }) {
+                Action.Back
+            } else {
+                null
+            }
+        }
         val entry = tree.nodes.firstOrNull { it.editable && it.viewId?.endsWith(":id/entry") == true } ?: return null
         if (entry.label.trim() == wantDraft) {
             val send = tree.nodes.firstOrNull { it.clickable && it.viewId?.endsWith(":id/send") == true } ?: return null
@@ -720,19 +736,10 @@ class AgentLoop(
         return if (lastFastTypedKey == key) null else Action.Type(entry.id, wantDraft)
     }
 
-    private fun isMatchingWhatsAppHeaderTap(
-        tree: ScreenTree,
-        snapshot: ScreenNode?,
-        openContact: String?,
-        targetContact: String?,
-    ): Boolean {
+    private fun isWhatsAppHeaderTap(tree: ScreenTree, snapshot: ScreenNode?): Boolean {
         if (tree.packageName != "com.whatsapp" || snapshot == null) return false
         val vid = snapshot.viewId?.lowercase().orEmpty()
-        val isHeader = vid.endsWith(":id/conversation_contact") || vid.endsWith(":id/contact_photo_view")
-        if (!isHeader) return false
-        val want = targetContact?.trim().orEmpty()
-        val cur = openContact?.trim().orEmpty()
-        return cur.isNotEmpty() && (want.isEmpty() || matchesContactTitle(cur, want))
+        return vid.endsWith(":id/conversation_contact") || vid.endsWith(":id/contact_photo_view")
     }
 
     private fun currentWhatsAppOpenContact(tree: ScreenTree, snapshot: ScreenNode?): String? {
