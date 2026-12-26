@@ -191,13 +191,14 @@ class OverlayController(private val service: AccessibilityService) {
         isStopped: () -> Boolean,
         timeoutMs: Long = 30_000L,
     ): Boolean {
-        if (!startConfirmPrompt(message, message, isStopped)) return false
+        if (!startConfirmPrompt(message, message, isStopped = isStopped)) return false
         return awaitConfirmPrompt(isStopped, timeoutMs)
     }
 
     fun startConfirmPrompt(
         message: String,
         spokenAnnouncement: String = message,
+        allowLabel: String = "Allow",
         isStopped: () -> Boolean,
     ): Boolean {
         if (destroyed || isStopped()) return false
@@ -260,7 +261,7 @@ class OverlayController(private val service: AccessibilityService) {
                 }
             }
             val allowBtn = Button(service).apply {
-                text = "Allow"
+                text = allowLabel
                 isAllCaps = false
                 stateListAnimator = null
                 typeface = service.resources.getFont(R.font.space_grotesk_medium)

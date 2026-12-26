@@ -15,21 +15,33 @@ class SafetyGateTest {
     }
 
     @Test
-    fun allowsMessagingSendWithoutConfirmWhileKeepingSafetyStops() {
+    fun flagsMessagingSendWithAutoSendGraceAndBlocksPay() {
         val waSend = TargetInfo("com.whatsapp", "Send", activeContact = "Amma", viewId = "com.whatsapp:id/send")
         val mmsSend = TargetInfo("com.android.mms", "Send message", viewId = "com.android.mms:id/send_btn_disabled")
         val smsSend = TargetInfo("com.google.android.apps.messaging", "Send SMS")
-        val gmailSend = TargetInfo("com.google.android.gm", "Send", activeContact = "Amma")
         val waPay = TargetInfo("com.whatsapp", "Send payment", activeContact = "Amma")
+        val bankSend = TargetInfo("com.example.bank", "Send")
 
-        assertNull(SafetyGate.reasonToConfirm(Action.Tap(1), waSend))
-        assertNull(SafetyGate.reasonToConfirm(Action.Tap(2), mmsSend))
-        assertNull(SafetyGate.reasonToConfirm(Action.Tap(3), smsSend))
-        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(4), gmailSend))
-        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(5), waPay))
-        val payMsg = SafetyGate.reasonToConfirm(Action.Tap(5), waPay).orEmpty()
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), waSend))
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSend))
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(2), mmsSend))
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(3), smsSend))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(4), waPay))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(5), bankSend))
+        val payMsg = SafetyGate.reasonToConfirm(Action.Tap(4), waPay).orEmpty()
         assertTrue(payMsg.contains("Send payment"))
         assertTrue(payMsg.contains("Amma"))
+    }
+
+    @Test
+    fun parsesCancelWordsWithDenyPriority() {
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("aama"))
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("yes send"))
+        assertEquals(VoiceReply.DENY, VoiceConfirm.parse("no"))
+        assertEquals(VoiceReply.DENY, VoiceConfirm.parse("illa vendam"))
+        assertEquals(VoiceReply.DENY, VoiceConfirm.parse("wait wrong message"))
+        assertEquals(VoiceReply.DENY, VoiceConfirm.parse("stop"))
+        assertEquals(VoiceReply.UNKNOWN, VoiceConfirm.parse("umm"))
     }
 
     @Test
@@ -71,5 +83,16 @@ class SafetyGateTest {
         assertFalse(SafetyGate.isMessageSend(waNoContact))
         assertFalse(SafetyGate.isMessageSend(gmailSend))
         assertFalse(SafetyGate.isMessageSend(null))
+    }
+
+    @Test
+    fun allowsAutoSendConfirmOnMessagingAppsIncludingInstagram() {
+        val waSend = TargetInfo("com.whatsapp", "Send", activeContact = "Vikram", viewId = "com.whatsapp:id/send")
+        val igSend = TargetInfo("com.instagram.android", "Send", viewId = "com.instagram.android:id/row_thread_composer_button_send")
+        val gmailSend = TargetInfo("com.google.android.gm", "Send", activeContact = "Vikram")
+
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSend))
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), igSend))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), gmailSend))
     }
 }

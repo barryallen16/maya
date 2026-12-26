@@ -14,6 +14,7 @@ object SafetyGate {
 
     private val MESSAGING_PACKAGES = setOf(
         WHATSAPP_PACKAGE,
+        "com.instagram.android",
         "com.android.mms",
         "com.google.android.apps.messaging",
         "com.samsung.android.messaging",
@@ -43,6 +44,15 @@ object SafetyGate {
         if (target.activeContact.isNullOrBlank()) return false
         if (target.viewId == WHATSAPP_SEND_ID) return true
         return target.viewId == null && target.label.trim().equals("send", ignoreCase = true)
+    }
+
+    fun allowsAutoSendConfirm(action: Action, target: TargetInfo?): Boolean {
+        val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
+        if (!acts || target == null) return false
+        val label = target.label.trim()
+        if (ALWAYS_REGEX.any { it.containsMatchIn(label) }) return false
+        if (isMessageSend(target)) return true
+        return target.packageName in MESSAGING_PACKAGES && MESSAGE_REGEX.any { it.containsMatchIn(label) }
     }
 
     fun needsPrismScore(
@@ -75,7 +85,7 @@ object SafetyGate {
         }
 
         if (MESSAGE_REGEX.any { it.containsMatchIn(label) }) {
-            return if (target.packageName in MESSAGING_PACKAGES) null else formatPrompt(target)
+            return formatPrompt(target)
         }
 
         if (prismRiskScore == null || !(prismRiskScore < prismThreshold)) {
@@ -94,5 +104,36 @@ object SafetyGate {
             contact != null -> "Allow action in chat with $contact?"
             else -> "Allow unlabeled ${target.role.ifEmpty { "item" }} tap?"
         }
+    }
+}
+
+enum class VoiceReply {
+    ALLOW,
+    DENY,
+    UNKNOWN,
+}
+
+object VoiceConfirm {
+    private val DENY_WORDS = setOf(
+        "no", "nope", "not", "cancel", "stop", "abort", "deny", "decline", "dont",
+        "wait", "wrong", "illa", "illai", "venda", "vendam", "vena", "venam",
+        "niruthu", "niruthunga", "thappu",
+    )
+
+    private val ALLOW_WORDS = setOf(
+        "allow", "yes", "yeah", "yep", "ok", "okay", "confirm", "send", "proceed",
+        "sure", "approve", "aama", "aamaa", "ama", "amaa", "sari", "seri",
+        "anuppu", "anuppunga", "pannunga", "panlam",
+    )
+
+    fun parse(raw: String): VoiceReply {
+        val tokens = raw.lowercase()
+            .replace("'", "")
+            .split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return VoiceReply.UNKNOWN
+        if (tokens.any { it in DENY_WORDS }) return VoiceReply.DENY
+        if (tokens.any { it in ALLOW_WORDS }) return VoiceReply.ALLOW
+        return VoiceReply.UNKNOWN
     }
 }

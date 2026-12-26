@@ -28,6 +28,8 @@ import app.maya.agent.core.ScreenNode
 import app.maya.agent.core.ScreenTree
 import app.maya.agent.core.SensitiveApps
 import app.maya.agent.core.TargetInfo
+import app.maya.agent.core.VoiceConfirm
+import app.maya.agent.core.VoiceReply
 import app.maya.agent.sarvam.SarvamClient
 import app.maya.agent.sarvam.SarvamException
 import app.maya.agent.voice.AudioIO
@@ -406,8 +408,12 @@ class MayaService : AccessibilityService() {
                 }
 
                 override fun confirm(prompt: String): Boolean {
+                    return confirm(prompt, allowAutoSend = false)
+                }
+
+                override fun confirm(prompt: String, allowAutoSend: Boolean): Boolean {
                     val overlayCtrl = currentOverlay ?: return false
-                    return runConfirmInteraction(overlayCtrl, apiKey, prompt, wantsSpeech)
+                    return runConfirmInteraction(overlayCtrl, client, apiKey, prompt, allowAutoSend, wantsSpeech)
                 }
 
                 override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
@@ -502,34 +508,120 @@ class MayaService : AccessibilityService() {
 
     private fun runConfirmInteraction(
         overlayCtrl: OverlayController,
+        client: SarvamClient,
         apiKey: String,
         prompt: String,
+        allowAutoSend: Boolean,
         wantsSpeech: Boolean,
     ): Boolean {
-        val spokenBase = formatConfirmForSpeech(prompt)
-        val spokenPrompt = "$spokenBase Allow இல்ல cancel tap பண்ணுங்க."
-        if (!overlayCtrl.startConfirmPrompt(prompt, spokenPrompt) { stopped.get() }) {
+        val voiceGrace = allowAutoSend && wantsSpeech && apiKey.isNotEmpty() &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val cardPrompt = if (voiceGrace) "$prompt\n(Auto-sending in ~3s unless cancelled)" else prompt
+        val spokenPrompt = if (allowAutoSend) {
+            formatMessagePreviewSpeech(prompt)
+        } else {
+            "${formatConfirmForSpeech(prompt)} Allow இல்ல cancel tap பண்ணுங்க."
+        }
+        val allowText = if (allowAutoSend) "Send" else "Allow"
+        if (!overlayCtrl.startConfirmPrompt(cardPrompt, spokenPrompt, allowLabel = allowText) { stopped.get() }) {
             RawLog.log("confirm", "start_failed prompt=\"$prompt\"")
             return false
         }
-        RawLog.log("confirm", "start prompt=\"$prompt\"")
-        if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
-            audioIO.playTone(AudioIO.Tone.CONFIRM)
-            speechSeq.incrementAndGet()
-            activeSpeechClient?.cancel()
-            speakAsync(apiKey, spokenPrompt)
-        } else {
-            audioIO.playTone(AudioIO.Tone.CONFIRM)
-        }
+        RawLog.log("confirm", "start autoSend=$allowAutoSend voiceGrace=$voiceGrace prompt=\"$prompt\"")
         return try {
-            val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 30_000L)
-            RawLog.log("confirm", "end source=tap_or_timeout allowed=$tapped stopped=${stopped.get()}")
-            tapped
+            if (voiceGrace) {
+                audioIO.playTone(AudioIO.Tone.CONFIRM)
+                val spokenOk = speakBlocking(
+                    apiKey = apiKey,
+                    text = spokenPrompt,
+                    fallbackTone = AudioIO.Tone.CONFIRM,
+                    stopIf = { !overlayCtrl.isConfirmPending() },
+                )
+                if (!overlayCtrl.isConfirmPending() || stopped.get()) {
+                    return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+                }
+                Thread.sleep(150L)
+                if (!overlayCtrl.isConfirmPending() || stopped.get()) {
+                    return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+                }
+                if (!spokenOk) {
+                    RawLog.log("confirm", "speech_failed_manual_wait prompt=\"$prompt\"")
+                    val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() || !overlayCtrl.isConfirmPending() }, timeoutMs = 30_000L)
+                    RawLog.log("confirm", "end source=manual_no_speech allowed=$tapped")
+                    return tapped
+                }
+                val decided = waitCancelOrAutoSend(overlayCtrl, client)
+                RawLog.log("confirm", "end source=auto_send_grace allowed=$decided")
+                decided
+            } else {
+                audioIO.playTone(AudioIO.Tone.CONFIRM)
+                if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
+                    speechSeq.incrementAndGet()
+                    activeSpeechClient?.cancel()
+                    speakAsync(apiKey, spokenPrompt)
+                }
+                val tapped = overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 30_000L)
+                RawLog.log("confirm", "end source=tap_or_timeout allowed=$tapped stopped=${stopped.get()}")
+                tapped
+            }
         } finally {
             speechSeq.incrementAndGet()
             activeSpeechClient?.cancel()
             audioIO.stopPlayback()
             overlayCtrl.cancelConfirm()
+        }
+    }
+
+    private fun waitCancelOrAutoSend(overlayCtrl: OverlayController, client: SarvamClient): Boolean {
+        RawLog.log("confirm_mic", "start maxMs=2800")
+        val wav = audioIO.recordWav(
+            context = this,
+            maxDurationMs = 2_800L,
+            noSpeechTimeoutMs = 2_800L,
+            isCancelled = { stopped.get() || !overlayCtrl.isConfirmPending() },
+        )
+        RawLog.log("confirm_mic", "end bytes=${wav?.size ?: 0} pending=${overlayCtrl.isConfirmPending()}")
+        if (!overlayCtrl.isConfirmPending()) {
+            return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+        }
+        if (stopped.get()) {
+            overlayCtrl.finishConfirmPrompt(false)
+            return overlayCtrl.awaitConfirmPrompt({ true }, timeoutMs = 1L)
+        }
+        if (wav == null) {
+            overlayCtrl.finishConfirmPrompt(true)
+            return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+        }
+        val reply = runCatching {
+            val raw = client.transcribe(wav, mode = "codemix", languageCode = STT_LANGUAGE_CODE)
+            var parsed = VoiceConfirm.parse(raw)
+            var translated = ""
+            if (parsed == VoiceReply.UNKNOWN && raw.any { it.code > 127 }) {
+                translated = client.translate(raw, sourceLanguageCode = "ta-IN", targetLanguageCode = "en-IN")
+                parsed = VoiceConfirm.parse(translated)
+            }
+            RawLog.log("confirm_stt", "raw=\"$raw\" translated=\"$translated\" parsed=$parsed")
+            parsed
+        }.onFailure { err ->
+            RawLog.log("confirm_stt", "error type=${err.javaClass.simpleName}")
+        }.getOrDefault(VoiceReply.UNKNOWN)
+        val accepted = reply == VoiceReply.ALLOW
+        overlayCtrl.finishConfirmPrompt(accepted)
+        return overlayCtrl.awaitConfirmPrompt({ stopped.get() }, timeoutMs = 1L)
+    }
+
+    private fun formatMessagePreviewSpeech(prompt: String): String {
+        val lines = prompt.lineSequence().toList()
+        val header = lines.getOrNull(0).orEmpty().replace(Regex("^\\[[^\\]]+\\]\\s*"), "")
+        val recipient = Regex("Send to\\s+(.+?):?$").find(header)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val body = lines.getOrNull(1).orEmpty().replace("\"", "").trim()
+        val hasRecipient = recipient.isNotEmpty() && !recipient.equals("chat", ignoreCase = true)
+        val hasBody = body.isNotEmpty() && !body.equals("this message", ignoreCase = true)
+        return when {
+            hasRecipient && hasBody -> "$recipient-க்கு, $body, message அனுப்புறேன். Cancel-ன்னா இல்ல சொல்லுங்க."
+            hasRecipient -> "$recipient-க்கு message அனுப்புறேன். Cancel-ன்னா இல்ல சொல்லுங்க."
+            hasBody -> "$body, இந்த message அனுப்புறேன். Cancel-ன்னா இல்ல சொல்லுங்க."
+            else -> "இந்த message அனுப்புறேன். Cancel-ன்னா இல்ல சொல்லுங்க."
         }
     }
 
@@ -543,20 +635,31 @@ class MayaService : AccessibilityService() {
             s.equals("Screen did not change", ignoreCase = true) -> "Screen மாறல."
             s.equals("Action failed", ignoreCase = true) -> "முடியல, error வந்துச்சு."
             s.equals("No internet connection", ignoreCase = true) -> "Internet இல்ல."
+            s.equals("Unrecognized action", ignoreCase = true) -> "புரியல, திரும்ப சொல்லுங்க."
+            s.equals("Screen unreadable", ignoreCase = true) -> "Screen படிக்க முடியல."
+            s.equals("Vision unavailable", ignoreCase = true) -> "Screen பார்க்க முடியல."
+            s.startsWith("Sarvam API ", ignoreCase = true) -> "API error, திரும்ப try பண்ணுங்க."
             s.startsWith("Stopped after ", ignoreCase = true) -> "Steps முடிஞ்சிடுச்சு, நிறுத்தியாச்சு."
             s.startsWith("Timer set for ", ignoreCase = true) -> "${s.removePrefix("Timer set for ")}-க்கு timer வச்சிட்டேன்."
             s.startsWith("Alarm set for ", ignoreCase = true) -> "${s.removePrefix("Alarm set for ")}-க்கு alarm வச்சிட்டேன்."
             s.startsWith("Opened ", ignoreCase = true) -> "${s.removePrefix("Opened ")} open பண்ணிட்டேன்."
-            else -> s
+            s.equals("Done", ignoreCase = true) -> "முடிஞ்சிடுச்சு."
+            s.any { it in '\u0B80'..'\u0BFF' } -> s
+            else -> "$s, முடிஞ்சிடுச்சு."
         }
     }
 
     private fun formatConfirmForSpeech(prompt: String): String {
-        val mainLine = prompt.lineSequence().firstOrNull().orEmpty()
-        val cleaned = mainLine.replace("\"", "")
-            .replace(Regex("^\\[([^\\]]+)\\]\\s*")) { "${it.groupValues[1]}: " }
-            .trim()
-        return if (cleaned.endsWith("?")) cleaned else "$cleaned."
+        val lines = prompt.lineSequence()
+            .filter { it.isNotBlank() && !it.startsWith("(risk") }
+            .map { line ->
+                line.replace("\"", "")
+                    .replace(Regex("^\\[([^\\]]+)\\]\\s*")) { "${it.groupValues[1]}: " }
+                    .trim()
+            }
+            .toList()
+        val joined = lines.joinToString(". ")
+        return if (joined.endsWith("?") || joined.endsWith(".")) joined else "$joined."
     }
 
     private fun isSpeechAborted(expectedSeq: Long?, stopIf: () -> Boolean): Boolean {
@@ -585,10 +688,10 @@ class MayaService : AccessibilityService() {
         cacheKey: String? = null,
         fallbackTone: AudioIO.Tone? = null,
         stopIf: () -> Boolean = { false },
-    ) {
+    ): Boolean {
         val expectedSeq = speechSeq.incrementAndGet()
         activeSpeechClient?.cancel()
-        speakPhrase(
+        return speakPhrase(
             apiKey = apiKey,
             text = text,
             cacheKey = cacheKey,
@@ -607,9 +710,9 @@ class MayaService : AccessibilityService() {
         fallbackTone: AudioIO.Tone?,
         expectedSeq: Long?,
         stopIf: () -> Boolean,
-    ) {
-        val clean = text.trim().take(160)
-        if (clean.isEmpty() || isSpeechAborted(expectedSeq, stopIf)) return
+    ): Boolean {
+        val clean = text.trim().take(260)
+        if (clean.isEmpty() || isSpeechAborted(expectedSeq, stopIf)) return false
         val cacheFile = cacheKey?.let { File(cacheDir, "maya_cue_$it.wav") }
         var bytes: ByteArray? = if (cacheFile != null && cacheFile.exists() && cacheFile.length() > 44L) {
             runCatching { cacheFile.readBytes() }.getOrNull()
@@ -639,12 +742,12 @@ class MayaService : AccessibilityService() {
         }
         if (isSpeechAborted(expectedSeq, stopIf)) {
             RawLog.log("tts_play", "aborted text=\"$clean\"")
-            return
+            return false
         }
         if (bytes == null || bytes.isEmpty()) {
             RawLog.log("tts_play", "fallbackTone=$fallbackTone text=\"$clean\"")
             if (fallbackTone != null) audioIO.playTone(fallbackTone)
-            return
+            return false
         }
         val playStart = System.currentTimeMillis()
         val played = audioIO.playAudio(
@@ -657,6 +760,7 @@ class MayaService : AccessibilityService() {
         if (!played && !isSpeechAborted(expectedSeq, stopIf) && fallbackTone != null) {
             audioIO.playTone(fallbackTone)
         }
+        return played
     }
 
     fun stopTask() {

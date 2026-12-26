@@ -73,6 +73,24 @@ data class ScreenTree(
             .minWithOrNull(compareBy<ScreenNode>({ !it.clickable }, { it.bounds.area }))
     }
 
+    fun findDraftMessage(): String? {
+        val hints = setOf("message", "type a message", "text message", "search", "search…", "ask meta ai or search")
+        val preferred = nodes.firstOrNull { node ->
+            node.editable &&
+                node.label.isNotBlank() &&
+                node.label.trim().lowercase() !in hints &&
+                (node.viewId?.endsWith(":id/entry") == true ||
+                    node.viewId?.contains("compose", ignoreCase = true) == true)
+        }
+        if (preferred != null) return preferred.label.trim()
+        return nodes.lastOrNull { node ->
+            node.editable &&
+                node.label.isNotBlank() &&
+                node.label.trim().lowercase() !in hints &&
+                node.viewId?.contains("search", ignoreCase = true) != true
+        }?.label?.trim()
+    }
+
     fun format(): String {
         val header = if (packageName.isBlank()) "package: unknown" else "package: $packageName"
         if (sensitiveMasked) {

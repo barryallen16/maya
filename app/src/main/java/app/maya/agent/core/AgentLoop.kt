@@ -15,6 +15,7 @@ interface AgentRuntime {
     fun askVision(systemPrompt: String, userPrompt: String): String?
     fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double?
     fun confirm(prompt: String): Boolean
+    fun confirm(prompt: String, allowAutoSend: Boolean): Boolean = confirm(prompt)
     fun execute(action: Action, snapshot: ScreenNode?): Boolean
     fun isStopped(): Boolean
 }
@@ -36,6 +37,7 @@ class AgentLoop(
         val history = ArrayDeque<String>()
         var lastActionDesc: String? = null
         var lastTree: ScreenTree? = null
+        var lastTypedText: String? = null
         var repeatCount = 0
         for (step in 1..maxSteps) {
             if (runtime.isStopped()) {
@@ -145,8 +147,14 @@ class AgentLoop(
                 }
                 onEvent("step=$step risk=$riskLog confirm=${prompt != null} hasTarget=${target != null}")
                 if (prompt != null) {
-                    val contextPrompt = buildConfirmPrompt(tree.packageName, prompt, cleanGoal, calledPrism && risk == null)
-                    if (!runtime.confirm(contextPrompt)) {
+                    val autoSend = SafetyGate.allowsAutoSendConfirm(action, target)
+                    val contextPrompt = if (autoSend) {
+                        val draft = lastTypedText ?: tree.findDraftMessage()
+                        buildMessagePreviewPrompt(tree.packageName, target?.activeContact, draft)
+                    } else {
+                        buildConfirmPrompt(tree.packageName, prompt, cleanGoal, calledPrism && risk == null)
+                    }
+                    if (!runtime.confirm(contextPrompt, autoSend)) {
                         return LoopResult("denied", step, "Cancelled")
                     }
                     if (runtime.isStopped()) {
@@ -155,6 +163,9 @@ class AgentLoop(
                 }
             }
             val ok = runtime.execute(action, snapshot)
+            if (ok && action is Action.Type) {
+                lastTypedText = action.text
+            }
             onEvent("step=$step execute=$ok")
             val labelTag = snapshot?.label?.replace("\n", " ")?.trim()?.take(24)
                 ?.takeIf { it.isNotEmpty() }
@@ -283,6 +294,13 @@ class AgentLoop(
         return "[$app] $basePrompt\nTask: $task$why"
     }
 
+    private fun buildMessagePreviewPrompt(pkg: String, contact: String?, draft: String?): String {
+        val app = pkg.substringAfterLast('.').ifEmpty { "screen" }
+        val to = contact?.trim()?.takeIf { it.isNotEmpty() } ?: "chat"
+        val body = draft?.replace("\n", " ")?.trim()?.take(100)?.takeIf { it.isNotEmpty() } ?: "this message"
+        return "[$app] Send to $to:\n\"$body\""
+    }
+
     private fun waitUntilSettled(previous: ScreenTree, isOpen: Boolean): ScreenTree? {
         val stepWait = if (isOpen) OPEN_SETTLE_MS / 3 else minOf(settleMs, SETTLE_POLL_MS)
         var last = previous
@@ -324,6 +342,7 @@ class AgentLoop(
             "Rules: Never tap buttons inside app.maya.agent; use open <single app name> (example: open settings) or home first. " +
             "Only on com.android.launcher, if the named app is missing from the screen, emit open <app name> instead of tapping a different app. " +
             "Never call open for the app already shown in package:, and never repeat open on an app chooser. " +
+            "Write casual chat message replies and bodies you type in natural Tanglish (conversational Tamil in English letters, like 'Eppo ezhundha?' or 'Saaptiya?'), unless an exact English word or phrase (like 'Hi') is requested. " +
             "Never invent element ids outside the list shown. " +
             "For type, prefer the element id (example: type 44 hi) and check #id hints like #send or #entry. " +
             "After typing into a field, tap the Send or submit button next; never repeat type twice in a row. " +

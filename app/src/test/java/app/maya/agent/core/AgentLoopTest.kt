@@ -228,6 +228,18 @@ class AgentLoopTest {
                 ScreenNode(
                     id = 1,
                     packageName = "com.whatsapp",
+                    label = "everything is gone",
+                    role = "EditText",
+                    viewId = "com.whatsapp:id/entry",
+                    bounds = Bounds(0, 800, 780, 920),
+                    clickable = true,
+                    editable = true,
+                    scrollable = false,
+                    activeContact = "Amma",
+                ),
+                ScreenNode(
+                    id = 2,
+                    packageName = "com.whatsapp",
                     label = "Send",
                     role = "ImageButton",
                     viewId = "com.whatsapp:id/send",
@@ -239,16 +251,28 @@ class AgentLoopTest {
                 ),
             ),
         )
-        val runtime = FakeRuntime(
-            trees = ArrayDeque(listOf(whatsapp)),
-            modelReplies = ArrayDeque(listOf("tap 1", "tap 1")),
-        )
+        val seenConfirm = mutableListOf<Pair<String, Boolean>>()
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = whatsapp
+            override fun askModel(systemPrompt: String, userPrompt: String) = "tap 2"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.1
+            override fun confirm(prompt: String) = false
+            override fun confirm(prompt: String, allowAutoSend: Boolean): Boolean {
+                seenConfirm.add(prompt to allowAutoSend)
+                return true
+            }
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
         val result = AgentLoop(runtime, trustedContacts = setOf("Amma")).run("send hi")
         assertEquals("done", result.status)
         assertEquals(1, result.steps)
         assertEquals("Message sent", result.summary)
-        assertEquals(1, runtime.executed.size)
-        assertEquals(0, runtime.confirmCalls)
+        assertEquals(1, seenConfirm.size)
+        assertTrue(seenConfirm[0].second)
+        assertTrue(seenConfirm[0].first.contains("Amma"))
+        assertTrue(seenConfirm[0].first.contains("everything is gone"))
     }
 
     @Test
@@ -489,5 +513,10 @@ class AgentLoopTest {
         assertEquals("done", result.status)
         assertEquals(2, result.steps)
         assertTrue(runtime.lastUserPrompt.contains("not editable"))
+    }
+
+    @Test
+    fun systemPromptDraftsMessagesInTanglish() {
+        assertTrue(AgentLoop.SYSTEM_PROMPT.contains("natural Tanglish"))
     }
 }

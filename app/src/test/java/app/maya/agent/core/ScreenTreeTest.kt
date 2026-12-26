@@ -123,4 +123,23 @@ class ScreenTreeTest {
         assertTrue(first.matchesContent(reindexed))
         assertFalse(first.matchesContent(scrolled))
     }
+
+    @Test
+    fun extractsTypedDraftIgnoringHintText() {
+        val withHint = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "Message", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 800, 900), true, true, false),
+            ),
+        )
+        assertNull(withHint.findDraftMessage())
+
+        val withDraft = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "On my way", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 800, 900), true, true, false),
+            ),
+        )
+        assertEquals("On my way", withDraft.findDraftMessage())
+    }
 }
