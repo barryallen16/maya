@@ -52,6 +52,7 @@ class AgentLoop(
         val tapRepeatCounts = HashMap<String, Int>()
         val scrollDirs = ArrayDeque<Pair<String, String>>()
         var lastTypedText: String? = null
+        var lastFastTypedKey: String? = null
         var lastReplyVerbose = false
         var lastRepeatWarning: String? = null
         var parseRetryCount = 0
@@ -73,7 +74,8 @@ class AgentLoop(
             val isLoadingPlayer = tree.packageName in YOUTUBE_PACKAGES &&
                 tree.nodes.size <= 4 &&
                 tree.nodes.any { it.role == "SeekBar" }
-            if (!tree.sensitiveMasked && (tree.nodes.size in 1..2 || isLoadingPlayer) && settleMs > 0L && !runtime.isStopped() && runtime.isEpochCurrent()) {
+            val isBlankChooser = isBlankAndroidChooser(tree)
+            if (!tree.sensitiveMasked && (tree.nodes.size in 1..2 || isLoadingPlayer || isBlankChooser) && settleMs > 0L && !runtime.isStopped() && runtime.isEpochCurrent()) {
                 runtime.execute(Action.Wait(settleMs), null)
                 tree = runtime.captureTree()
             }
@@ -81,53 +83,32 @@ class AgentLoop(
             if (tree.sensitiveMasked) {
                 return LoopResult("masked", step - 1, "Paused on sensitive app")
             }
-            val userPrompt = buildUserPrompt(cleanGoal, step, history, tree, lastReplyVerbose, lastRepeatWarning)
-            lastReplyVerbose = false
-            lastRepeatWarning = null
-            val raw = try {
-                if (tree.isEmpty) {
-                    runtime.askVision(SYSTEM_PROMPT, userPrompt)
-                        ?: return LoopResult("parse_error", step, "Screen unreadable")
-                } else {
-                    runtime.askModel(SYSTEM_PROMPT, userPrompt)
-                }
-            } catch (e: SarvamException) {
-                if (e.statusCode == 502 && e.message == "truncated reply" && truncateRetryCount == 0 && step < maxSteps && !runtime.isStopped()) {
-                    truncateRetryCount++
-                    onEvent("step=$step truncate_retry")
-                    history.addLast("TRUNCATED_REPLY")
-                    if (history.size > MAX_HISTORY) history.removeFirst()
-                    continue
-                }
-                return if (e.statusCode == 499 || runtime.isStopped()) {
-                    LoopResult("stopped", step, "Stopped")
-                } else {
-                    LoopResult("api_error", step, "Sarvam API ${e.statusCode}")
-                }
-            } catch (_: UnknownHostException) {
-                return LoopResult("offline", step, "No internet connection")
-            } catch (e: Exception) {
-                return if (runtime.isStopped()) {
-                    LoopResult("stopped", step, "Stopped")
-                } else {
-                    LoopResult("api_error", step, e.message?.take(60) ?: "Request failed")
-                }
-            }
-            var action = parseFirstAction(raw, tree)?.let { normalizeAction(raw, it, tree, history) }
-            if (raw.lineSequence().count { it.isNotBlank() } > 1 || raw.length > 96) {
-                lastReplyVerbose = true
-            }
-            if (action is Action.Look) {
-                onEvent("step=$step vision_fallback=look")
-                val visionRaw = try {
-                    runtime.askVision(SYSTEM_PROMPT, userPrompt)
-                        ?: return LoopResult("parse_error", step, "Vision unavailable")
+            val fastAction = whatsappFastPathAction(tree, expectedContact, pinnedDraft, lastFastTypedKey)
+            var raw = ""
+            var action: Action? = fastAction
+            if (fastAction != null) {
+                lastReplyVerbose = false
+                lastRepeatWarning = null
+                parseRetryCount = 0
+                truncateRetryCount = 0
+                onEvent("step=$step fast_path=${describeAction(fastAction)}")
+            } else {
+                val userPrompt = buildUserPrompt(cleanGoal, step, history, tree, lastReplyVerbose, lastRepeatWarning)
+                lastReplyVerbose = false
+                lastRepeatWarning = null
+                raw = try {
+                    if (tree.isEmpty) {
+                        runtime.askVision(SYSTEM_PROMPT, userPrompt)
+                            ?: return LoopResult("parse_error", step, "Screen unreadable")
+                    } else {
+                        runtime.askModel(SYSTEM_PROMPT, userPrompt)
+                    }
                 } catch (e: SarvamException) {
                     if (e.statusCode == 502 && e.message == "truncated reply" && truncateRetryCount == 0 && step < maxSteps && !runtime.isStopped()) {
                         truncateRetryCount++
                         onEvent("step=$step truncate_retry")
                         history.addLast("TRUNCATED_REPLY")
-                        if (history.size > 4) history.removeFirst()
+                        if (history.size > MAX_HISTORY) history.removeFirst()
                         continue
                     }
                     return if (e.statusCode == 499 || runtime.isStopped()) {
@@ -144,9 +125,41 @@ class AgentLoop(
                         LoopResult("api_error", step, e.message?.take(60) ?: "Request failed")
                     }
                 }
-                action = parseFirstAction(visionRaw, tree)?.let { normalizeAction(visionRaw, it, tree, history) }
+                action = parseFirstAction(raw, tree)?.let { normalizeAction(raw, it, tree, history) }
+                if (raw.lineSequence().count { it.isNotBlank() } > 1 || raw.length > 96) {
+                    lastReplyVerbose = true
+                }
                 if (action is Action.Look) {
-                    return LoopResult("parse_error", step, "Repeated look")
+                    onEvent("step=$step vision_fallback=look")
+                    val visionRaw = try {
+                        runtime.askVision(SYSTEM_PROMPT, userPrompt)
+                            ?: return LoopResult("parse_error", step, "Vision unavailable")
+                    } catch (e: SarvamException) {
+                        if (e.statusCode == 502 && e.message == "truncated reply" && truncateRetryCount == 0 && step < maxSteps && !runtime.isStopped()) {
+                            truncateRetryCount++
+                            onEvent("step=$step truncate_retry")
+                            history.addLast("TRUNCATED_REPLY")
+                            if (history.size > 4) history.removeFirst()
+                            continue
+                        }
+                        return if (e.statusCode == 499 || runtime.isStopped()) {
+                            LoopResult("stopped", step, "Stopped")
+                        } else {
+                            LoopResult("api_error", step, "Sarvam API ${e.statusCode}")
+                        }
+                    } catch (_: UnknownHostException) {
+                        return LoopResult("offline", step, "No internet connection")
+                    } catch (e: Exception) {
+                        return if (runtime.isStopped()) {
+                            LoopResult("stopped", step, "Stopped")
+                        } else {
+                            LoopResult("api_error", step, e.message?.take(60) ?: "Request failed")
+                        }
+                    }
+                    action = parseFirstAction(visionRaw, tree)?.let { normalizeAction(visionRaw, it, tree, history) }
+                    if (action is Action.Look) {
+                        return LoopResult("parse_error", step, "Repeated look")
+                    }
                 }
             }
             if (action == null) {
@@ -236,6 +249,14 @@ class AgentLoop(
                 continue
             }
             val openChatContact = currentWhatsAppOpenContact(tree, snapshot)
+            if ((action is Action.Tap || action is Action.LongPress) &&
+                isMatchingWhatsAppHeaderTap(tree, snapshot, openChatContact, expectedContact)
+            ) {
+                onEvent("step=$step chat_header_blocked")
+                history.addLast("${describeAction(action)}@${tree.packageName}(ALREADY_IN_CHAT)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
             if (isWrongOpenWhatsAppChat(tree, openChatContact, expectedContact) &&
                 ((action is Action.Type && snapshot?.viewId == "com.whatsapp:id/entry") ||
                     (needsSafetyCheck(action) && SafetyGate.isMessagingSend(action, snapshot?.toTargetInfo())))
@@ -295,6 +316,9 @@ class AgentLoop(
             }
             if (ok && execAction is Action.Type) {
                 lastTypedText = execAction.text
+                if (fastAction != null && !expectedContact.isNullOrBlank() && !pinnedDraft.isNullOrBlank()) {
+                    lastFastTypedKey = "${expectedContact.trim().lowercase()}|${pinnedDraft.trim()}"
+                }
             }
             onEvent("step=$step execute=$ok")
             val labelTag = snapshot?.label?.let { redactOtpLabel(it).trim().take(24) }
@@ -451,6 +475,8 @@ class AgentLoop(
         } else if (last?.endsWith("(NO_CHANGE)") == true) {
             val repeated = last.substringBefore("@").ifEmpty { "previous action" }
             notes.add("Note: $repeated did not change the screen. Pick a different element, scroll, open the target app, or reply done.")
+        } else if (last?.endsWith("(ALREADY_IN_CHAT)") == true) {
+            notes.add("Note: You are already inside the target chat. Do not tap the header or profile photo; type directly into #entry or tap #send.")
         } else if (last?.endsWith("(WRONG_OPEN_CHAT)") == true) {
             val want = expectedContact?.let { " for $it" }.orEmpty()
             notes.add("Note: The open chat belongs to someone else, NOT$want. Emit back immediately to return to the chat list, then search$want.")
@@ -662,6 +688,46 @@ class AgentLoop(
             val clean = contact.trim().lowercase()
             clean.length >= 3 && g.contains(clean)
         }
+    }
+
+    private fun isBlankAndroidChooser(tree: ScreenTree): Boolean {
+        return tree.packageName == "android" && tree.nodes.any { it.clickable && it.label.isBlank() }
+    }
+
+    private fun whatsappFastPathAction(
+        tree: ScreenTree,
+        targetContact: String?,
+        draft: String?,
+        lastFastTypedKey: String?,
+    ): Action? {
+        if (tree.packageName != "com.whatsapp") return null
+        val wantContact = targetContact?.trim().orEmpty()
+        val wantDraft = draft?.trim().orEmpty()
+        if (wantContact.length < 2 || wantDraft.isEmpty()) return null
+        val openContact = currentWhatsAppOpenContact(tree, null) ?: return null
+        if (!matchesContactTitle(openContact, wantContact)) return null
+        val entry = tree.nodes.firstOrNull { it.editable && it.viewId?.endsWith(":id/entry") == true } ?: return null
+        if (entry.label.trim() == wantDraft) {
+            val send = tree.nodes.firstOrNull { it.clickable && it.viewId?.endsWith(":id/send") == true } ?: return null
+            return Action.Tap(send.id)
+        }
+        val key = "${wantContact.lowercase()}|$wantDraft"
+        return if (lastFastTypedKey == key) null else Action.Type(entry.id, wantDraft)
+    }
+
+    private fun isMatchingWhatsAppHeaderTap(
+        tree: ScreenTree,
+        snapshot: ScreenNode?,
+        openContact: String?,
+        targetContact: String?,
+    ): Boolean {
+        if (tree.packageName != "com.whatsapp" || snapshot == null) return false
+        val vid = snapshot.viewId?.lowercase().orEmpty()
+        val isHeader = vid.endsWith(":id/conversation_contact") || vid.endsWith(":id/contact_photo_view")
+        if (!isHeader) return false
+        val want = targetContact?.trim().orEmpty()
+        val cur = openContact?.trim().orEmpty()
+        return cur.isNotEmpty() && (want.isEmpty() || matchesContactTitle(cur, want))
     }
 
     private fun currentWhatsAppOpenContact(tree: ScreenTree, snapshot: ScreenNode?): String? {

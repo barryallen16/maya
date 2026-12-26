@@ -62,4 +62,12 @@ class ContactMatcherTest {
         assertTrue(ContactMatcher.match("Message panni verifying check pandradha appadinnu sollittu.", contacts).matchedNames.isEmpty())
         assertTrue(ContactMatcher.match("wifi-ku vandhu Diya", contacts).matchedNames.isEmpty())
     }
+
+    @Test
+    fun reusesPrebuiltIndexWithIdenticalResults() {
+        val index = ContactMatcher.buildIndex(listOf("Vikram", "Naga", "Sai Krishna"))
+        val res = ContactMatcher.match("vikkram-ku hi sollu", index)
+        assertEquals("Vikram-ku hi sollu", res.correctedText)
+        assertEquals(listOf("Vikram"), res.matchedNames)
+    }
 }

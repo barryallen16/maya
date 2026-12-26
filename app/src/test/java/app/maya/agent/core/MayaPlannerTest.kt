@@ -67,4 +67,16 @@ class MayaPlannerTest {
         assertTrue(prompt.contains("<contacts>\nVikram\n</contacts>"))
         assertTrue(prompt.contains("<foreground>\ncom.whatsapp\n</foreground>"))
     }
+
+    @Test
+    fun includesOriginalRequestWhenClarifying() {
+        val prompt = MayaPlanner.buildUserPrompt(
+            utterance = "Vikram.",
+            sessionSummary = "maya: Yaarukku?",
+            matchedContacts = listOf("Vikram"),
+            foregroundPackage = "com.android.launcher",
+            originalRequest = "Veettukke vandhuttanaannu kelu.",
+        )
+        assertTrue(prompt.contains("<original_request>\nVeettukke vandhuttanaannu kelu.\n</original_request>"))
+    }
 }

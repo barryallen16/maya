@@ -91,6 +91,12 @@ class MayaService : AccessibilityService() {
     private var cachedDeviceContacts: List<String> = emptyList()
 
     @Volatile
+    private var cachedContactIndex: ContactMatcher.ContactIndex? = null
+
+    @Volatile
+    private var cachedIndexSavedKey: String = ""
+
+    @Volatile
     private var contactsCachedAtMs: Long = 0L
 
     override fun onServiceConnected() {
@@ -448,8 +454,19 @@ class MayaService : AccessibilityService() {
         }
         val list = names.toList()
         cachedDeviceContacts = list
+        cachedContactIndex = null
         contactsCachedAtMs = now
         return list
+    }
+
+    private fun readContactIndex(savedContacts: Set<String>, deviceContacts: List<String>): ContactMatcher.ContactIndex {
+        val savedKey = savedContacts.sortedBy { it.lowercase() }.joinToString("|")
+        val existing = cachedContactIndex
+        if (existing != null && cachedIndexSavedKey == savedKey) return existing
+        val built = ContactMatcher.buildIndex(savedContacts.toList() + deviceContacts)
+        cachedContactIndex = built
+        cachedIndexSavedKey = savedKey
+        return built
     }
 
     private fun readExtraSensitiveApps(): Set<String> =
@@ -520,12 +537,11 @@ class MayaService : AccessibilityService() {
                         break
                     }
                     val launchableApps = currentExecutor.listLaunchableApps()
-                    val canMatchContacts = flowState is FlowState.DraftingMessage ||
-                        flowState is FlowState.EditingDraft ||
-                        shouldMatchContacts(utterance, launchableApps)
+                    val canMatchContacts = ConversationFlow.needsContactMatch(flowState, utterance) &&
+                        (flowState is FlowState.DraftingMessage || flowState is FlowState.EditingDraft || shouldMatchContacts(utterance, launchableApps))
                     val deviceContacts = if (canMatchContacts) readDeviceContacts() else emptyList()
                     val contactMatch = if (canMatchContacts && (deviceContacts.isNotEmpty() || savedContacts.isNotEmpty())) {
-                        ContactMatcher.match(utterance, savedContacts.toList() + deviceContacts)
+                        ContactMatcher.match(utterance, readContactIndex(savedContacts, deviceContacts))
                     } else {
                         app.maya.agent.core.ContactMatchResult(utterance, emptyList())
                     }
@@ -550,9 +566,10 @@ class MayaService : AccessibilityService() {
                                     apiKey = apiKey,
                                     cardText = action.question,
                                     spokenText = action.question,
-                                    savedContacts = savedContacts,
+                                    savedContacts = if ((action.nextState as? FlowState.DraftingMessage)?.contact == null) savedContacts else emptySet(),
                                     epoch = epoch,
                                     wantsSpeech = wantsSpeech,
+                                    includeAppKeyterms = false,
                                 )
                                 if (stopped.get() || !session.isCurrentEpoch(epoch)) {
                                     finalResult = LoopResult("stopped", 0, "Stopped")
@@ -637,13 +654,16 @@ class MayaService : AccessibilityService() {
                         val fgPkg = currentExecutor.currentPackageName()
                         val screenSummary = if (fgPkg == "com.whatsapp") "" else buildScreenSummary(currentExecutor)
                         val plannerStart = System.currentTimeMillis()
+                        val originalReq = (flowState as? FlowState.ClarifyingPlan)?.originalUtterance?.takeIf { it.isNotBlank() }
+                        val maxRecent = if (originalReq != null) 3 else 2
                         val plannerPrompt = MayaPlanner.buildUserPrompt(
                             utterance = utterance,
-                            sessionSummary = session.formatForPrompt(maxRecentTurns = 2),
+                            sessionSummary = session.formatForPrompt(maxRecentTurns = maxRecent),
                             matchedContacts = contactMatch.matchedNames,
                             foregroundPackage = fgPkg,
                             activeDraftOverride = if (revisionCount > 0) session.activeDraft else null,
                             screenSummary = screenSummary,
+                            originalRequest = originalReq,
                         )
                         RawLog.log("planner_req", "epoch=$epoch fg=$fgPkg rev=$revisionCount prompt=\n$plannerPrompt")
                         val decision = try {
@@ -738,7 +758,8 @@ class MayaService : AccessibilityService() {
                                 break
                             }
                             val promptText = ConversationFlow.formatAskSpeech(resolvedDecision.question, resolvedDecision.candidates)
-                            flowState = FlowState.ClarifyingPlan(promptText)
+                            val carriedOrigin = (flowState as? FlowState.ClarifyingPlan)?.originalUtterance?.takeIf { it.isNotBlank() } ?: utterance
+                            flowState = FlowState.ClarifyingPlan(promptText, originalUtterance = carriedOrigin)
                             session.recordMaya(promptText)
                             val answer = promptAndListenUser(
                                 overlayCtrl = currentOverlay,
@@ -749,6 +770,7 @@ class MayaService : AccessibilityService() {
                                 savedContacts = savedContacts,
                                 epoch = epoch,
                                 wantsSpeech = wantsSpeech,
+                                includeAppKeyterms = false,
                             )
                             if (stopped.get() || !session.isCurrentEpoch(epoch)) {
                                 finalResult = LoopResult("stopped", 0, "Stopped")
@@ -807,15 +829,17 @@ class MayaService : AccessibilityService() {
                                 session.nextClarify()
                                 flowState = gateAsk.nextState
                                 session.recordMaya(gateAsk.question)
+                                val wantContactHint = (gateAsk.nextState as? FlowState.DraftingMessage)?.contact == null
                                 val answer = promptAndListenUser(
                                     overlayCtrl = currentOverlay,
                                     client = client,
                                     apiKey = apiKey,
                                     cardText = gateAsk.question,
                                     spokenText = gateAsk.question,
-                                    savedContacts = savedContacts,
+                                    savedContacts = if (wantContactHint) savedContacts else emptySet(),
                                     epoch = epoch,
                                     wantsSpeech = wantsSpeech,
+                                    includeAppKeyterms = false,
                                 )
                                 if (stopped.get() || !session.isCurrentEpoch(epoch)) {
                                     finalResult = LoopResult("stopped", 0, "Stopped")
@@ -837,6 +861,7 @@ class MayaService : AccessibilityService() {
                                 finalResult = LoopResult("needs_input", 0, gateNeedsInput)
                                 break
                             }
+                            flowState = FlowState.Idle
                             session.setPendingTasks(gatedTasks)
                             if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get() && session.isCurrentEpoch(epoch)) {
                                 speechSeq.incrementAndGet()
@@ -1293,6 +1318,7 @@ class MayaService : AccessibilityService() {
         savedContacts: Set<String>,
         epoch: Long,
         wantsSpeech: Boolean,
+        includeAppKeyterms: Boolean = true,
     ): String? {
         if (stopped.get() || !session.isCurrentEpoch(epoch)) return null
         val canRecord = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -1333,6 +1359,7 @@ class MayaService : AccessibilityService() {
                 maxDurationMs = 8_000L,
                 noSpeechTimeoutMs = 5_500L,
                 silenceStopMs = SHORT_SILENCE_STOP_MS,
+                includeAppKeyterms = includeAppKeyterms,
                 isCancelled = {
                     stopped.get() || !session.isCurrentEpoch(epoch) ||
                         (overlayCtrl != null && overlayCtrl.wasCancelPressed())
@@ -1384,6 +1411,7 @@ class MayaService : AccessibilityService() {
         maxDurationMs: Long,
         noSpeechTimeoutMs: Long,
         silenceStopMs: Long = 1_100L,
+        includeAppKeyterms: Boolean = true,
         isCancelled: () -> Boolean,
         logPrefix: String,
     ): String? {
@@ -1400,8 +1428,13 @@ class MayaService : AccessibilityService() {
         RawLog.log("${logPrefix}_mic", "end bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName}")
         if (audio == null || isCancelled()) return null
         return runCatching {
-            val text = client.transcribe(audio.wav, mode = "translit", keyterms = buildSttKeyterms(savedContacts))
-            RawLog.log("${logPrefix}_stt", "chars=${text.length} text=\"$text\"")
+            val keyterms = if (includeAppKeyterms) {
+                buildSttKeyterms(savedContacts)
+            } else {
+                savedContacts.map { it.trim() }.filter { it.length in 2..64 }.distinctBy { it.lowercase() }.take(50)
+            }
+            val text = client.transcribe(audio.wav, mode = "translit", keyterms = keyterms)
+            RawLog.log("${logPrefix}_stt", "chars=${text.length} keyterms=${keyterms.size} text=\"$text\"")
             text.trim()
         }.onFailure { err ->
             RawLog.log("${logPrefix}_stt", "error type=${err.javaClass.simpleName} msg=${err.message}")
@@ -1587,10 +1620,11 @@ class MayaService : AccessibilityService() {
                 audioIO.playTone(AudioIO.Tone.LISTEN_START)
                 val text = captureAndTranscribe(
                     client = client,
-                    savedContacts = savedContacts,
+                    savedContacts = emptySet(),
                     maxDurationMs = 8_000L,
                     noSpeechTimeoutMs = 5_000L,
                     silenceStopMs = SHORT_SILENCE_STOP_MS,
+                    includeAppKeyterms = false,
                     isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) },
                     logPrefix = "revise",
                 )?.takeIf { it.isNotBlank() } ?: return ConfirmOutcome.Deny
@@ -1697,10 +1731,11 @@ class MayaService : AccessibilityService() {
         val body = lines.getOrNull(1).orEmpty().replace("\"", "").trim()
         val hasRecipient = recipient.isNotEmpty() && !recipient.equals("chat", ignoreCase = true)
         val hasBody = body.isNotEmpty() && !body.equals("this message", ignoreCase = true)
+        val sep = if (body.endsWith(".") || body.endsWith("!") || body.endsWith("?")) " " else ". "
         return when {
-            hasRecipient && hasBody -> "$recipient: $body. Send, cancel, change?"
+            hasRecipient && hasBody -> "$recipient: $body${sep}Send, cancel, change?"
             hasRecipient -> "$recipient-க்கு send?"
-            hasBody -> "$body. Send, cancel, change?"
+            hasBody -> "$body${sep}Send, cancel, change?"
             else -> "Send, cancel, change?"
         }
     }
@@ -2021,8 +2056,8 @@ class MayaService : AccessibilityService() {
         private const val VISION_JPEG_QUALITY = 75
         private const val MAX_DEVICE_CONTACTS = 5000
         private val STT_KEYTERMS = listOf(
-            "YouTube", "WhatsApp", "Instagram", "Rapido", "Spotify",
-            "Messages", "Chrome", "Play Store", "Maya", "Settings", "Wi-Fi",
+            "YouTube", "WhatsApp", "Instagram", "Spotify",
+            "Messages", "Chrome", "Play Store", "Settings", "Wi-Fi",
         )
         private val CONFIRM_KEYTERMS = listOf("allow", "yes", "ok", "send", "cancel", "no", "stop", "wrong", "wait")
 

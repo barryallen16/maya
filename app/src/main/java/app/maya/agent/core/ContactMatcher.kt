@@ -30,8 +30,15 @@ object ContactMatcher {
     private val SUFFIX_REGEX = Regex("^([\\p{L}\\s]+?)(-(?:kku|kitta|kita|oda|od|ku|ke|ko|se|ki|ka|la|le|nu|na)|(?:kku|kitta|ku))$", RegexOption.IGNORE_CASE)
     private val WORD_REGEX = Regex("[\\p{L}]+(?:-[\\p{L}]+)?")
 
-    fun match(text: String, contacts: List<String>): ContactMatchResult {
-        if (text.isBlank() || contacts.isEmpty()) return ContactMatchResult(text, emptyList())
+    class ContactIndex internal constructor(
+        internal val singleContacts: List<IndexedContact>,
+        internal val multiContacts: List<IndexedContact>,
+    ) {
+        val isEmpty: Boolean get() = singleContacts.isEmpty() && multiContacts.isEmpty()
+    }
+
+    fun buildIndex(contacts: List<String>): ContactIndex {
+        if (contacts.isEmpty()) return ContactIndex(emptyList(), emptyList())
         val indexed = contacts
             .map { it.trim() }
             .filter { it.length in 2..64 }
@@ -41,10 +48,21 @@ object ContactMatcher {
                 if (cleanLower.length < 2) null
                 else IndexedContact(display, cleanLower, phonetic(cleanLower), cleanLower.split(' ').size)
             }
-        if (indexed.isEmpty()) return ContactMatchResult(text, emptyList())
+        return ContactIndex(
+            singleContacts = indexed.filter { it.wordCount == 1 },
+            multiContacts = indexed.filter { it.wordCount in 2..3 },
+        )
+    }
 
-        val singleContacts = indexed.filter { it.wordCount == 1 }
-        val multiContacts = indexed.filter { it.wordCount in 2..3 }
+    fun match(text: String, contacts: List<String>): ContactMatchResult {
+        if (text.isBlank() || contacts.isEmpty()) return ContactMatchResult(text, emptyList())
+        return match(text, buildIndex(contacts))
+    }
+
+    fun match(text: String, index: ContactIndex): ContactMatchResult {
+        if (text.isBlank() || index.isEmpty) return ContactMatchResult(text, emptyList())
+        val singleContacts = index.singleContacts
+        val multiContacts = index.multiContacts
         val tokens = WORD_REGEX.findAll(text).toList()
         if (tokens.isEmpty()) return ContactMatchResult(text, emptyList())
 
@@ -194,7 +212,7 @@ object ContactMatcher {
         return prev[b.length]
     }
 
-    private data class IndexedContact(
+    internal data class IndexedContact(
         val display: String,
         val lower: String,
         val phonetic: String,

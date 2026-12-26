@@ -89,4 +89,14 @@ class ConversationFlowTest {
             ConversationFlow.formatAskSpeech("Endha Vikram?", listOf("Vikram Home", "Vikram Work")),
         )
     }
+
+    @Test
+    fun skipsContactMatchingOnPureBodyAndBareEditTurns() {
+        assertFalse(ConversationFlow.needsContactMatch(FlowState.DraftingMessage(contact = "Naga", draft = null), "Thoongittiya?"))
+        assertTrue(ConversationFlow.needsContactMatch(FlowState.DraftingMessage(contact = null, draft = null), "Vikram."))
+        assertFalse(ConversationFlow.needsContactMatch(FlowState.EditingDraft("Vikram", "old"), "Change."))
+        assertFalse(ConversationFlow.needsContactMatch(FlowState.EditingDraft("Vikram", "old"), "Vandhuttiya?"))
+        assertTrue(ConversationFlow.needsContactMatch(FlowState.EditingDraft("Vikram", "old"), "Send to Naga instead"))
+        assertTrue(ConversationFlow.needsContactMatch(FlowState.ClarifyingPlan("Yaarukku?", "Veettukku vandhuttana?"), "Vikram."))
+    }
 }

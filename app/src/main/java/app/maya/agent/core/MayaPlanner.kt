@@ -44,12 +44,15 @@ object MayaPlanner {
         foregroundPackage: String,
         activeDraftOverride: String? = null,
         screenSummary: String = "",
+        originalRequest: String? = null,
     ): String {
         val contacts = if (matchedContacts.isEmpty()) "none" else matchedContacts.joinToString(", ")
         val fg = foregroundPackage.ifBlank { "unknown" }
         val screen = screenSummary.trim().takeIf { it.isNotEmpty() }?.let { "\n<screen_summary>\n$it\n</screen_summary>" }.orEmpty()
+        val original = originalRequest?.trim()?.takeIf { it.isNotEmpty() && !it.equals(utterance.trim(), ignoreCase = true) }
+            ?.let { "\n<original_request>\n$it\n</original_request>" }.orEmpty()
         val extra = activeDraftOverride?.takeIf { it.isNotBlank() }?.let { "\n<revision_draft>\n$it\n</revision_draft>" }.orEmpty()
-        return "<utterance>\n${utterance.trim()}\n</utterance>\n" +
+        return "<utterance>\n${utterance.trim()}\n</utterance>$original\n" +
             "<session>\n${sessionSummary.ifBlank { "none" }}\n</session>\n" +
             "<contacts>\n$contacts\n</contacts>\n" +
             "<foreground>\n$fg\n</foreground>$screen$extra"

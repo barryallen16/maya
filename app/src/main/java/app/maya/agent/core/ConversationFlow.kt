@@ -16,6 +16,7 @@ sealed class FlowState {
     ) : FlowState()
     data class ClarifyingPlan(
         val question: String,
+        val originalUtterance: String = "",
         val clarifyLeft: Int = ConversationFlow.DEFAULT_CLARIFY_LEFT,
     ) : FlowState()
 }
@@ -143,6 +144,17 @@ object ConversationFlow {
             return true
         }
         return false
+    }
+
+    fun needsContactMatch(state: FlowState, utterance: String): Boolean {
+        return when (state) {
+            is FlowState.DraftingMessage -> state.contact == null
+            is FlowState.EditingDraft -> {
+                val lower = normalize(utterance)
+                SWITCH_CONTACT_CUES.any { lower.contains(it) }
+            }
+            FlowState.Idle, is FlowState.ClarifyingPlan -> true
+        }
     }
 
     fun formatAskSpeech(question: String, candidates: List<String>): String {
