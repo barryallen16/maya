@@ -95,6 +95,18 @@ class ConversationSession(
     }
 
     @Synchronized
+    fun resetAll() {
+        turns.clear()
+        pendingTasks.clear()
+        activeApp = null
+        activeContact = null
+        activeDraft = null
+        lastOutcome = null
+        clarifyCount = 0
+        lastActivityMs = 0L
+    }
+
+    @Synchronized
     fun updateContext(
         app: String? = activeApp,
         contact: String? = activeContact,
@@ -162,7 +174,7 @@ class ConversationSession(
     private fun sanitize(text: String): String = text.replace('<', ' ').replace('>', ' ').trim().take(MAX_TURN_CHARS)
 
     @Synchronized
-    fun formatForPrompt(): String {
+    fun formatForPrompt(maxRecentTurns: Int = maxTurns): String {
         expireIfIdle()
         val lines = mutableListOf<String>()
         if (activeApp != null) lines.add("activeApp: ${sanitize(activeApp!!)}")
@@ -171,7 +183,7 @@ class ConversationSession(
         if (lastOutcome != null) lines.add("lastOutcome: ${sanitize(lastOutcome!!)}")
         if (turns.isNotEmpty()) {
             lines.add("recentTurns:")
-            turns.forEach { turn ->
+            turns.takeLast(maxRecentTurns.coerceAtLeast(1)).forEach { turn ->
                 lines.add("- ${turn.role}: ${sanitize(turn.text)}")
             }
         }

@@ -34,7 +34,10 @@ import app.maya.agent.core.AgentRuntime
 import app.maya.agent.core.AppMatcher
 import app.maya.agent.core.ConfirmOutcome
 import app.maya.agent.core.ContactMatcher
+import app.maya.agent.core.ConversationFlow
 import app.maya.agent.core.ConversationSession
+import app.maya.agent.core.FlowAction
+import app.maya.agent.core.FlowState
 import app.maya.agent.core.LoopResult
 import app.maya.agent.core.MayaPlanner
 import app.maya.agent.core.PlanDecision
@@ -83,6 +86,12 @@ class MayaService : AccessibilityService() {
 
     @Volatile
     private var activeSpeechClient: SarvamClient? = null
+
+    @Volatile
+    private var cachedDeviceContacts: List<String> = emptyList()
+
+    @Volatile
+    private var contactsCachedAtMs: Long = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -415,6 +424,10 @@ class MayaService : AccessibilityService() {
         if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
             return emptyList()
         }
+        val now = System.currentTimeMillis()
+        if (cachedDeviceContacts.isNotEmpty() && now - contactsCachedAtMs < CONTACTS_CACHE_TTL_MS) {
+            return cachedDeviceContacts
+        }
         val names = LinkedHashSet<String>()
         runCatching {
             contentResolver.query(
@@ -433,7 +446,10 @@ class MayaService : AccessibilityService() {
                 }
             }
         }
-        return names.toList()
+        val list = names.toList()
+        cachedDeviceContacts = list
+        contactsCachedAtMs = now
+        return list
     }
 
     private fun readExtraSensitiveApps(): Set<String> =
@@ -490,6 +506,7 @@ class MayaService : AccessibilityService() {
             var epoch = initialEpoch
             var utterance = goal
             var revisionCount = 0
+            var flowState: FlowState = FlowState.Idle
             var finalResult = LoopResult("stopped", 0, "Stopped")
             var lockedAlreadyHandled = false
             var alreadySpokeFinal = false
@@ -497,34 +514,84 @@ class MayaService : AccessibilityService() {
             try {
                 while (!stopped.get() && session.isCurrentEpoch(epoch)) {
                     activeClient = client
-                    if (revisionCount > 0 && isBareEditUtterance(utterance)) {
-                        val promptText = "Enna maathanum?"
-                        session.recordMaya(promptText)
-                        val answer = promptAndListenUser(
-                            overlayCtrl = currentOverlay,
-                            client = client,
-                            apiKey = apiKey,
-                            cardText = promptText,
-                            spokenText = promptText,
-                            savedContacts = savedContacts,
-                            epoch = epoch,
-                            wantsSpeech = wantsSpeech,
-                        )
-                        if (stopped.get() || !session.isCurrentEpoch(epoch)) {
-                            finalResult = LoopResult("stopped", 0, "Stopped")
-                            break
-                        }
-                        if (answer.isNullOrBlank()) {
-                            finalResult = LoopResult("needs_input", 0, promptText)
-                            alreadySpokeFinal = true
-                            break
-                        }
-                        session.recordUser(answer)
-                        utterance = answer
-                        epoch = session.bumpEpoch()
-                        continue
+                    if (ConversationFlow.isCancelOrStop(utterance)) {
+                        session.resetAll()
+                        finalResult = LoopResult("denied", 0, "Cancelled")
+                        break
                     }
-                    val directQuick = QuickIntents.match(utterance)
+                    val launchableApps = currentExecutor.listLaunchableApps()
+                    val canMatchContacts = flowState is FlowState.DraftingMessage ||
+                        flowState is FlowState.EditingDraft ||
+                        shouldMatchContacts(utterance, launchableApps)
+                    val deviceContacts = if (canMatchContacts) readDeviceContacts() else emptyList()
+                    val contactMatch = if (canMatchContacts && (deviceContacts.isNotEmpty() || savedContacts.isNotEmpty())) {
+                        ContactMatcher.match(utterance, savedContacts.toList() + deviceContacts)
+                    } else {
+                        app.maya.agent.core.ContactMatchResult(utterance, emptyList())
+                    }
+                    if (deviceContacts.isNotEmpty() || contactMatch.matchedNames.isNotEmpty()) {
+                        RawLog.log("contacts", "localCount=${deviceContacts.size} matched=${contactMatch.matchedNames} corrected=\"${contactMatch.correctedText}\"")
+                    }
+
+                    var directMessageDecision: PlanDecision.RunTasks? = null
+                    if (flowState is FlowState.DraftingMessage || flowState is FlowState.EditingDraft) {
+                        when (val action = ConversationFlow.reduce(flowState, utterance, contactMatch.matchedNames)) {
+                            FlowAction.CancelAndReset -> {
+                                session.resetAll()
+                                finalResult = LoopResult("denied", 0, "Cancelled")
+                                break
+                            }
+                            is FlowAction.Ask -> {
+                                flowState = action.nextState
+                                session.recordMaya(action.question)
+                                val answer = promptAndListenUser(
+                                    overlayCtrl = currentOverlay,
+                                    client = client,
+                                    apiKey = apiKey,
+                                    cardText = action.question,
+                                    spokenText = action.question,
+                                    savedContacts = savedContacts,
+                                    epoch = epoch,
+                                    wantsSpeech = wantsSpeech,
+                                )
+                                if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+                                    finalResult = LoopResult("stopped", 0, "Stopped")
+                                    break
+                                }
+                                if (answer.isNullOrBlank()) {
+                                    finalResult = LoopResult("needs_input", 0, action.question)
+                                    alreadySpokeFinal = true
+                                    break
+                                }
+                                session.recordUser(answer)
+                                utterance = answer
+                                epoch = session.bumpEpoch()
+                                continue
+                            }
+                            is FlowAction.NeedsInput -> {
+                                session.resetAll()
+                                finalResult = LoopResult("needs_input", 0, action.question)
+                                break
+                            }
+                            is FlowAction.RunMessage -> {
+                                flowState = FlowState.Idle
+                                directMessageDecision = PlanDecision.RunTasks(
+                                    tasks = listOf(
+                                        PlannedTask(
+                                            goal = "Send message to ${action.contact} on ${action.app}",
+                                            app = action.app,
+                                            contact = action.contact,
+                                            draft = action.draft,
+                                        ),
+                                    ),
+                                    spokenAck = "Sari, anuppuren.",
+                                )
+                            }
+                            is FlowAction.Plan -> Unit
+                        }
+                    }
+
+                    val directQuick = if (directMessageDecision == null) QuickIntents.match(utterance) else null
                     if (directQuick != null) {
                         if (directQuick is QuickCommand.OpenSettings && !ensureUnlocked()) {
                             lockedAlreadyHandled = true
@@ -546,6 +613,7 @@ class MayaService : AccessibilityService() {
                                 if (followUp != null && !stopped.get()) {
                                     epoch = session.bumpEpoch()
                                     revisionCount = 0
+                                    flowState = FlowState.Idle
                                     session.resetClarify()
                                     session.recordUser(followUp)
                                     utterance = followUp
@@ -558,129 +626,105 @@ class MayaService : AccessibilityService() {
                         }
                     }
 
-                    if (apiKey.isEmpty()) {
+                    if (directMessageDecision == null && apiKey.isEmpty()) {
                         finalResult = LoopResult("parse_error", 0, "Missing Sarvam API key")
                         break
                     }
 
-                    val launchableApps = currentExecutor.listLaunchableApps()
-                    val deviceContacts = if (shouldMatchContacts(utterance, launchableApps)) readDeviceContacts() else emptyList()
-                    val contactMatch = if (deviceContacts.isNotEmpty() || savedContacts.isNotEmpty()) {
-                        if (shouldMatchContacts(utterance, launchableApps)) {
-                            ContactMatcher.match(utterance, savedContacts.toList() + deviceContacts)
-                        } else {
-                            app.maya.agent.core.ContactMatchResult(utterance, emptyList())
-                        }
+                    val resolvedDecision = if (directMessageDecision != null) {
+                        directMessageDecision
                     } else {
-                        app.maya.agent.core.ContactMatchResult(utterance, emptyList())
-                    }
-                    if (deviceContacts.isNotEmpty() || contactMatch.matchedNames.isNotEmpty()) {
-                        RawLog.log("contacts", "localCount=${deviceContacts.size} matched=${contactMatch.matchedNames} corrected=\"${contactMatch.correctedText}\"")
-                    }
-
-                    val fgPkg = currentExecutor.currentPackageName()
-                    val screenSummary = buildScreenSummary(currentExecutor)
-                    val plannerStart = System.currentTimeMillis()
-                    val plannerPrompt = MayaPlanner.buildUserPrompt(
-                        utterance = utterance,
-                        sessionSummary = session.formatForPrompt(),
-                        matchedContacts = contactMatch.matchedNames,
-                        foregroundPackage = fgPkg,
-                        activeDraftOverride = if (revisionCount > 0) session.activeDraft else null,
-                        screenSummary = screenSummary,
-                    )
-                    RawLog.log("planner_req", "epoch=$epoch fg=$fgPkg rev=$revisionCount prompt=\n$plannerPrompt")
-                    val decision = try {
-                        var rawPlan: String
-                        try {
-                            rawPlan = client.chat(
-                                MayaPlanner.SYSTEM_PROMPT,
-                                plannerPrompt,
-                                model = SarvamClient.MODEL_CONVERSATIONS,
-                                maxTokens = MayaPlanner.MAX_TOKENS,
-                                disableReasoning = true,
-                            )
+                        val fgPkg = currentExecutor.currentPackageName()
+                        val screenSummary = if (fgPkg == "com.whatsapp") "" else buildScreenSummary(currentExecutor)
+                        val plannerStart = System.currentTimeMillis()
+                        val plannerPrompt = MayaPlanner.buildUserPrompt(
+                            utterance = utterance,
+                            sessionSummary = session.formatForPrompt(maxRecentTurns = 2),
+                            matchedContacts = contactMatch.matchedNames,
+                            foregroundPackage = fgPkg,
+                            activeDraftOverride = if (revisionCount > 0) session.activeDraft else null,
+                            screenSummary = screenSummary,
+                        )
+                        RawLog.log("planner_req", "epoch=$epoch fg=$fgPkg rev=$revisionCount prompt=\n$plannerPrompt")
+                        val decision = try {
+                            val rawPlan = callPlannerChat(client, plannerPrompt, epoch)
+                            val planMs = System.currentTimeMillis() - plannerStart
+                            pushModelTrace("planner ${planMs}ms")
+                            val parsed = MayaPlanner.parse(rawPlan)
+                            RawLog.log("planner_res", "ms=$planMs type=${parsed?.javaClass?.simpleName ?: "null"} parsed=$parsed raw=\n$rawPlan")
+                            parsed
                         } catch (e: SarvamException) {
-                            if (e.statusCode == 502 && e.message == "truncated reply" && !stopped.get() && session.isCurrentEpoch(epoch)) {
-                                RawLog.log("planner", "truncate_retry")
-                                rawPlan = client.chat(
-                                    MayaPlanner.SYSTEM_PROMPT,
-                                    plannerPrompt,
-                                    model = SarvamClient.MODEL_CONVERSATIONS,
-                                    maxTokens = MayaPlanner.MAX_TOKENS,
-                                    disableReasoning = true,
+                            if (e.statusCode == 499 || stopped.get() || !session.isCurrentEpoch(epoch)) {
+                                finalResult = LoopResult("stopped", 0, "Stopped")
+                            } else {
+                                finalResult = LoopResult("api_error", 0, "Sarvam API ${e.statusCode}")
+                            }
+                            RawLog.log("planner", "error status=${e.statusCode} msg=${e.message}")
+                            break
+                        } catch (_: UnknownHostException) {
+                            finalResult = LoopResult("offline", 0, "No internet connection")
+                            RawLog.log("planner", "error offline")
+                            break
+                        } catch (e: Exception) {
+                            finalResult = if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+                                LoopResult("stopped", 0, "Stopped")
+                            } else {
+                                LoopResult("api_error", 0, e.message?.take(60) ?: "Request failed")
+                            }
+                            RawLog.log("planner", "error type=${e.javaClass.simpleName} msg=${e.message}")
+                            break
+                        }
+
+                        if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+                            finalResult = LoopResult("stopped", 0, "Stopped")
+                            break
+                        }
+
+                        val rawDecision = decision ?: run {
+                            if (revisionCount > 0) {
+                                PlanDecision.Ask("Enna maathanum? Konjam clear-a sollunga.")
+                            } else if (contactMatch.matchedNames.size == 1 || !looksLikeAmbiguousMessage(utterance)) {
+                                PlanDecision.RunTasks(
+                                    listOf(
+                                        PlannedTask(
+                                            goal = contactMatch.correctedText,
+                                            contact = contactMatch.matchedNames.singleOrNull(),
+                                        ),
+                                    ),
                                 )
                             } else {
-                                throw e
+                                PlanDecision.Ask("Puriyala, konjam detail-a sollunga?")
                             }
                         }
-                        val planMs = System.currentTimeMillis() - plannerStart
-                        pushModelTrace("planner ${planMs}ms")
-                        val parsed = MayaPlanner.parse(rawPlan)
-                        RawLog.log("planner_res", "ms=$planMs type=${parsed?.javaClass?.simpleName ?: "null"} parsed=$parsed raw=\n$rawPlan")
-                        parsed
-                    } catch (e: SarvamException) {
-                        if (e.statusCode == 499 || stopped.get() || !session.isCurrentEpoch(epoch)) {
-                            finalResult = LoopResult("stopped", 0, "Stopped")
-                        } else {
-                            finalResult = LoopResult("api_error", 0, "Sarvam API ${e.statusCode}")
-                        }
-                        RawLog.log("planner", "error status=${e.statusCode} msg=${e.message}")
-                        break
-                    } catch (_: UnknownHostException) {
-                        finalResult = LoopResult("offline", 0, "No internet connection")
-                        RawLog.log("planner", "error offline")
-                        break
-                    } catch (e: Exception) {
-                        finalResult = if (stopped.get() || !session.isCurrentEpoch(epoch)) {
-                            LoopResult("stopped", 0, "Stopped")
-                        } else {
-                            LoopResult("api_error", 0, e.message?.take(60) ?: "Request failed")
-                        }
-                        RawLog.log("planner", "error type=${e.javaClass.simpleName} msg=${e.message}")
-                        break
+                        sanitizePlannerDecision(rawDecision, utterance, launchableApps)
                     }
-
-                    if (stopped.get() || !session.isCurrentEpoch(epoch)) {
-                        finalResult = LoopResult("stopped", 0, "Stopped")
-                        break
-                    }
-
-                    val rawDecision = decision ?: run {
-                        if (revisionCount > 0) {
-                            PlanDecision.Ask("Enna maathanum? Konjam clear-a sollunga.")
-                        } else if (contactMatch.matchedNames.size == 1 || !looksLikeAmbiguousMessage(utterance)) {
-                            PlanDecision.RunTasks(
-                                listOf(
-                                    PlannedTask(
-                                        goal = contactMatch.correctedText,
-                                        contact = contactMatch.matchedNames.singleOrNull(),
-                                    ),
-                                ),
-                            )
-                        } else {
-                            PlanDecision.Ask("Puriyala, konjam detail-a sollunga?")
-                        }
-                    }
-                    val resolvedDecision = sanitizePlannerDecision(rawDecision, utterance, launchableApps)
 
                     when (resolvedDecision) {
                         is PlanDecision.Reply -> {
-                            finalResult = LoopResult("done", 0, resolvedDecision.spoken)
-                            session.recordMaya(resolvedDecision.spoken)
-                            session.updateContext(outcome = resolvedDecision.spoken)
+                            val spokeCancel = ConversationFlow.isCancelOrStop(resolvedDecision.spoken) ||
+                                resolvedDecision.spoken.contains("cancel", ignoreCase = true)
+                            finalResult = LoopResult(if (spokeCancel) "denied" else "done", 0, resolvedDecision.spoken)
+                            if (spokeCancel) {
+                                session.resetAll()
+                            } else {
+                                session.recordMaya(resolvedDecision.spoken)
+                                session.updateContext(outcome = resolvedDecision.spoken)
+                            }
                             postTaskResult(currentOverlay, finalResult, null)
                             if (wantsSpeech && !stopped.get() && session.isCurrentEpoch(epoch)) {
                                 speakBlocking(apiKey, resolvedDecision.spoken, pace = CONFIRM_TTS_PACE)
-                                val followUp = listenFollowUpWindow(apiKey, savedContacts, epoch)
-                                if (followUp != null && !stopped.get()) {
-                                    epoch = session.bumpEpoch()
-                                    revisionCount = 0
-                                    session.resetClarify()
-                                    session.recordUser(followUp)
-                                    utterance = followUp
-                                    currentOverlay?.setMood(MascotMood.THINKING)
-                                    continue
+                                if (!spokeCancel) {
+                                    val followUp = listenFollowUpWindow(apiKey, savedContacts, epoch)
+                                    if (followUp != null && !stopped.get()) {
+                                        epoch = session.bumpEpoch()
+                                        revisionCount = 0
+                                        flowState = FlowState.Idle
+                                        session.resetClarify()
+                                        session.recordUser(followUp)
+                                        utterance = followUp
+                                        currentOverlay?.setMood(MascotMood.THINKING)
+                                        continue
+                                    }
                                 }
                             }
                             mainHandler.post { onFinished?.invoke(finalResult) }
@@ -688,11 +732,13 @@ class MayaService : AccessibilityService() {
                         }
                         is PlanDecision.Ask -> {
                             if (!session.nextClarify()) {
+                                session.resetAll()
                                 finalResult = LoopResult("needs_input", 0, resolvedDecision.question)
                                 alreadySpokeFinal = true
                                 break
                             }
-                            val promptText = formatAskText(resolvedDecision.question, resolvedDecision.candidates)
+                            val promptText = ConversationFlow.formatAskSpeech(resolvedDecision.question, resolvedDecision.candidates)
+                            flowState = FlowState.ClarifyingPlan(promptText)
                             session.recordMaya(promptText)
                             val answer = promptAndListenUser(
                                 overlayCtrl = currentOverlay,
@@ -709,7 +755,8 @@ class MayaService : AccessibilityService() {
                                 break
                             }
                             if (answer.isNullOrBlank()) {
-                                finalResult = LoopResult("needs_input", 0, resolvedDecision.question)
+                                session.resetAll()
+                                finalResult = LoopResult("needs_input", 0, promptText)
                                 alreadySpokeFinal = true
                                 break
                             }
@@ -719,7 +766,78 @@ class MayaService : AccessibilityService() {
                             continue
                         }
                         is PlanDecision.RunTasks -> {
-                            session.setPendingTasks(resolvedDecision.tasks)
+                            val gatedTasks = mutableListOf<PlannedTask>()
+                            var gateAsk: FlowAction.Ask? = null
+                            var gateNeedsInput: String? = null
+                            for (rawTask in resolvedDecision.tasks) {
+                                val goalLower = rawTask.goal.lowercase()
+                                val isReadOnlyWhatsApp = rawTask.contact.isNullOrBlank() && rawTask.draft.isNullOrBlank() &&
+                                    (goalLower.contains("unread") || goalLower.contains("read ") || goalLower.contains("check ") || goalLower == "open whatsapp")
+                                val isMsgTask = rawTask.quick == null && !isReadOnlyWhatsApp && (
+                                    rawTask.app.equals("whatsapp", ignoreCase = true) ||
+                                        (rawTask.app == null && looksLikeAmbiguousMessage(utterance))
+                                    )
+                                if (isMsgTask && directMessageDecision == null) {
+                                    when (val gated = ConversationFlow.gatePlannedMessage(rawTask, utterance, contactMatch.matchedNames, session.remainingClarify())) {
+                                        is FlowAction.Ask -> {
+                                            gateAsk = gated
+                                            break
+                                        }
+                                        is FlowAction.NeedsInput -> {
+                                            gateNeedsInput = gated.question
+                                            break
+                                        }
+                                        is FlowAction.RunMessage -> {
+                                            gatedTasks.add(
+                                                PlannedTask(
+                                                    goal = "Send message to ${gated.contact} on ${gated.app}",
+                                                    app = gated.app,
+                                                    contact = gated.contact,
+                                                    draft = gated.draft,
+                                                ),
+                                            )
+                                        }
+                                        else -> gatedTasks.add(rawTask)
+                                    }
+                                } else {
+                                    gatedTasks.add(rawTask)
+                                }
+                            }
+                            if (gateAsk != null) {
+                                session.nextClarify()
+                                flowState = gateAsk.nextState
+                                session.recordMaya(gateAsk.question)
+                                val answer = promptAndListenUser(
+                                    overlayCtrl = currentOverlay,
+                                    client = client,
+                                    apiKey = apiKey,
+                                    cardText = gateAsk.question,
+                                    spokenText = gateAsk.question,
+                                    savedContacts = savedContacts,
+                                    epoch = epoch,
+                                    wantsSpeech = wantsSpeech,
+                                )
+                                if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+                                    finalResult = LoopResult("stopped", 0, "Stopped")
+                                    break
+                                }
+                                if (answer.isNullOrBlank()) {
+                                    session.resetAll()
+                                    finalResult = LoopResult("needs_input", 0, gateAsk.question)
+                                    alreadySpokeFinal = true
+                                    break
+                                }
+                                session.recordUser(answer)
+                                utterance = answer
+                                epoch = session.bumpEpoch()
+                                continue
+                            }
+                            if (gateNeedsInput != null) {
+                                session.resetAll()
+                                finalResult = LoopResult("needs_input", 0, gateNeedsInput)
+                                break
+                            }
+                            session.setPendingTasks(gatedTasks)
                             if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get() && session.isCurrentEpoch(epoch)) {
                                 speechSeq.incrementAndGet()
                                 val ackText = resolvedDecision.spokenAck.ifBlank { "சரி, பண்றேன்." }
@@ -934,10 +1052,19 @@ class MayaService : AccessibilityService() {
                                     "revise" -> {
                                         if (revisionCount >= MAX_REVISE_LOOPS) {
                                             finalResult = LoopResult("denied", taskResult.steps, "Cancelled")
-                                            session.clearPendingTasks()
+                                            session.resetAll()
                                             break
                                         }
                                         revisionCount++
+                                        val editContact = resolvedExpectedContact ?: session.activeContact.orEmpty()
+                                        val editDraft = taskDraft ?: session.activeDraft.orEmpty()
+                                        if (editContact.isNotEmpty()) {
+                                            flowState = FlowState.EditingDraft(
+                                                contact = editContact,
+                                                oldDraft = editDraft,
+                                                app = task.app ?: "whatsapp",
+                                            )
+                                        }
                                         session.recordUser(taskResult.summary)
                                         session.clearPendingTasks()
                                         revisedNext = taskResult.summary
@@ -945,10 +1072,14 @@ class MayaService : AccessibilityService() {
                                     }
                                     "done" -> {
                                         completedSummary = taskResult.summary
-                                        session.updateContext(outcome = taskResult.summary)
+                                        if (isMessagingTask) {
+                                            session.resetAll()
+                                        } else {
+                                            session.updateContext(outcome = taskResult.summary)
+                                        }
                                     }
                                     else -> {
-                                        session.clearTaskContext()
+                                        session.resetAll()
                                         break
                                     }
                                 }
@@ -1042,27 +1173,49 @@ class MayaService : AccessibilityService() {
         }
     }
 
-    private fun formatAskText(question: String, candidates: List<String>): String {
-        val clean = question.trim()
-        if (candidates.size in 2..3) {
-            return "$clean (${candidates.joinToString(" / ")})"
+    private fun callPlannerChat(client: SarvamClient, plannerPrompt: String, epoch: Long): String {
+        return try {
+            try {
+                client.chat(
+                    MayaPlanner.SYSTEM_PROMPT,
+                    plannerPrompt,
+                    model = SarvamClient.MODEL_105B,
+                    maxTokens = MayaPlanner.MAX_TOKENS,
+                    disableReasoning = true,
+                )
+            } catch (e: SarvamException) {
+                if (e.statusCode == 502 && e.message == "truncated reply" && !stopped.get() && session.isCurrentEpoch(epoch)) {
+                    RawLog.log("planner", "truncate_retry model=105b")
+                    client.chat(
+                        MayaPlanner.SYSTEM_PROMPT,
+                        plannerPrompt,
+                        model = SarvamClient.MODEL_105B,
+                        maxTokens = MayaPlanner.MAX_TOKENS,
+                        disableReasoning = true,
+                    )
+                } else {
+                    throw e
+                }
+            }
+        } catch (e: SarvamException) {
+            if (e.statusCode == 400 && !stopped.get() && session.isCurrentEpoch(epoch)) {
+                RawLog.log("planner", "fallback_model=105b-conversations reason=400")
+                client.chat(
+                    MayaPlanner.SYSTEM_PROMPT,
+                    plannerPrompt,
+                    model = SarvamClient.MODEL_CONVERSATIONS,
+                    maxTokens = MayaPlanner.MAX_TOKENS,
+                    disableReasoning = true,
+                )
+            } else {
+                throw e
+            }
         }
-        return clean
     }
 
     private fun looksLikeAmbiguousMessage(text: String): Boolean {
         val lower = text.lowercase()
         return listOf("message", "msg", "whatsapp", "anuppu", "bhejo", "pampu", "tell ", "text ").any { lower.contains(it) }
-    }
-
-    private fun isBareEditUtterance(text: String): Boolean {
-        val tokens = text.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
-        if (tokens.isEmpty()) return false
-        val editOnly = setOf(
-            "change", "edit", "maathu", "maathunga", "modify", "update", "replace",
-            "no", "wait", "actually", "it", "that", "this", "draft", "message", "text",
-        )
-        return tokens.all { it in editOnly }
     }
 
     private fun shouldMatchContacts(text: String, apps: List<app.maya.agent.core.AppEntry>): Boolean {
@@ -1179,6 +1332,7 @@ class MayaService : AccessibilityService() {
                 savedContacts = savedContacts,
                 maxDurationMs = 8_000L,
                 noSpeechTimeoutMs = 5_500L,
+                silenceStopMs = SHORT_SILENCE_STOP_MS,
                 isCancelled = {
                     stopped.get() || !session.isCurrentEpoch(epoch) ||
                         (overlayCtrl != null && overlayCtrl.wasCancelPressed())
@@ -1211,10 +1365,11 @@ class MayaService : AccessibilityService() {
                 savedContacts = savedContacts,
                 maxDurationMs = 8_000L,
                 noSpeechTimeoutMs = FOLLOW_UP_WINDOW_MS,
+                silenceStopMs = SHORT_SILENCE_STOP_MS,
                 isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) },
                 logPrefix = "followup",
             )
-            raw?.takeIf { AppMatcher.isUsableCommand(it) }
+            raw?.takeIf { AppMatcher.isUsableCommand(it) && !ConversationFlow.isCancelOrStop(it) }
         } finally {
             if (activeClient === followClient) activeClient = prevClient
             if (!stopped.get() && session.isCurrentEpoch(epoch)) {
@@ -1228,6 +1383,7 @@ class MayaService : AccessibilityService() {
         savedContacts: Set<String>,
         maxDurationMs: Long,
         noSpeechTimeoutMs: Long,
+        silenceStopMs: Long = 1_100L,
         isCancelled: () -> Boolean,
         logPrefix: String,
     ): String? {
@@ -1236,6 +1392,7 @@ class MayaService : AccessibilityService() {
             context = this,
             maxDurationMs = maxDurationMs,
             noSpeechTimeoutMs = noSpeechTimeoutMs,
+            silenceStopMs = silenceStopMs,
             isCancelled = isCancelled,
             onStats = { RawLog.log("${logPrefix}_mic_stats", it) },
         )
@@ -1433,6 +1590,7 @@ class MayaService : AccessibilityService() {
                     savedContacts = savedContacts,
                     maxDurationMs = 8_000L,
                     noSpeechTimeoutMs = 5_000L,
+                    silenceStopMs = SHORT_SILENCE_STOP_MS,
                     isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) },
                     logPrefix = "revise",
                 )?.takeIf { it.isNotBlank() } ?: return ConfirmOutcome.Deny
@@ -1464,6 +1622,7 @@ class MayaService : AccessibilityService() {
             context = this,
             maxDurationMs = 5_500L,
             noSpeechTimeoutMs = 3_500L,
+            silenceStopMs = SHORT_SILENCE_STOP_MS,
             isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) || !overlayCtrl.isConfirmPending() },
             onStats = { RawLog.log("confirm_mic_stats", it) },
         )
@@ -1704,7 +1863,7 @@ class MayaService : AccessibilityService() {
         RawLog.log("stop", "requested running=${running.get()} recording=${recording.get()}")
         stopped.set(true)
         session.bumpEpoch()
-        session.clearPendingTasks()
+        session.resetAll()
         speechSeq.incrementAndGet()
         audioIO.stopRecording()
         audioIO.stopPlayback()
@@ -1851,6 +2010,8 @@ class MayaService : AccessibilityService() {
         private const val ACTION_MAX_TOKENS = 64
         private const val CONFIRM_TTS_PACE = 1.2
         private const val FOLLOW_UP_WINDOW_MS = 6_000L
+        private const val SHORT_SILENCE_STOP_MS = 850L
+        private const val CONTACTS_CACHE_TTL_MS = 60_000L
         private const val MAX_REVISE_LOOPS = 3
         private const val WAKE_CUE_KEY = "wake_ack_v1"
         private const val WAKE_CUE_TEXT = "சொல்லுங்க?"
