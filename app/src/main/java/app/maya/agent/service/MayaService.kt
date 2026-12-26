@@ -3,9 +3,13 @@ package app.maya.agent.service
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Handler
@@ -118,12 +122,47 @@ class MayaService : AccessibilityService() {
         } else {
             wakeDetector?.stop()
             wakeDetector = null
+            if (!recording.get()) stopMicForeground()
+        }
+    }
+
+    private fun startMicForeground() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val channel = NotificationChannel(
+            MIC_CHANNEL_ID,
+            "Maya Listening",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
+        }
+        nm.createNotificationChannel(channel)
+        val notification = Notification.Builder(this, MIC_CHANNEL_ID)
+            .setContentTitle("Maya")
+            .setContentText("Listening for Hey Maya")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setOngoing(true)
+            .build()
+        runCatching {
+            startForeground(MIC_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            RawLog.log("fgs", "started=true")
+        }.onFailure { err ->
+            RawLog.log("fgs", "started=false type=${err.javaClass.simpleName}")
+        }
+    }
+
+    private fun stopMicForeground() {
+        runCatching {
+            stopForeground(STOP_FOREGROUND_REMOVE)
         }
     }
 
     private fun startWakeWordIfPermitted() {
         if (!wakeEnabled) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        startMicForeground()
         val detector = wakeDetector ?: WakeWordDetector(this) {
             RawLog.log("wake", "triggered running=${running.get()} recording=${recording.get()}")
             mainHandler.post {
@@ -183,6 +222,7 @@ class MayaService : AccessibilityService() {
             return
         }
         if (!recording.compareAndSet(false, true)) return
+        startMicForeground()
         wakeDetector?.pause()
         stopped.set(false)
         resetModelTrace()
@@ -1160,6 +1200,7 @@ class MayaService : AccessibilityService() {
         stopTask()
         wakeDetector?.stop()
         wakeDetector = null
+        stopMicForeground()
         screenshotExecutor.shutdownNow()
         overlay?.destroy()
         overlay = null
@@ -1175,6 +1216,8 @@ class MayaService : AccessibilityService() {
         private const val CONFIRM_TTS_PACE = 1.2
         private const val WAKE_CUE_KEY = "wake_ack_v1"
         private const val WAKE_CUE_TEXT = "சொல்லுங்க?"
+        private const val MIC_CHANNEL_ID = "maya_mic"
+        private const val MIC_NOTIFICATION_ID = 1001
         private const val VISION_MAX_WIDTH = 720
         private const val VISION_JPEG_QUALITY = 75
         private const val MAX_DEVICE_CONTACTS = 1000
