@@ -1,0 +1,193 @@
+package app.maya.agent.core
+
+data class ContactMatchResult(
+    val correctedText: String,
+    val matchedNames: List<String>,
+)
+
+object ContactMatcher {
+    private val STOP_WORDS = setOf(
+        "open", "send", "message", "messages", "msg", "text", "whatsapp", "instagram",
+        "telegram", "youtube", "spotify", "chrome", "settings", "phone", "call", "dial",
+        "mail", "email", "gmail", "play", "search", "timer", "alarm", "wifi", "bluetooth",
+        "display", "brightness", "stop", "cancel", "wait", "hello", "hey", "maya", "please",
+        "tell", "ask", "reply", "ping", "read", "show", "check", "from", "with", "that",
+        "this", "what", "when", "where", "have", "been", "will", "would", "could", "should",
+        "just", "now", "then", "also", "after", "before", "into", "onto", "about", "here",
+        "there", "good", "morning", "night", "yeah", "okay", "sure", "done", "back", "home",
+        "anuppu", "anuppunga", "sollu", "sollunga", "pannu", "pannunga", "panna", "podu",
+        "vaika", "vai", "edhu", "eppo", "enga", "enna", "saaptiya", "varen", "irukku",
+        "illa", "illai", "vendam", "venam", "aama", "sari", "seri", "bhejo", "pampu",
+        "pampinchu", "nahi", "haan", "avunu", "vaddu",
+    )
+
+    private val SUFFIX_REGEX = Regex("^([\\p{L}\\s]+?)(-(?:kku|kitta|kita|oda|od|ku|ke|ko|se|ki|ka|la|le|nu|na)|(?:kku|kitta|ku))$", RegexOption.IGNORE_CASE)
+    private val WORD_REGEX = Regex("[\\p{L}]+(?:-[\\p{L}]+)?")
+
+    fun match(text: String, contacts: List<String>): ContactMatchResult {
+        if (text.isBlank() || contacts.isEmpty()) return ContactMatchResult(text, emptyList())
+        val indexed = contacts
+            .map { it.trim() }
+            .filter { it.length in 2..64 }
+            .distinctBy { it.lowercase() }
+            .map { IndexedContact(it, it.lowercase(), phonetic(it), it.split(Regex("\\s+")).size) }
+        if (indexed.isEmpty()) return ContactMatchResult(text, emptyList())
+
+        val singleContacts = indexed.filter { it.wordCount == 1 }
+        val multiContacts = indexed.filter { it.wordCount in 2..3 }
+        val tokens = WORD_REGEX.findAll(text).toList()
+        if (tokens.isEmpty()) return ContactMatchResult(text, emptyList())
+
+        val replacements = ArrayList<Pair<IntRange, String>>()
+        val matched = LinkedHashSet<String>()
+        var i = 0
+        while (i < tokens.size) {
+            var multiHit: Pair<Int, String>? = null
+            if (multiContacts.isNotEmpty()) {
+                for (span in listOf(3, 2)) {
+                    if (i + span > tokens.size) continue
+                    val start = tokens[i].range.first
+                    val end = tokens[i + span - 1].range.last
+                    val phrase = text.substring(start, end + 1)
+                    if (!phrase.contains(' ')) continue
+                    val (stem, suffix) = splitSuffix(phrase)
+                    val best = bestContact(stem, multiContacts)
+                    if (best != null) {
+                        multiHit = span to "$best$suffix"
+                        matched.add(best)
+                        replacements.add((start..end) to "$best$suffix")
+                        break
+                    }
+                }
+            }
+            if (multiHit != null) {
+                i += multiHit.first
+                continue
+            }
+
+            val tok = tokens[i]
+            val (stem, suffix) = splitSuffix(tok.value)
+            val stemLower = stem.lowercase()
+            if (stemLower.length >= 3 && stemLower !in STOP_WORDS) {
+                val best = bestContact(stem, singleContacts)
+                if (best != null) {
+                    matched.add(best)
+                    val replacement = "$best$suffix"
+                    if (replacement != tok.value) {
+                        replacements.add(tok.range to replacement)
+                    }
+                }
+            }
+            i++
+        }
+
+        if (replacements.isEmpty()) {
+            return ContactMatchResult(text, matched.toList())
+        }
+        val sb = StringBuilder(text)
+        for ((range, replacement) in replacements.asReversed()) {
+            sb.replace(range.first, range.last + 1, replacement)
+        }
+        return ContactMatchResult(sb.toString(), matched.toList())
+    }
+
+    private fun splitSuffix(token: String): Pair<String, String> {
+        val m = SUFFIX_REGEX.matchEntire(token) ?: return token to ""
+        val stem = m.groupValues[1]
+        val suffix = m.groupValues[2]
+        return if (stem.length >= 3) stem to suffix else token to ""
+    }
+
+    private fun bestContact(raw: String, contacts: List<IndexedContact>): String? {
+        val lower = raw.trim().lowercase()
+        if (lower.length < 3) return null
+        val exact = contacts.filter { it.lower == lower }
+        if (exact.size == 1) return exact[0].display
+        if (exact.size > 1) return null
+
+        val pQuery = phonetic(lower)
+        val pMatches = contacts.filter { it.phonetic == pQuery && pQuery.length >= 3 }
+        if (pMatches.size == 1) return pMatches[0].display
+        if (pMatches.size > 1) return null
+
+        if (lower.length < 4) return null
+        val maxDist = if (pQuery.length >= 8) 2 else 1
+        var best: IndexedContact? = null
+        var bestDist = Int.MAX_VALUE
+        var tied = false
+        for (c in contacts) {
+            if (kotlin.math.abs(c.phonetic.length - pQuery.length) > maxDist) continue
+            val dRaw = editDistance(lower, c.lower)
+            val dPhon = editDistance(pQuery, c.phonetic)
+            val candidateDist = minOf(dRaw, dPhon)
+            val allowed = when {
+                candidateDist == 1 && dRaw == 1 -> lower.length >= 4 && c.lower.length >= 4
+                candidateDist == 1 -> pQuery.length >= 5 && c.phonetic.length >= 5
+                candidateDist == 2 -> pQuery.length >= 8 && c.phonetic.length >= 8
+                else -> false
+            }
+            if (!allowed) continue
+            if (candidateDist < bestDist) {
+                bestDist = candidateDist
+                best = c
+                tied = false
+            } else if (candidateDist == bestDist) {
+                tied = true
+            }
+        }
+        return if (!tied) best?.display else null
+    }
+
+    internal fun phonetic(input: String): String {
+        var s = input.lowercase().replace(Regex("[^a-z]"), "")
+        if (s.isEmpty()) return s
+        s = s
+            .replace("ph", "f")
+            .replace("bh", "b")
+            .replace("dh", "d")
+            .replace("th", "t")
+            .replace("kh", "k")
+            .replace("gh", "g")
+            .replace("zh", "l")
+            .replace("sh", "s")
+            .replace("ck", "k")
+            .replace("qu", "k")
+            .replace("w", "v")
+            .replace("ee", "i")
+            .replace("oo", "u")
+            .replace("aa", "a")
+            .replace("ai", "e")
+            .replace("y", "i")
+        val sb = StringBuilder(s.length)
+        var prev = '\u0000'
+        for (ch in s) {
+            if (ch != prev) sb.append(ch)
+            prev = ch
+        }
+        return sb.toString()
+    }
+
+    private fun editDistance(a: String, b: String): Int {
+        if (a == b) return 0
+        if (a.isEmpty()) return b.length
+        if (b.isEmpty()) return a.length
+        val prev = IntArray(b.length + 1) { it }
+        val cur = IntArray(b.length + 1)
+        for (i in 1..a.length) {
+            cur[0] = i
+            for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                cur[j] = minOf(cur[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost)
+            }
+            System.arraycopy(cur, 0, prev, 0, prev.size)
+        }
+        return prev[b.length]
+    }
+
+    private data class IndexedContact(
+        val display: String,
+        val lower: String,
+        val phonetic: String,
+        val wordCount: Int,
+    )
+}

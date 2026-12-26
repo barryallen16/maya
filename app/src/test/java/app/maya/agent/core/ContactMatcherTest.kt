@@ -1,0 +1,57 @@
+package app.maya.agent.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ContactMatcherTest {
+    @Test
+    fun correctsPhoneticAndMinorSpellingErrorsWhileKeepingSuffixes() {
+        val contacts = listOf("Vikram", "Karthik", "Surya", "Amma", "Sai Krishna")
+
+        val r1 = ContactMatcher.match("send vikkram-ku saaptiya-nu message anuppu", contacts)
+        assertEquals("send Vikram-ku saaptiya-nu message anuppu", r1.correctedText)
+        assertEquals(listOf("Vikram"), r1.matchedNames)
+
+        val r2 = ContactMatcher.match("call karthick", contacts)
+        assertEquals("call Karthik", r2.correctedText)
+        assertEquals(listOf("Karthik"), r2.matchedNames)
+
+        val r3 = ContactMatcher.match("sooriya ku message anuppu", contacts)
+        assertEquals("Surya ku message anuppu", r3.correctedText)
+        assertEquals(listOf("Surya"), r3.matchedNames)
+
+        val r4 = ContactMatcher.match("message sai krishna-ku hi", contacts)
+        assertEquals("message Sai Krishna-ku hi", r4.correctedText)
+        assertEquals(listOf("Sai Krishna"), r4.matchedNames)
+
+        val r5 = ContactMatcher.match("vikkramku hi sollu", contacts)
+        assertEquals("Vikramku hi sollu", r5.correctedText)
+        assertEquals(listOf("Vikram"), r5.matchedNames)
+    }
+
+    @Test
+    fun skipsStopWordsAndAmbiguousMatches() {
+        val contacts = listOf("Kala", "Sena", "Pravin", "Praveen", "Aravind")
+
+        val stop = ContactMatcher.match("call open send message whatsapp", contacts)
+        assertEquals("call open send message whatsapp", stop.correctedText)
+        assertTrue(stop.matchedNames.isEmpty())
+
+        val ambiguous = ContactMatcher.match("message praven hi", contacts)
+        assertEquals("message praven hi", ambiguous.correctedText)
+        assertTrue(ambiguous.matchedNames.isEmpty())
+
+        val edit1 = ContactMatcher.match("message aravint hi", contacts)
+        assertEquals("message Aravind hi", edit1.correctedText)
+        assertEquals(listOf("Aravind"), edit1.matchedNames)
+    }
+
+    @Test
+    fun matchesExactCaseInsensitivelyWithoutRewritingOtherWords() {
+        val contacts = listOf("Amma", "Ravi")
+        val res = ContactMatcher.match("amma-ku naalaikku varen-nu anuppu", contacts)
+        assertEquals("Amma-ku naalaikku varen-nu anuppu", res.correctedText)
+        assertEquals(listOf("Amma"), res.matchedNames)
+    }
+}

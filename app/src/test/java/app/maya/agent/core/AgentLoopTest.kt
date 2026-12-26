@@ -532,8 +532,8 @@ class AgentLoopTest {
     @Test
     fun systemPromptDefaultsMessageToWhatsApp() {
         assertTrue(AgentLoop.SYSTEM_PROMPT.contains("treat 'message' as WhatsApp"))
-        assertTrue(AgentLoop.SYSTEM_PROMPT.contains("language requested by the user"))
-        assertFalse(AgentLoop.SYSTEM_PROMPT.contains("natural Tanglish"))
+        assertTrue(AgentLoop.SYSTEM_PROMPT.contains("never translate them into English"))
+        assertTrue(AgentLoop.SYSTEM_PROMPT.contains("romanized letters"))
     }
 
     @Test
@@ -967,5 +967,16 @@ class AgentLoopTest {
         assertEquals("done", AgentLoop(r3, maxSteps = 2).run("search youtube").status)
         assertEquals(0, r3.riskCalls)
         assertEquals(0, r3.confirmCalls)
+    }
+
+    @Test
+    fun injectsMatchedContactHintAndRoutesTanglishSendAwayFromYouTube() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.google.android.youtube", label = "Search"))),
+            modelReplies = ArrayDeque(listOf("done Opened")),
+        )
+        AgentLoop(runtime, matchedContacts = listOf("Vikram"), maxSteps = 2).run("Vikram-ku saaptiya-nu anuppu")
+        assertTrue(runtime.lastUserPrompt.contains("Closest saved contact name: Vikram"))
+        assertTrue(runtime.lastUserPrompt.contains("Emit open whatsapp immediately"))
     }
 }

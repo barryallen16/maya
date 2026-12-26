@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.provider.AlarmClock
+import android.provider.ContactsContract
 import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
@@ -21,6 +22,7 @@ import app.maya.agent.core.Action
 import app.maya.agent.core.AgentLoop
 import app.maya.agent.core.AgentRuntime
 import app.maya.agent.core.AppMatcher
+import app.maya.agent.core.ContactMatcher
 import app.maya.agent.core.LoopResult
 import app.maya.agent.core.QuickCommand
 import app.maya.agent.core.QuickIntents
@@ -209,9 +211,10 @@ class MayaService : AccessibilityService() {
             overlay?.setMood(MascotMood.THINKING)
             val sttClient = SarvamClient(apiKey = apiKey, isCancelled = { stopped.get() })
             activeClient = sttClient
+            val sttKeyterms = buildSttKeyterms(readTrustedContacts())
             val sttStartMs = System.currentTimeMillis()
             val transcript = try {
-                sttClient.transcribe(wav, mode = "translate", keyterms = STT_KEYTERMS)
+                sttClient.transcribe(wav, mode = "translit", keyterms = sttKeyterms)
             } catch (e: SarvamException) {
                 transcribing.set(false)
                 if (e.statusCode == 499 || stopped.get()) {
@@ -244,7 +247,7 @@ class MayaService : AccessibilityService() {
             }
             val sttMs = System.currentTimeMillis() - sttStartMs
             pushModelTrace("saaras:v4 ${sttMs}ms")
-            RawLog.log("stt", "ok mode=translate keyterms=${STT_KEYTERMS.size} ms=$sttMs chars=${transcript.length}")
+            RawLog.log("stt", "ok mode=translit keyterms=${sttKeyterms.size} ms=$sttMs chars=${transcript.length}")
             if (stopped.get()) {
                 transcribing.set(false)
                 resumeWakeWordIfIdle()
@@ -286,6 +289,38 @@ class MayaService : AccessibilityService() {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .toSet()
+    }
+
+    private fun buildSttKeyterms(savedContacts: Set<String>): List<String> {
+        val saved = savedContacts
+            .map { it.trim() }
+            .filter { it.length in 2..64 }
+        return (STT_KEYTERMS + saved).distinctBy { it.lowercase() }.take(50)
+    }
+
+    private fun readDeviceContacts(): List<String> {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            return emptyList()
+        }
+        val names = LinkedHashSet<String>()
+        runCatching {
+            contentResolver.query(
+                ContactsContract.Contacts.CONTENT_URI,
+                arrayOf(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                val idx = cursor.getColumnIndex(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
+                if (idx >= 0) {
+                    while (cursor.moveToNext() && names.size < MAX_DEVICE_CONTACTS) {
+                        val name = cursor.getString(idx)?.trim().orEmpty()
+                        if (name.length in 2..64) names.add(name)
+                    }
+                }
+            }
+        }
+        return names.toList()
     }
 
     private fun readExtraSensitiveApps(): Set<String> =
@@ -331,13 +366,14 @@ class MayaService : AccessibilityService() {
         )
         activeClient = client
         val metrics = resources.displayMetrics
-        RawLog.log("task", "start chars=${goal.length} wantsSpeech=$wantsSpeech trustedCount=${readTrustedContacts().size}")
+        val savedContacts = readTrustedContacts()
+        RawLog.log("task", "start chars=${goal.length} wantsSpeech=$wantsSpeech trustedCount=${savedContacts.size}")
 
         Thread({
             val directQuick = QuickIntents.match(goal)
-            val effectiveGoal = if (directQuick == null && apiKey.isNotEmpty() && QuickIntents.needsIndicTranslation(goal)) {
+            val translatedForQuick = if (directQuick == null && apiKey.isNotEmpty() && QuickIntents.needsIndicTranslation(goal)) {
                 val trStart = System.currentTimeMillis()
-                val translated = runCatching {
+                runCatching {
                     client.translate(goal, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
                 }.onSuccess {
                     val trMs = System.currentTimeMillis() - trStart
@@ -346,9 +382,8 @@ class MayaService : AccessibilityService() {
                 }.onFailure { err ->
                     RawLog.log("translate", "error type=${err.javaClass.simpleName}")
                 }.getOrDefault("")
-                translated.ifBlank { goal }
             } else {
-                goal
+                ""
             }
 
             if (stopped.get()) {
@@ -358,7 +393,7 @@ class MayaService : AccessibilityService() {
                 return@Thread
             }
 
-            val quick = directQuick ?: QuickIntents.match(effectiveGoal)
+            val quick = directQuick ?: translatedForQuick.takeIf { it.isNotBlank() }?.let { QuickIntents.match(it) }
             if (quick != null) {
                 val quickResult = executeQuickIntent(quick)
                 if (quickResult != null) {
@@ -384,7 +419,15 @@ class MayaService : AccessibilityService() {
                 speakAsync(apiKey, "சரி, பண்றேன்.", cacheKey = "on_it_v2")
             }
 
-            preOpenTargetApp(effectiveGoal, currentExecutor)
+            val deviceContacts = readDeviceContacts()
+            val contactMatch = ContactMatcher.match(goal, savedContacts.toList() + deviceContacts)
+            val effectiveGoal = contactMatch.correctedText
+            if (deviceContacts.isNotEmpty() || contactMatch.matchedNames.isNotEmpty()) {
+                RawLog.log("contacts", "localCount=${deviceContacts.size} matched=${contactMatch.matchedNames.size}")
+            }
+            val routingContacts = savedContacts + contactMatch.matchedNames
+
+            preOpenTargetApp(effectiveGoal, currentExecutor, routingContacts)
 
             var liveNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
             val runtime = object : AgentRuntime {
@@ -498,7 +541,8 @@ class MayaService : AccessibilityService() {
             val result = try {
                 AgentLoop(
                     runtime = runtime,
-                    trustedContacts = readTrustedContacts(),
+                    trustedContacts = savedContacts,
+                    matchedContacts = contactMatch.matchedNames,
                     screenWidth = metrics.widthPixels,
                     screenHeight = metrics.heightPixels,
                     settleMs = 350L,
@@ -550,9 +594,13 @@ class MayaService : AccessibilityService() {
         return true
     }
 
-    private fun preOpenTargetApp(goal: String, currentExecutor: ActionExecutor) {
+    private fun preOpenTargetApp(
+        goal: String,
+        currentExecutor: ActionExecutor,
+        knownContacts: Set<String>,
+    ) {
         if (stopped.get()) return
-        val target = AppMatcher.findTargetApp(goal, currentExecutor.listLaunchableApps(), readTrustedContacts()) ?: return
+        val target = AppMatcher.findTargetApp(goal, currentExecutor.listLaunchableApps(), knownContacts) ?: return
         if (SensitiveApps.isSensitive(target.packageName, readExtraSensitiveApps())) return
         val prevPkg = currentExecutor.currentPackageName()
         if (prevPkg == target.packageName) return
@@ -1003,6 +1051,7 @@ class MayaService : AccessibilityService() {
         private const val CONFIRM_TTS_PACE = 1.2
         private const val VISION_MAX_WIDTH = 720
         private const val VISION_JPEG_QUALITY = 75
+        private const val MAX_DEVICE_CONTACTS = 1000
         private val STT_KEYTERMS = listOf(
             "YouTube", "WhatsApp", "Instagram", "Rapido", "Spotify",
             "Messages", "Chrome", "Play Store", "Maya", "Settings", "Wi-Fi",

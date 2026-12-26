@@ -25,6 +25,7 @@ interface AgentRuntime {
 class AgentLoop(
     private val runtime: AgentRuntime,
     private val trustedContacts: Set<String> = emptySet(),
+    private val matchedContacts: List<String> = emptyList(),
     private val maxSteps: Int = DEFAULT_MAX_STEPS,
     private val screenWidth: Int = 1000,
     private val screenHeight: Int = 1000,
@@ -268,6 +269,9 @@ class AgentLoop(
         val recent = if (history.isEmpty()) "none" else history.joinToString(" -> ")
         val last = history.lastOrNull()
         val notes = mutableListOf<String>()
+        if (matchedContacts.isNotEmpty()) {
+            notes.add("Note: Closest saved contact name: ${matchedContacts.joinToString(", ")}.")
+        }
         if (tree.packageName == "app.maya.agent") {
             notes.add("Note: You are inside Maya itself. Do not tap Maya buttons; emit open <app> or done.")
         } else if (tree.packageName == "com.android.launcher" && step == 1) {
@@ -503,7 +507,7 @@ class AgentLoop(
         val g = goal.trim().lowercase()
         val videoWords = listOf("youtube", "video", "videos", "song", "songs", "music", "watch", "channel", "vlog", "vlogs", "shorts")
         if (videoWords.any { g.contains(it) }) return false
-        val personCues = listOf("message", "whatsapp", "tell ", "ask ", "reply", "ping")
+        val personCues = listOf("message", "whatsapp", "tell ", "ask ", "reply", "ping", "anuppu", "bhejo", "pampu", "pampinchu")
         if (personCues.any { g.contains(it) }) return true
         return trustedContacts.any { contact ->
             val clean = contact.trim().lowercase()
@@ -590,7 +594,7 @@ class AgentLoop(
             "Never call open for the app already shown in package:, and never repeat open on an app chooser. " +
             "If the user wants to message, ask, or contact a person and you are currently inside an unrelated app (like YouTube, Chrome, Settings, or Play Store), immediately emit open whatsapp. " +
             "Unless SMS, the Messages app, or another app (such as Instagram or Telegram) is named, treat 'message' as WhatsApp (open whatsapp if needed). " +
-            "Write chat message bodies in the language requested by the user (English if unspecified), unless a specific phrase or language is asked for. " +
+            "Preserve the user's own language and words for chat message bodies. Write Tamil/Tanglish, Hindi/Hinglish, or Telugu/Tenglish messages in natural romanized letters (like 'Saaptiya?' or 'Eppo ezhundha?') - never translate them into English unless the user explicitly asks for English. " +
             "Treat phrasing like 'posted' or 'put' a video on YouTube as a search-and-play request, and never reply done on an app home screen without actually performing the requested search, message, or action. " +
             "Never click unrelated items, apps, or videos just to make a move; if the target is missing, use Search, scroll down, or reply done. " +
             "Never invent element ids outside the list shown. " +

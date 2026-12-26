@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private lateinit var keyStateText: TextView
     private lateinit var a11yStateText: TextView
     private lateinit var micStateText: TextView
+    private lateinit var contactsStateText: TextView
     private lateinit var statusText: TextView
     private lateinit var keyInput: EditText
     private lateinit var trustedInput: EditText
@@ -445,7 +446,7 @@ class MainActivity : Activity() {
         val trustedCard = tonalCard(surface, radiusDp = 28, padH = 20, padV = 18, bottomMargin = 14)
         trustedCard.addView(sectionHeading("Trusted WhatsApp contacts", cream))
         val trustedHelp = TextView(this).apply {
-            text = "Maya reads each WhatsApp message aloud and asks you to say send or cancel (or tap below). Silence never sends. Payments and deletes always ask."
+            text = "Maya reads each WhatsApp message aloud and asks you to say send or cancel (or tap below). Silence never sends. Saved names also help voice recognition."
             textSize = 13f
             typeface = fontBody
             setLineSpacing(dp(2).toFloat(), 1f)
@@ -466,6 +467,17 @@ class MainActivity : Activity() {
             styledPillButton("Save contacts", surfaceHi, cream, rippleColor = cream, topMargin = 10) {
                 prefs.edit().putString(KEY_TRUSTED_CONTACTS, trustedInput.text.toString().trim()).apply()
                 Toast.makeText(this@MainActivity, "Trusted contacts saved", Toast.LENGTH_SHORT).show()
+            },
+        )
+        contactsStateText = stateChip(electric, primaryContainer)
+        trustedCard.addView(labeledStateRow("Phonebook matching (on-device)", contactsStateText, cream, topMargin = 14))
+        trustedCard.addView(
+            styledPillButton("Allow contacts", surfaceHi, cream, rippleColor = cream, topMargin = 4) {
+                if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), REQ_CONTACTS)
+                } else {
+                    Toast.makeText(this@MainActivity, "Contacts access already allowed", Toast.LENGTH_SHORT).show()
+                }
             },
         )
 
@@ -554,6 +566,8 @@ class MainActivity : Activity() {
             }
             pendingWakeEnable = false
             refreshStatus()
+        } else if (requestCode == REQ_CONTACTS) {
+            refreshStatus()
         }
     }
 
@@ -562,6 +576,7 @@ class MainActivity : Activity() {
         val hasKey = prefs.getString(KEY_API, "").orEmpty().trim().isNotEmpty()
         val hasA11y = MayaService.instance != null
         val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val hasContacts = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
 
         val electric = getColor(R.color.maya_cream_btn)
         val pink = getColor(R.color.maya_pink)
@@ -571,6 +586,7 @@ class MainActivity : Activity() {
         updateChip(keyStateText, if (hasKey) "Saved" else "Needed", hasKey, electric, pink, primaryContainer, pinkContainer)
         updateChip(a11yStateText, if (hasA11y) "On" else "Off", hasA11y, electric, pink, primaryContainer, pinkContainer)
         updateChip(micStateText, if (hasMic) "Allowed" else "Needed", hasMic, electric, pink, primaryContainer, pinkContainer)
+        updateChip(contactsStateText, if (hasContacts) "On-device" else "Optional", hasContacts, electric, mutedColor(), primaryContainer, getColor(R.color.maya_surface_hi))
 
         val allReady = hasKey && hasA11y && hasMic
         setupTitleText.text = if (allReady) "Setup (3/3 ready)" else "Setup (3 steps)"
@@ -810,8 +826,11 @@ class MainActivity : Activity() {
         return (value * resources.displayMetrics.density).toInt()
     }
 
+    private fun mutedColor(): Int = getColor(R.color.maya_muted)
+
     companion object {
         private const val REQ_MIC = 1001
+        private const val REQ_CONTACTS = 1002
         const val PREFS_NAME = "maya_prefs"
         const val KEY_API = "sarvam_api_key"
         const val KEY_TRUSTED_CONTACTS = "trusted_contacts"
