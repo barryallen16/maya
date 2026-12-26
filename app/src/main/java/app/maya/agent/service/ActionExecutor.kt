@@ -302,12 +302,12 @@ class ActionExecutor(
         val current = snapshotOf(snapshot.id, pkg, liveNode)
         if (!matchesTapTarget(snapshot, current)) {
             lastAbortReason = if (snapshot.label != current.label) "STALE" else "MOVED"
-            RawLog.log("tap_abort", "reason=mismatch labelChanged=${snapshot.label != current.label} boundsChanged=${snapshot.bounds != current.bounds}")
+            RawLog.log("tap_abort", "reason=mismatch snap=$snapshot cur=$current")
             return false
         }
         if (hasWhatsAppContactChanged(snapshot)) {
             lastAbortReason = "CONTACT_CHANGED"
-            RawLog.log("tap_abort", "reason=contact_changed")
+            RawLog.log("tap_abort", "reason=contact_changed snapContact=\"${snapshot.activeContact}\" curPkg=$pkg")
             return false
         }
         val verb = if (longPress) {
@@ -442,11 +442,11 @@ class ActionExecutor(
             return false
         }
         if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) {
-            RawLog.log("type_abort", "reason=mismatch")
+            RawLog.log("type_abort", "reason=mismatch snap=$snapshot cur=${snapshotOf(snapshot.id, pkg, target)} text=\"$text\"")
             return false
         }
         if (snapshot != null && hasWhatsAppContactChanged(snapshot)) {
-            RawLog.log("type_abort", "reason=contact_changed")
+            RawLog.log("type_abort", "reason=contact_changed snapContact=\"${snapshot.activeContact}\" text=\"$text\"")
             return false
         }
         target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
@@ -501,7 +501,7 @@ class ActionExecutor(
             return false
         }
         if (snapshot != null && hasWhatsAppContactChanged(snapshot)) {
-            RawLog.log("scroll_abort", "reason=contact_changed")
+            RawLog.log("scroll_abort", "reason=contact_changed snapContact=\"${snapshot.activeContact}\"")
             return false
         }
         return target.performAction(verb)

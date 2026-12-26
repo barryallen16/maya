@@ -11,7 +11,7 @@ object RawLog {
     private const val TAG = "Maya"
     private const val FILE_NAME = "maya_raw.log"
     private const val PREV_FILE_NAME = "maya_raw.prev.log"
-    private const val MAX_BYTES = 2L * 1024L * 1024L
+    private const val MAX_BYTES = 10L * 1024L * 1024L
 
     private val lock = Any()
     private val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
@@ -25,8 +25,19 @@ object RawLog {
         }
     }
 
+    fun clear() {
+        val target = logFile ?: return
+        synchronized(lock) {
+            runCatching {
+                val prev = File(target.parentFile, PREV_FILE_NAME)
+                if (prev.exists()) prev.delete()
+                if (target.exists()) target.delete()
+            }
+        }
+    }
+
     fun log(stage: String, detail: String) {
-        val compact = detail.replace(Regex("[\\r\\n]+"), " | ").take(240)
+        val compact = detail.replace(Regex("[\\r\\n]+"), " | ").take(400)
         Log.d(TAG, "[$stage] $compact")
         val target = logFile ?: return
         val stamp = synchronized(lock) { fmt.format(Date()) }
