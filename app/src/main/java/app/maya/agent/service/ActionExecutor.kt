@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
 import app.maya.agent.core.Action
@@ -17,6 +18,9 @@ import app.maya.agent.core.Bounds
 import app.maya.agent.core.ScreenNode
 import app.maya.agent.core.ScreenTree
 import app.maya.agent.core.SensitiveApps
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class CapturedScreen(
     val tree: ScreenTree,
@@ -254,7 +258,7 @@ class ActionExecutor(
         val path = Path().apply { moveTo(current.bounds.centerX.toFloat(), current.bounds.centerY.toFloat()) }
         val duration = if (longPress) 600L else 60L
         val stroke = GestureDescription.StrokeDescription(path, 0L, duration)
-        val ok = service.dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        val ok = dispatchGestureAndWait(GestureDescription.Builder().addStroke(stroke).build())
         if (!ok) Log.d("Maya", "tap_abort reason=dispatch_false")
         return ok
     }
@@ -277,7 +281,36 @@ class ActionExecutor(
         val path = Path().apply { moveTo(px.toFloat(), py.toFloat()) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        return service.dispatchGesture(gesture, null, null)
+        return dispatchGestureAndWait(gesture)
+    }
+
+    private fun dispatchGestureAndWait(gesture: GestureDescription, timeoutMs: Long = 1_500L): Boolean {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return service.dispatchGesture(gesture, null, null)
+        }
+        val latch = CountDownLatch(1)
+        val completed = AtomicBoolean(false)
+        val queued = service.dispatchGesture(
+            gesture,
+            object : AccessibilityService.GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    completed.set(true)
+                    latch.countDown()
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    completed.set(false)
+                    latch.countDown()
+                }
+            },
+            null,
+        )
+        if (!queued) return false
+        return try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS) && completed.get()
+        } catch (_: InterruptedException) {
+            false
+        }
     }
 
     private fun typeText(

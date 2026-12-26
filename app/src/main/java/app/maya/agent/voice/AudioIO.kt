@@ -37,6 +37,7 @@ class AudioIO {
     private val playerLock = Any()
     private var activePlayer: MediaPlayer? = null
     private var activeLatch: CountDownLatch? = null
+    private var activeTempFile: File? = null
 
     fun stopRecording() {
         stopFlag.set(true)
@@ -57,6 +58,8 @@ class AudioIO {
                 }
                 activePlayer = null
             }
+            activeTempFile?.delete()
+            activeTempFile = null
             activeLatch?.countDown()
             activeLatch = null
         }
@@ -307,7 +310,7 @@ class AudioIO {
     ): Boolean {
         if (audioBytes.isEmpty() || isCancelled()) return false
         stopPlayback()
-        val tempFile = File(context.cacheDir, "maya_tts.wav")
+        val tempFile = runCatching { File.createTempFile("maya_tts_", ".wav", context.cacheDir) }.getOrNull() ?: return false
         val done = CountDownLatch(1)
         val started = try {
             tempFile.writeBytes(audioBytes)
@@ -322,6 +325,7 @@ class AudioIO {
             synchronized(playerLock) {
                 activePlayer = player
                 activeLatch = done
+                activeTempFile = tempFile
             }
             player.setDataSource(tempFile.absolutePath)
             player.setOnCompletionListener { mp ->
@@ -330,6 +334,7 @@ class AudioIO {
                     if (activePlayer === mp) {
                         activePlayer = null
                         activeLatch = null
+                        activeTempFile = null
                     }
                 }
                 done.countDown()
@@ -341,6 +346,7 @@ class AudioIO {
                     if (activePlayer === mp) {
                         activePlayer = null
                         activeLatch = null
+                        activeTempFile = null
                     }
                 }
                 done.countDown()

@@ -12,12 +12,17 @@ class QuickIntentsTest {
         assertEquals(QuickCommand.SetTimer(300), QuickIntents.match("set timer for 5 minutes"))
         assertEquals(QuickCommand.SetTimer(30), QuickIntents.match("30 sec timer"))
         assertEquals(QuickCommand.SetTimer(3600), QuickIntents.match("set a timer for 1 hour"))
+        assertEquals(QuickCommand.SetTimer(5400), QuickIntents.match("set a timer for 1 hour 30 minutes"))
+        assertNull(QuickIntents.match("cancel the 10 minute timer"))
     }
 
     @Test
     fun matchesAlarmWithMeridiem() {
         assertEquals(QuickCommand.SetAlarm(7, 30), QuickIntents.match("set alarm for 7:30 am"))
         assertEquals(QuickCommand.SetAlarm(18, 0), QuickIntents.match("alarm at 6 pm"))
+        assertNull(QuickIntents.match("cancel the alarm at 7 am"))
+        assertNull(QuickIntents.match("set an alarm in 5 minutes"))
+        assertNull(QuickIntents.match("message Ravi that the alarm went off at 3"))
     }
 
     @Test
@@ -32,12 +37,17 @@ class QuickIntentsTest {
         )
         assertNull(QuickIntents.match("open Settings and tap Display"))
         assertNull(QuickIntents.match("connect to Rk-5G wifi"))
+        assertNull(QuickIntents.match("message Priya the bluetooth speaker is ready"))
+        assertNull(QuickIntents.match("search YouTube for wifi router reviews"))
     }
 
     @Test
     fun matchesSpecificAppOverGenericMessagesLabel() {
         val apps = listOf(
             AppEntry("Messages", "com.android.mms", "MmsActivity"),
+            AppEntry("Phone", "com.oneplus.dialer", "Dialer"),
+            AppEntry("Files", "com.google.android.apps.nbu.files", "Home"),
+            AppEntry("Camera", "com.oneplus.camera", "Camera"),
             AppEntry("WhatsApp", "com.whatsapp", "Main"),
             AppEntry("Instagram", "com.instagram.android", "MainTab"),
             AppEntry("Maya", "app.maya.agent", "MainActivity"),
@@ -45,6 +55,22 @@ class QuickIntentsTest {
         assertEquals(
             "com.whatsapp",
             AppMatcher.findTargetApp("Send a message to Vikram on WhatsApp, and it will say Hi.", apps)?.packageName,
+        )
+        assertEquals(
+            "com.whatsapp",
+            AppMatcher.findTargetApp("message amma to bring the phone", apps)?.packageName,
+        )
+        assertEquals(
+            "com.whatsapp",
+            AppMatcher.findTargetApp("message amma the photos are in files", apps)?.packageName,
+        )
+        assertEquals(
+            "com.whatsapp",
+            AppMatcher.findTargetApp("message amma about the camera", apps)?.packageName,
+        )
+        assertEquals(
+            "com.oneplus.camera",
+            AppMatcher.findTargetApp("open camera", apps)?.packageName,
         )
         assertEquals(
             "com.instagram.android",

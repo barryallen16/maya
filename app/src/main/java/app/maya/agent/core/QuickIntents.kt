@@ -7,43 +7,55 @@ sealed class QuickCommand {
 }
 
 object QuickIntents {
-    private val MULTI_STEP_REGEX = Regex("\\b(and|then|connect|turn|toggle|enable|disable|tap|scroll|type)\\b", RegexOption.IGNORE_CASE)
-    private val TIMER_REGEX = Regex("(?:timer).*?(\\d+)\\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours)|(\\d+)\\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours).*?(?:timer)", RegexOption.IGNORE_CASE)
-    private val ALARM_REGEX = Regex("alarm.*?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?", RegexOption.IGNORE_CASE)
+    private val BLOCK_QUICK_REGEX = Regex(
+        "\\b(cancel|delete|remove|stop|turn off|off|message|msg|text|whatsapp|tell|ask|search|play|watch|video|youtube|read|reply|and|then|connect|turn|toggle|enable|disable|tap|scroll|type)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val DURATION_PART_REGEX = Regex("(\\d+)\\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)\\b", RegexOption.IGNORE_CASE)
+    private val ALARM_REGEX = Regex("^(?:set|put|add|make|create|wake me up with)?\\s*(?:an?|me an?)?\\s*alarm\\s+(?:for|at)\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?$|^alarm\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?$", RegexOption.IGNORE_CASE)
+    private val WIFI_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?wi-?fi(?:\\s+settings)?$", RegexOption.IGNORE_CASE)
+    private val BT_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?bluetooth(?:\\s+settings)?$", RegexOption.IGNORE_CASE)
+    private val DISPLAY_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?(?:display|brightness)(?:\\s+settings)?$", RegexOption.IGNORE_CASE)
 
     fun match(raw: String): QuickCommand? {
-        val text = raw.trim().lowercase().replace(Regex("[.,!?]+$"), "")
-        if (text.isEmpty()) return null
+        val text = raw.trim().lowercase().replace(Regex("[.,!?]+$"), "").replace(Regex("\\s+"), " ")
+        if (text.isEmpty() || BLOCK_QUICK_REGEX.containsMatchIn(text)) return null
 
-        TIMER_REGEX.find(text)?.let { m ->
-            val count = (m.groupValues[1].ifEmpty { m.groupValues[3] }).toIntOrNull() ?: return@let
-            val unit = (m.groupValues[2].ifEmpty { m.groupValues[4] }).lowercase()
-            val seconds = when {
-                unit.startsWith("h") -> count * 3600
-                unit.startsWith("m") -> count * 60
-                else -> count
-            }
-            if (seconds in 1..86400) return QuickCommand.SetTimer(seconds)
-        }
-
-        if (text.contains("alarm")) {
-            ALARM_REGEX.find(text)?.let { m ->
-                var hour = m.groupValues[1].toIntOrNull() ?: return@let
-                val minute = m.groupValues[2].toIntOrNull() ?: 0
-                val meridiem = m.groupValues[3].lowercase()
-                if (meridiem == "pm" && hour in 1..11) hour += 12
-                if (meridiem == "am" && hour == 12) hour = 0
-                if (hour in 0..23 && minute in 0..59) return QuickCommand.SetAlarm(hour, minute)
+        if (text.contains("timer") && !text.contains(" in ")) {
+            val parts = DURATION_PART_REGEX.findAll(text).toList()
+            val stripped = text
+                .replace(DURATION_PART_REGEX, "")
+                .replace(Regex("\\b(set|start|put|make|add|create|a|an|me|the|for|timer|please)\\b"), "")
+                .trim()
+            if (parts.isNotEmpty() && stripped.isEmpty()) {
+                val totalSeconds = parts.sumOf { m ->
+                    val count = m.groupValues[1].toIntOrNull() ?: 0
+                    val unit = m.groupValues[2].lowercase()
+                    when {
+                        unit.startsWith("h") -> count * 3600
+                        unit.startsWith("m") -> count * 60
+                        else -> count
+                    }
+                }
+                if (totalSeconds in 1..86400) return QuickCommand.SetTimer(totalSeconds)
             }
         }
 
-        if (MULTI_STEP_REGEX.containsMatchIn(text)) return null
+        ALARM_REGEX.find(text)?.let { m ->
+            var hour = (m.groupValues[1].ifEmpty { m.groupValues[4] }).toIntOrNull() ?: return@let
+            val minute = (m.groupValues[2].ifEmpty { m.groupValues[5] }).toIntOrNull() ?: 0
+            val meridiem = (m.groupValues[3].ifEmpty { m.groupValues[6] }).lowercase()
+            if (meridiem == "pm" && hour in 1..11) hour += 12
+            if (meridiem == "am" && hour == 12) hour = 0
+            if (hour in 0..23 && minute in 0..59) return QuickCommand.SetAlarm(hour, minute)
+        }
+
         return when {
-            text.contains("wifi") || text.contains("wi-fi") ->
+            WIFI_REGEX.matches(text) ->
                 QuickCommand.OpenSettings("android.settings.WIFI_SETTINGS", "Opened Wi-Fi settings")
-            text.contains("bluetooth") ->
+            BT_REGEX.matches(text) ->
                 QuickCommand.OpenSettings("android.settings.BLUETOOTH_SETTINGS", "Opened Bluetooth settings")
-            text.contains("display") || text.contains("brightness") ->
+            DISPLAY_REGEX.matches(text) ->
                 QuickCommand.OpenSettings("android.settings.DISPLAY_SETTINGS", "Opened Display settings")
             text == "settings" || text == "open settings" || text == "go to settings" ->
                 QuickCommand.OpenSettings("android.settings.SETTINGS", "Opened Settings")
@@ -78,10 +90,6 @@ object AppMatcher {
             if (label in GENERIC_LABELS || label == "messages") continue
             if (containsWholeWord(text, label)) return app
         }
-        for (app in sorted) {
-            val label = app.label.trim().lowercase()
-            if (label in GENERIC_LABELS && containsWholeWord(text, label)) return app
-        }
         if (containsWholeWord(text, "sms") || text.contains("open messages") || text.contains("messages app")) {
             return apps.firstOrNull {
                 it.label.trim().equals("messages", ignoreCase = true) || it.packageName == "com.android.mms"
@@ -95,6 +103,10 @@ object AppMatcher {
             return apps.firstOrNull {
                 it.packageName == "com.whatsapp" || it.label.trim().equals("whatsapp", ignoreCase = true)
             }
+        }
+        for (app in sorted) {
+            val label = app.label.trim().lowercase()
+            if (label in GENERIC_LABELS && containsWholeWord(text, label)) return app
         }
         return null
     }

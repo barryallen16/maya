@@ -49,6 +49,7 @@ class MayaService : AccessibilityService() {
     val stopped = AtomicBoolean(false)
     private val running = AtomicBoolean(false)
     private val recording = AtomicBoolean(false)
+    private val transcribing = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val screenshotExecutor = Executors.newSingleThreadExecutor()
     private val audioIO = AudioIO()
@@ -112,13 +113,13 @@ class MayaService : AccessibilityService() {
     }
 
     private fun resumeWakeWordIfIdle() {
-        if (wakeEnabled && !running.get() && !recording.get()) {
+        if (wakeEnabled && !running.get() && !recording.get() && !transcribing.get()) {
             wakeDetector?.resume()
         }
     }
 
     private fun onMascotTapped() {
-        if (running.get()) {
+        if (running.get() || transcribing.get()) {
             stopTask()
             return
         }
@@ -167,15 +168,20 @@ class MayaService : AccessibilityService() {
             )
             val micMs = System.currentTimeMillis() - micStartMs
             RawLog.log("mic", "end ms=$micMs bytes=${wav?.size ?: 0} stopped=${stopped.get()}")
+            if (wav != null && !stopped.get()) {
+                transcribing.set(true)
+            }
             recording.set(false)
             if (!stopped.get()) {
                 audioIO.playTone(AudioIO.Tone.LISTEN_END)
             }
             if (stopped.get()) {
+                transcribing.set(false)
                 resumeWakeWordIfIdle()
                 return@Thread
             }
             if (wav == null) {
+                transcribing.set(false)
                 overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_000L)
                 mainHandler.post { Toast.makeText(this, "No audio captured", Toast.LENGTH_SHORT).show() }
                 speakBlocking(apiKey, "கேக்கல, திரும்ப சொல்லுங்க.", cacheKey = "no_audio_v2", fallbackTone = AudioIO.Tone.ERROR)
@@ -189,6 +195,7 @@ class MayaService : AccessibilityService() {
             val transcript = try {
                 sttClient.transcribe(wav, mode = "translate", keyterms = STT_KEYTERMS)
             } catch (e: SarvamException) {
+                transcribing.set(false)
                 if (e.statusCode == 499 || stopped.get()) {
                     RawLog.log("stt", "cancelled status=${e.statusCode}")
                     resumeWakeWordIfIdle()
@@ -201,6 +208,7 @@ class MayaService : AccessibilityService() {
                 resumeWakeWordIfIdle()
                 return@Thread
             } catch (e: Exception) {
+                transcribing.set(false)
                 if (stopped.get()) {
                     RawLog.log("stt", "cancelled type=${e.javaClass.simpleName}")
                     resumeWakeWordIfIdle()
@@ -219,10 +227,12 @@ class MayaService : AccessibilityService() {
             val sttMs = System.currentTimeMillis() - sttStartMs
             RawLog.log("stt", "ok mode=translate keyterms=${STT_KEYTERMS.size} ms=$sttMs chars=${transcript.length}")
             if (stopped.get()) {
+                transcribing.set(false)
                 resumeWakeWordIfIdle()
                 return@Thread
             }
             if (!AppMatcher.isUsableCommand(transcript)) {
+                transcribing.set(false)
                 RawLog.log("stt", "rejected chars=${transcript.length}")
                 overlay?.setMood(MascotMood.CONFUSED, autoResetMs = 2_000L)
                 mainHandler.post { Toast.makeText(this, "Could not hear command", Toast.LENGTH_SHORT).show() }
@@ -233,11 +243,13 @@ class MayaService : AccessibilityService() {
             Log.d(TAG, "stt_ok chars=${transcript.length}")
             mainHandler.post {
                 if (stopped.get()) {
+                    transcribing.set(false)
                     resumeWakeWordIfIdle()
                     return@post
                 }
                 Toast.makeText(this, transcript.take(60), Toast.LENGTH_SHORT).show()
                 runTask(transcript, speakOutcome = true)
+                transcribing.set(false)
             }
         }, "maya-voice-in").start()
     }
@@ -296,7 +308,8 @@ class MayaService : AccessibilityService() {
         RawLog.log("task", "start chars=${goal.length} wantsSpeech=$wantsSpeech trustedCount=${readTrustedContacts().size}")
 
         Thread({
-            val effectiveGoal = if (apiKey.isNotEmpty() && goal.any { it.code > 127 }) {
+            val directQuick = QuickIntents.match(goal)
+            val effectiveGoal = if (directQuick == null && apiKey.isNotEmpty() && goal.any { it.code > 127 }) {
                 val trStart = System.currentTimeMillis()
                 val translated = runCatching {
                     client.translate(goal, sourceLanguageCode = "ta-IN", targetLanguageCode = "en-IN")
@@ -317,7 +330,7 @@ class MayaService : AccessibilityService() {
                 return@Thread
             }
 
-            val quick = QuickIntents.match(effectiveGoal)
+            val quick = directQuick ?: QuickIntents.match(effectiveGoal)
             if (quick != null) {
                 val quickResult = executeQuickIntent(quick)
                 if (quickResult != null) {
@@ -786,27 +799,42 @@ class MayaService : AccessibilityService() {
                     val intent = Intent(AlarmClock.ACTION_SET_TIMER)
                         .putExtra(AlarmClock.EXTRA_LENGTH, cmd.seconds)
                         .putExtra(AlarmClock.EXTRA_MESSAGE, cmd.label)
-                        .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val resolved = intent.resolveActivity(packageManager) ?: return null
+                    if (resolved.packageName == "android") {
+                        startActivity(intent)
+                        return LoopResult("done", 0, "Choose a clock app to finish timer")
+                    }
+                    intent.putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                     startActivity(intent)
                     val label = if (cmd.seconds % 60 == 0) "${cmd.seconds / 60} min" else "${cmd.seconds}s"
-                    LoopResult("done", 0, "Timer set for $label")
+                    LoopResult("done", 0, "Timer requested for $label")
                 }
                 is QuickCommand.SetAlarm -> {
                     val intent = Intent(AlarmClock.ACTION_SET_ALARM)
                         .putExtra(AlarmClock.EXTRA_HOUR, cmd.hour)
                         .putExtra(AlarmClock.EXTRA_MINUTES, cmd.minute)
                         .putExtra(AlarmClock.EXTRA_MESSAGE, cmd.label)
-                        .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val resolved = intent.resolveActivity(packageManager) ?: return null
+                    if (resolved.packageName == "android") {
+                        startActivity(intent)
+                        return LoopResult("done", 0, "Choose a clock app to finish alarm")
+                    }
+                    intent.putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                     startActivity(intent)
                     val formatted = "%02d:%02d".format(cmd.hour, cmd.minute)
-                    LoopResult("done", 0, "Alarm set for $formatted")
+                    LoopResult("done", 0, "Alarm requested for $formatted")
                 }
                 is QuickCommand.OpenSettings -> {
                     val intent = Intent(cmd.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val resolved = intent.resolveActivity(packageManager) ?: return null
                     startActivity(intent)
-                    LoopResult("done", 0, cmd.summary)
+                    if (resolved.packageName == "android") {
+                        LoopResult("done", 0, "Choose an app to open settings")
+                    } else {
+                        LoopResult("done", 0, cmd.summary)
+                    }
                 }
             }
         }.getOrNull()
