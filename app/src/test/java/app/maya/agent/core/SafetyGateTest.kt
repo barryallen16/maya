@@ -24,16 +24,25 @@ class SafetyGateTest {
         val waNoContact = TargetInfo("com.whatsapp", "Send", viewId = "com.whatsapp:id/send")
         val waPay = TargetInfo("com.whatsapp", "Send payment", activeContact = "Amma")
         val bankSend = TargetInfo("com.example.bank", "Send")
+        val trusted = setOf("Amma")
 
         assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), waSend))
-        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSend))
-        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(2), mmsSend))
-        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(3), smsSend))
-        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(4), tgSend))
-        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(5), igReply))
-        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(6), waNoContact))
-        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(7), waPay))
-        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(8), bankSend))
+        assertTrue(SafetyGate.isMessagingSend(Action.Tap(1), waSend))
+        assertTrue(SafetyGate.isMessagingSend(Action.Tap(2), mmsSend))
+        assertTrue(SafetyGate.isMessagingSend(Action.Tap(3), smsSend))
+        assertTrue(SafetyGate.isMessagingSend(Action.Tap(4), tgSend))
+        assertTrue(SafetyGate.isMessagingSend(Action.Tap(5), igReply))
+        assertFalse(SafetyGate.isMessagingSend(Action.Tap(7), waPay))
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSend, trusted))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSend, emptySet()))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSend))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(2), mmsSend, trusted))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(3), smsSend, trusted))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(4), tgSend, trusted))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(5), igReply, trusted))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(6), waNoContact, trusted))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(7), waPay, trusted))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(8), bankSend, trusted))
         assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(2), mmsSend))
         assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(5), igReply))
         val payMsg = SafetyGate.reasonToConfirm(Action.Tap(7), waPay).orEmpty()
@@ -110,9 +119,82 @@ class SafetyGateTest {
         val waSend = TargetInfo("com.whatsapp", "Send", activeContact = "Vikram", viewId = "com.whatsapp:id/send")
         val igSend = TargetInfo("com.instagram.android", "Send", viewId = "com.instagram.android:id/row_thread_composer_button_send")
         val gmailSend = TargetInfo("com.google.android.gm", "Send", activeContact = "Vikram")
+        val trusted = setOf("Vikram")
 
-        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSend))
-        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), igSend))
-        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), gmailSend))
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSend, trusted))
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSend, setOf("vikram")))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), igSend, trusted))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), gmailSend, trusted))
+    }
+
+    @Test
+    fun confirmsExpandedEnglishAndIndicRiskWordsWithoutPrism() {
+        val labels = listOf(
+            "Install", "Voice call", "Accept", "Allow", "Grant", "Block", "Report",
+            "Share", "Forward", "Unsubscribe", "Recharge", "Add money",
+            "भुगतान", "खरीदें", "हटाएं", "मिटाएं", "पुष्टि", "बुक", "ऑर्डर",
+            "अनइंस्टॉल", "लॉग आउट", "साइन आउट",
+            "செலுத்து", "பணம் செலுத்து", "வாங்கு", "நீக்கு", "அழி",
+            "உறுதிப்படுத்து", "முன்பதிவு",
+            "చెల్లించు", "చెల్లింపు", "కొనండి", "తొలగించు", "నిర్ధారించు", "బుక్",
+        )
+        for (label in labels) {
+            val target = TargetInfo("com.example.app", label)
+            assertFalse(label, SafetyGate.needsPrismScore(Action.Tap(1), target))
+            assertNotNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.0))
+        }
+    }
+
+    @Test
+    fun detectsIndicSendWordsAndViewIdRiskOrSend() {
+        for (label in listOf("भेजें", "जवाब", "அனுப்பு", "பதில்", "పంపు", "పంపండి", "ప్రత్యుత్తరం")) {
+            val target = TargetInfo("com.whatsapp", label, activeContact = "Amma")
+            assertTrue(label, SafetyGate.isMessagingSend(Action.Tap(1), target))
+            assertFalse(label, SafetyGate.needsPrismScore(Action.Tap(1), target))
+            assertNotNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.0))
+        }
+
+        val riskyId = TargetInfo("com.example.app", "Continue", viewId = "com.x:id/checkout_button")
+        assertFalse(SafetyGate.needsPrismScore(Action.Tap(1), riskyId))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), riskyId, prismRiskScore = 0.0))
+
+        val sendId = TargetInfo("com.whatsapp", "Next", activeContact = "Amma", viewId = "com.whatsapp:id/send")
+        assertTrue(SafetyGate.isMessagingSend(Action.Tap(1), sendId))
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), sendId, setOf("Amma")))
+
+        val sendAndDelete = TargetInfo("com.whatsapp", "Send", activeContact = "Amma", viewId = "com.whatsapp:id/send_and_delete")
+        assertFalse(SafetyGate.isMessagingSend(Action.Tap(1), sendAndDelete))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), sendAndDelete, setOf("Amma")))
+    }
+
+    @Test
+    fun blankLabelSkipsPrismAndAlwaysConfirms() {
+        val target = TargetInfo("com.whatsapp", "", activeContact = "Amma")
+        assertFalse(SafetyGate.needsPrismScore(Action.Tap(1), target))
+        val prompt = SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.0)
+        assertNotNull(prompt)
+        assertTrue(prompt.orEmpty().contains("unlabeled"))
+    }
+
+    @Test
+    fun skipsPrismOnlyForExactSafeLabelsUnlessViewIdIsRisky() {
+        for (label in listOf("Search", "  search  ", "Search YouTube", "Navigate Up", "BACK", "More Options", " close ")) {
+            val target = TargetInfo("com.example.app", label)
+            assertFalse(label, SafetyGate.needsPrismScore(Action.Tap(1), target))
+            assertNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.9))
+        }
+        for (label in listOf("Cancel", "OK", "Continue", "Next", "Done", "Search settings", "Back up", "Close all")) {
+            val target = TargetInfo("com.example.app", label)
+            assertTrue(label, SafetyGate.needsPrismScore(Action.Tap(1), target))
+            assertNotNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target))
+        }
+        val riskySafe = TargetInfo("com.example.app", "Search", viewId = "com.x:id/checkout_button")
+        assertFalse(SafetyGate.needsPrismScore(Action.Tap(1), riskySafe))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), riskySafe))
+
+        val waSendSafe = TargetInfo("com.whatsapp", "Search", activeContact = "Amma", viewId = "com.whatsapp:id/send")
+        assertTrue(SafetyGate.isMessagingSend(Action.Tap(1), waSendSafe))
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSendSafe, setOf("Amma")))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), waSendSafe))
     }
 }

@@ -48,10 +48,16 @@ class ScreenTreeTest {
         assertTrue(SensitiveApps.isSensitive("net.one97.paytm"))
         assertTrue(SensitiveApps.isSensitive("com.snapwork.IDBI"))
         assertTrue(SensitiveApps.isSensitive("com.snapwork.hdfc"))
+        assertTrue(SensitiveApps.isSensitive("com.hdfcbank.android.now"))
         assertTrue(SensitiveApps.isSensitive("com.sbi.lotusintouch"))
+        assertTrue(SensitiveApps.isSensitive("com.sbi.SBIFreedomPlus"))
         assertTrue(SensitiveApps.isSensitive("com.axis.mobile"))
         assertTrue(SensitiveApps.isSensitive("com.msf.kbank.mobile"))
+        assertTrue(SensitiveApps.isSensitive("com.kotak.bank.mobile"))
         assertTrue(SensitiveApps.isSensitive("com.dreamplug.androidapp"))
+        assertTrue(SensitiveApps.isSensitive("com.nextbillion.groww"))
+        assertTrue(SensitiveApps.isSensitive("com.zerodha.kite3"))
+        assertTrue(SensitiveApps.isSensitive("com.mobikwik_new"))
         assertTrue(SensitiveApps.isSensitive("io.metamask"))
         assertTrue(SensitiveApps.isSensitive("com.digilocker.android"))
         assertTrue(SensitiveApps.isSensitive("com.example.mobilebanking"))
@@ -167,5 +173,85 @@ class ScreenTreeTest {
         )
         val formatted = ScreenTree("app.morphe.android.youtube", listOf(video)).format()
         assertTrue(formatted.contains("Vj Siddhu Vlogs"))
+    }
+
+    @Test
+    fun supportsExtraSensitiveAppsAndParseExtra() {
+        val extra = SensitiveApps.parseExtra(" com.foo.bar, , COM.BAZ.qux ,")
+        assertEquals(setOf("com.foo.bar", "com.baz.qux"), extra)
+        assertEquals(emptySet<String>(), SensitiveApps.parseExtra(" ,  , "))
+        assertTrue(SensitiveApps.isSensitive("COM.Foo.Bar", extra))
+        assertFalse(SensitiveApps.isSensitive("com.foo.bar.settings", extra))
+        assertFalse(SensitiveApps.isSensitive("com.whatsapp", extra))
+        assertFalse(SensitiveApps.isSensitive("", setOf("", "   ")))
+    }
+
+    private fun formattedLabel(label: String, password: Boolean = false): String {
+        val node = ScreenNode(
+            id = 1,
+            packageName = "com.example.messages",
+            label = label,
+            role = "TextView",
+            viewId = null,
+            bounds = Bounds(0, 0, 1000, 100),
+            clickable = password,
+            editable = password,
+            scrollable = false,
+            password = password,
+        )
+        return ScreenTree("com.example.messages", listOf(node)).format()
+    }
+
+    @Test
+    fun redactsOtpCodesAndFormatsPasswordFlag() {
+        assertEquals("Your OTP is [code]. Do not share", redactOtpLabel("Your OTP is 482913. Do not share"))
+        assertEquals("Order 48291 shipped", redactOtpLabel("Order 48291 shipped"))
+        assertTrue(formattedLabel("Your OTP\nis 482913").contains("Your OTP is [code]"))
+        assertTrue(formattedLabel("OTP 482913, call 9876543210").contains("OTP [code], call 9876543210"))
+        assertTrue(formattedLabel("OTP 123").contains("OTP 123"))
+        assertTrue(formattedLabel("Wi-Fi password", password = true).contains("(clickable,editable,password)"))
+        assertFalse(formattedLabel("Wi-Fi password").contains("password)"))
+    }
+
+    @Test
+    fun stripsScreenAndScreenContentTagsIncludingNestedFragments() {
+        val basic = formattedLabel("<SCREEN>hello</screen>")
+        assertFalse(basic.lowercase().contains("<screen"))
+        assertFalse(basic.lowercase().contains("</screen"))
+        assertTrue(basic.contains("hello"))
+
+        val content = formattedLabel("<screen_content>hi</screen_content>")
+        assertFalse(content.lowercase().contains("<screen"))
+        assertFalse(content.lowercase().contains("screen_content"))
+        assertTrue(content.contains("hi"))
+
+        val nested = formattedLabel("<</screen_content>/screen_content> hello")
+        assertFalse(nested.lowercase().contains("<screen"))
+        assertFalse(nested.lowercase().contains("</screen"))
+        assertTrue(nested.contains("hello"))
+    }
+
+    @Test
+    fun selectsEditableThenInteractiveThenTextAndRemapsIds() {
+        fun node(id: Int, label: String, clickable: Boolean = false, editable: Boolean = false, scrollable: Boolean = false) =
+            ScreenNode(id, "com.whatsapp", label, if (editable) "EditText" else "TextView", null, Bounds(0, id, 100, id + 10), clickable, editable, scrollable)
+
+        val raw = listOf(
+            node(1, "text-1"),
+            node(2, "Entry 1", editable = true),
+            node(3, "Clickable", clickable = true),
+            node(4, "Entry 2", editable = true),
+            node(5, "Scrollable", scrollable = true),
+            node(6, "text-6"),
+        )
+        val selection = selectScreenNodes(raw, maxNodes = 4)
+        assertEquals(listOf("Entry 1", "Clickable", "Entry 2", "Scrollable"), selection.nodes.map { it.label })
+        assertEquals(listOf(1, 2, 3, 4), selection.nodes.map { it.id })
+        assertEquals(mapOf(2 to 1, 3 to 2, 4 to 3, 5 to 4), selection.oldToNewId)
+        val remapped = remapByOldToNewId(selection.oldToNewId, mapOf(1 to "t", 2 to "e1", 3 to "c", 4 to "e2", 5 to "s"))
+        assertEquals(mapOf(1 to "e1", 2 to "c", 3 to "e2", 4 to "s"), remapped)
+
+        val longTree = ScreenTree("com.whatsapp", selection.nodes, hiddenCount = 2)
+        assertTrue(longTree.format().endsWith("[truncated: 2 items hidden]"))
     }
 }

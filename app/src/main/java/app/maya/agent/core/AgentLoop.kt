@@ -168,6 +168,10 @@ class AgentLoop(
                 onEvent("step=$step tap_masked")
                 return LoopResult("masked", step, "Paused on sensitive app")
             }
+            if (action is Action.Type && (snapshot?.password == true || (action.elementId == null && tree.nodes.any { it.password && it.editable }))) {
+                onEvent("step=$step password_blocked=${describeAction(action)}")
+                return LoopResult("masked", step, "Paused on password field")
+            }
             if (needsSafetyCheck(action)) {
                 val target = snapshot?.toTargetInfo()
                 val calledPrism = SafetyGate.needsPrismScore(action, target, trustedContacts)
@@ -180,8 +184,9 @@ class AgentLoop(
                 }
                 onEvent("step=$step risk=$riskLog confirm=${prompt != null} hasTarget=${target != null}")
                 if (prompt != null) {
-                    val autoSend = SafetyGate.allowsAutoSendConfirm(action, target)
-                    val contextPrompt = if (autoSend) {
+                    val isSend = SafetyGate.isMessagingSend(action, target)
+                    val autoSend = SafetyGate.allowsAutoSendConfirm(action, target, trustedContacts)
+                    val contextPrompt = if (isSend) {
                         val draft = tree.findDraftMessage() ?: lastTypedText
                         buildMessagePreviewPrompt(tree.packageName, target?.activeContact, draft)
                     } else {
@@ -204,7 +209,7 @@ class AgentLoop(
                 lastTypedText = action.text
             }
             onEvent("step=$step execute=$ok")
-            val labelTag = snapshot?.label?.replace("\n", " ")?.trim()?.take(24)
+            val labelTag = snapshot?.label?.let { redactOtpLabel(it).trim().take(24) }
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { " \"$it\"" }
                 .orEmpty()

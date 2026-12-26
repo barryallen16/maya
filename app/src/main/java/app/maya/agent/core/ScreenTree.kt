@@ -29,6 +29,7 @@ data class ScreenNode(
     val scrollable: Boolean,
     val enabled: Boolean = true,
     val activeContact: String? = null,
+    val password: Boolean = false,
 ) {
     fun toTargetInfo(): TargetInfo {
         return TargetInfo(
@@ -53,6 +54,7 @@ data class ScreenTree(
     val packageName: String,
     val nodes: List<ScreenNode>,
     val sensitiveMasked: Boolean = false,
+    val hiddenCount: Int = 0,
 ) {
     val isEmpty: Boolean get() = nodes.isEmpty()
 
@@ -105,16 +107,82 @@ data class ScreenTree(
                 if (node.editable) add("editable")
                 if (node.scrollable) add("scrollable")
                 if (!node.enabled) add("disabled")
+                if (node.password) add("password")
             }
             val rolePart = if (node.role.isNotBlank()) " ${node.role}" else ""
-            val labelPart = if (node.label.isNotBlank()) " \"${node.label.replace("\n", " ").take(110)}\"" else ""
+            val labelPart = if (node.label.isNotBlank()) " \"${formatLabel(node.label)}\"" else ""
             val idSuffix = node.viewId?.substringAfter(":id/", "")?.takeIf { it.isNotEmpty() }
             val idPart = if (idSuffix != null && (node.clickable || node.editable)) " #$idSuffix" else ""
             val flagPart = if (flags.isNotEmpty()) " (${flags.joinToString(",")})" else ""
             "[${node.id}]$rolePart$labelPart$idPart$flagPart"
         }
-        return "$header\n${lines.joinToString("\n")}"
+        val body = "$header\n${lines.joinToString("\n")}"
+        return if (hiddenCount > 0) "$body\n[truncated: $hiddenCount items hidden]" else body
     }
+
+    private fun formatLabel(label: String): String = redactOtpLabel(stripScreenTags(label)).take(110)
+}
+
+private val SCREEN_TAG = Regex("</?screen(?:_content)?", RegexOption.IGNORE_CASE)
+
+private fun stripScreenTags(label: String): String {
+    var current = label
+    while (true) {
+        val next = SCREEN_TAG.replace(current, "")
+        if (next == current) return current
+        current = next
+    }
+}
+
+private val OTP_KEYWORDS = listOf(
+    "otp",
+    "one-time",
+    "one time",
+    "verification",
+    "passcode",
+    "security code",
+    "code is",
+)
+private val CODE_RUN = Regex("(?<!\\d)\\d{4,8}(?!\\d)")
+
+fun redactOtpLabel(label: String): String {
+    val flat = label.replace("\n", " ")
+    return if (OTP_KEYWORDS.any { flat.lowercase().contains(it) }) {
+        CODE_RUN.replace(flat, "[code]")
+    } else {
+        flat
+    }
+}
+
+const val MAX_VISIBLE_NODES = 120
+
+data class ScreenNodeSelection(
+    val nodes: List<ScreenNode>,
+    val oldToNewId: Map<Int, Int>,
+)
+
+fun selectScreenNodes(nodes: List<ScreenNode>, maxNodes: Int = MAX_VISIBLE_NODES): ScreenNodeSelection {
+    val keptIndexes = nodes.indices
+        .sortedWith(compareBy<Int>({ nodePriority(nodes[it]) }, { it }))
+        .take(maxNodes)
+        .sorted()
+    val keptNodes = keptIndexes.mapIndexed { index, originalIndex ->
+        nodes[originalIndex].copy(id = index + 1)
+    }
+    val oldToNewId = keptIndexes.mapIndexed { index, originalIndex ->
+        nodes[originalIndex].id to index + 1
+    }.toMap()
+    return ScreenNodeSelection(keptNodes, oldToNewId)
+}
+
+fun <T> remapByOldToNewId(oldToNewId: Map<Int, Int>, values: Map<Int, T>): Map<Int, T> {
+    return oldToNewId.mapNotNull { (oldId, newId) -> values[oldId]?.let { newId to it } }.toMap()
+}
+
+private fun nodePriority(node: ScreenNode): Int = when {
+    node.editable -> 0
+    node.clickable || node.scrollable -> 1
+    else -> 2
 }
 
 object SensitiveApps {
@@ -125,11 +193,17 @@ object SensitiveApps {
         "net.one97.paytm",
         "in.org.npci.upiapp",
         "com.sbi.lotusintouch",
+        "com.hdfcbank.android.now",
         "com.snapwork.hdfc",
         "com.snapwork.idbi",
+        "com.sbi.sbifreedomplus",
         "com.axis.mobile",
         "com.msf.kbank.mobile",
+        "com.kotak.bank.mobile",
         "com.dreamplug.androidapp",
+        "com.nextbillion.groww",
+        "com.zerodha.kite3",
+        "com.mobikwik_new",
         "io.metamask",
         "com.digilocker.android",
         "com.x8bit.bitwarden",
@@ -157,10 +231,14 @@ object SensitiveApps {
         "healthconnect",
     )
 
-    fun isSensitive(packageName: String): Boolean {
+    fun isSensitive(packageName: String, extra: Set<String> = emptySet()): Boolean {
         val pkg = packageName.trim().lowercase()
         if (pkg.isEmpty()) return false
         if (pkg in EXACT_PACKAGES) return true
+        if (extra.any { it.trim().lowercase() == pkg }) return true
         return PACKAGE_TOKENS.any { pkg.contains(it) }
     }
+
+    fun parseExtra(raw: String): Set<String> =
+        raw.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
 }

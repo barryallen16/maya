@@ -12,14 +12,40 @@ object SafetyGate {
     private const val WHATSAPP_PACKAGE = "com.whatsapp"
     private const val WHATSAPP_SEND_ID = "com.whatsapp:id/send"
 
+    private val MESSAGING_PACKAGES = setOf(
+        WHATSAPP_PACKAGE,
+        "com.instagram.android",
+        "com.android.mms",
+        "com.google.android.apps.messaging",
+        "com.samsung.android.messaging",
+        "org.telegram.messenger",
+    )
+
     private val ALWAYS_CONFIRM_WORDS = listOf(
         "pay", "payment", "payments", "paying", "paid", "buy", "order", "purchase", "checkout",
         "place order", "subscribe", "transfer", "withdraw", "book", "confirm", "delete", "remove",
         "erase", "uninstall", "factory", "donate", "post", "publish",
         "sign out", "log out", "logout", "approve",
+        "install", "call", "accept", "allow", "grant",
+        "block", "report", "share", "forward", "unsubscribe",
+        "recharge", "add money",
+        "भुगतान", "खरीदें", "हटाएं", "मिटाएं", "पुष्टि", "बुक", "ऑर्डर",
+        "अनइंस्टॉल", "लॉग आउट", "साइन आउट",
+        "செலுத்து", "பணம் செலுத்து", "வாங்கு", "நீக்கு", "அழி",
+        "உறுதிப்படுத்து", "முன்பதிவு",
+        "చెల్లించు", "చెల్లింపు", "కొనండి", "తొలగించు", "నిర్ధారించు", "బుక్",
     )
 
-    private val MESSAGE_SEND_WORDS = listOf("send", "reply")
+    private val MESSAGE_SEND_WORDS = listOf(
+        "send", "reply",
+        "भेजें", "जवाब",
+        "அனுப்பு", "பதில்",
+        "పంపు", "పంపండి", "ప్రత్యుత్తరం",
+    )
+
+    private val SAFE_LABELS = setOf(
+        "search", "search youtube", "navigate up", "back", "more options", "close",
+    )
 
     private val ALWAYS_REGEX = ALWAYS_CONFIRM_WORDS.map {
         Regex("(^|[^\\p{L}])${Regex.escape(it)}([^\\p{L}]|$)", RegexOption.IGNORE_CASE)
@@ -29,6 +55,17 @@ object SafetyGate {
         Regex("(^|[^\\p{L}])${Regex.escape(it)}([^\\p{L}]|$)", RegexOption.IGNORE_CASE)
     }
 
+    private fun viewIdShortName(viewId: String?): String {
+        if (viewId.isNullOrBlank()) return ""
+        return viewId.substringAfterLast('/').replace('_', ' ').replace('-', ' ').trim()
+    }
+
+    private fun matchesWord(patterns: List<Regex>, label: String, viewIdText: String): Boolean {
+        return patterns.any { it.containsMatchIn(label) || it.containsMatchIn(viewIdText) }
+    }
+
+    private fun isSafeLabel(label: String): Boolean = label.trim().lowercase() in SAFE_LABELS
+
     fun isMessageSend(target: TargetInfo?): Boolean {
         if (target == null) return false
         if (target.packageName != WHATSAPP_PACKAGE) return false
@@ -37,12 +74,24 @@ object SafetyGate {
         return target.viewId == null && target.label.trim().equals("send", ignoreCase = true)
     }
 
-    fun allowsAutoSendConfirm(action: Action, target: TargetInfo?): Boolean {
+    fun isMessagingSend(action: Action, target: TargetInfo?): Boolean {
         val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
         if (!acts || target == null) return false
         val label = target.label.trim()
-        if (ALWAYS_REGEX.any { it.containsMatchIn(label) }) return false
-        return isMessageSend(target)
+        val viewIdText = viewIdShortName(target.viewId)
+        if (matchesWord(ALWAYS_REGEX, label, viewIdText)) return false
+        if (isMessageSend(target)) return true
+        return target.packageName in MESSAGING_PACKAGES && matchesWord(MESSAGE_REGEX, label, viewIdText)
+    }
+
+    fun allowsAutoSendConfirm(
+        action: Action,
+        target: TargetInfo?,
+        trustedContacts: Set<String> = emptySet(),
+    ): Boolean {
+        if (target == null || !isMessagingSend(action, target) || !isMessageSend(target)) return false
+        val contact = target.activeContact?.trim() ?: return false
+        return trustedContacts.any { it.trim().equals(contact, ignoreCase = true) }
     }
 
     fun needsPrismScore(
@@ -53,8 +102,11 @@ object SafetyGate {
         val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
         if (!acts || target == null) return false
         val label = target.label.trim()
-        if (ALWAYS_REGEX.any { it.containsMatchIn(label) }) return false
-        if (MESSAGE_REGEX.any { it.containsMatchIn(label) }) return false
+        if (label.isEmpty()) return false
+        val viewIdText = viewIdShortName(target.viewId)
+        if (matchesWord(ALWAYS_REGEX, label, viewIdText)) return false
+        if (matchesWord(MESSAGE_REGEX, label, viewIdText)) return false
+        if (isSafeLabel(label)) return false
         return true
     }
 
@@ -69,14 +121,18 @@ object SafetyGate {
         if (!acts) return null
         if (target == null) return formatPrompt(null)
         val label = target.label.trim()
+        if (label.isEmpty()) return formatPrompt(target)
+        val viewIdText = viewIdShortName(target.viewId)
 
-        if (ALWAYS_REGEX.any { it.containsMatchIn(label) }) {
+        if (matchesWord(ALWAYS_REGEX, label, viewIdText)) {
             return formatPrompt(target)
         }
 
-        if (MESSAGE_REGEX.any { it.containsMatchIn(label) }) {
+        if (matchesWord(MESSAGE_REGEX, label, viewIdText)) {
             return formatPrompt(target)
         }
+
+        if (isSafeLabel(label)) return null
 
         if (prismRiskScore == null || !(prismRiskScore < prismThreshold)) {
             return formatPrompt(target)
@@ -91,7 +147,7 @@ object SafetyGate {
         return when {
             label.isNotEmpty() && contact != null -> "Allow tap on \"$label\" for $contact?"
             label.isNotEmpty() -> "Allow tap on \"$label\"?"
-            contact != null -> "Allow action in chat with $contact?"
+            contact != null -> "Allow unlabeled action in chat with $contact?"
             else -> "Allow unlabeled ${target.role.ifEmpty { "item" }} tap?"
         }
     }

@@ -875,4 +875,97 @@ class AgentLoopTest {
         assertEquals("stuck", result.status)
         assertEquals(5, result.steps)
     }
+
+    @Test
+    fun blocksTypingIntoPasswordFieldAndFocusFallback() {
+        val pw = ScreenTree(
+            packageName = "com.android.settings",
+            nodes = listOf(
+                ScreenNode(1, "com.android.settings", "Password", "EditText", "com.android.settings:id/password", Bounds(0, 200, 1000, 320), true, true, false, password = true),
+            ),
+        )
+        val explicit = FakeRuntime(trees = ArrayDeque(listOf(pw)), modelReplies = ArrayDeque(listOf("type 1 hunter2")))
+        val r1 = AgentLoop(explicit).run("enter password")
+        assertEquals("masked", r1.status)
+        assertEquals("Paused on password field", r1.summary)
+        assertTrue(explicit.executed.isEmpty())
+
+        val focus = FakeRuntime(trees = ArrayDeque(listOf(pw)), modelReplies = ArrayDeque(listOf("type hunter2")))
+        val r2 = AgentLoop(focus).run("enter password")
+        assertEquals("masked", r2.status)
+        assertTrue(focus.executed.isEmpty())
+
+        val invalidId = FakeRuntime(trees = ArrayDeque(listOf(pw)), modelReplies = ArrayDeque(listOf("type 7 hunter2", "done Recovered")))
+        val r3 = AgentLoop(invalidId, maxSteps = 3).run("enter password")
+        assertEquals("done", r3.status)
+        assertTrue(invalidId.lastUserPrompt.contains("INVALID_ID"))
+    }
+
+    @Test
+    fun redactsOtpCodeInHistoryLabelAndPreviewsUntrustedWhatsAppSend() {
+        val otpRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.android.mms", label = "OTP 482913"))),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Done")),
+        )
+        assertEquals("done", AgentLoop(otpRuntime).run("open").status)
+        assertTrue(otpRuntime.lastUserPrompt.contains("OTP [code]"))
+        assertFalse(otpRuntime.lastUserPrompt.contains("482913"))
+
+        val chat = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "hello", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Amma"),
+                ScreenNode(2, "com.whatsapp", "Send", "ImageButton", "com.whatsapp:id/send", Bounds(800, 800, 950, 920), true, false, false, activeContact = "Amma"),
+            ),
+        )
+        val seen = mutableListOf<Pair<String, Boolean>>()
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = chat
+            override fun askModel(systemPrompt: String, userPrompt: String) = "tap 2"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.1
+            override fun confirm(prompt: String) = false
+            override fun confirm(prompt: String, allowAutoSend: Boolean): Boolean {
+                seen.add(prompt to allowAutoSend)
+                return true
+            }
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        assertEquals("done", AgentLoop(runtime, trustedContacts = emptySet()).run("send hi").status)
+        assertEquals(1, seen.size)
+        assertFalse(seen[0].second)
+        assertTrue(seen[0].first.contains("Send to Amma"))
+        assertTrue(seen[0].first.contains("hello"))
+    }
+
+    @Test
+    fun confirmsUnlabeledAndRiskyViewIdWithoutPrismAndSkipsForSearch() {
+        val unlabeled = ScreenTree(
+            "com.example.app",
+            listOf(ScreenNode(1, "com.example.app", "", "ImageButton", null, Bounds(0, 200, 1000, 320), true, false, false)),
+        )
+        val r1 = FakeRuntime(trees = ArrayDeque(listOf(unlabeled)), modelReplies = ArrayDeque(listOf("tap 1", "done Done")), riskScore = 0.0)
+        assertEquals("done", AgentLoop(r1, maxSteps = 2).run("tap it").status)
+        assertEquals(0, r1.riskCalls)
+        assertEquals(1, r1.confirmCalls)
+
+        val riskyId = ScreenTree(
+            "com.example.app",
+            listOf(ScreenNode(1, "com.example.app", "Continue", "Button", "com.x:id/checkout_button", Bounds(0, 200, 1000, 320), true, false, false)),
+        )
+        val r2 = FakeRuntime(trees = ArrayDeque(listOf(riskyId)), modelReplies = ArrayDeque(listOf("tap 1", "done Done")), riskScore = 0.0)
+        assertEquals("done", AgentLoop(r2, maxSteps = 2).run("continue").status)
+        assertEquals(0, r2.riskCalls)
+        assertEquals(1, r2.confirmCalls)
+
+        val search = ScreenTree(
+            "com.google.android.youtube",
+            listOf(ScreenNode(1, "com.google.android.youtube", "Search", "Button", "com.google.android.youtube:id/search_btn", Bounds(0, 200, 1000, 320), true, false, false)),
+        )
+        val r3 = FakeRuntime(trees = ArrayDeque(listOf(search)), modelReplies = ArrayDeque(listOf("tap 1", "done Done")), riskScore = 0.9)
+        assertEquals("done", AgentLoop(r3, maxSteps = 2).run("search youtube").status)
+        assertEquals(0, r3.riskCalls)
+        assertEquals(0, r3.confirmCalls)
+    }
 }
