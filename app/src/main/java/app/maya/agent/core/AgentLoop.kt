@@ -878,7 +878,7 @@ class AgentLoop(
             runtime.execute(Action.Wait(stepWait), null)
             val current = runtime.captureTree()
             latest = current
-            if (current.sensitiveMasked && current.packageName.isNotEmpty()) return current
+            if (current.sensitiveMasked && (current.packageName.isNotEmpty() || idx >= 1)) return current
             val changedFromPrev = !current.matchesContent(previous)
             val stable = current.matchesContent(last)
             if (!looksLoading(current, isSearchType) && stable && (changedFromPrev || (idx > 0 && !expectChange && !isSearchType))) {

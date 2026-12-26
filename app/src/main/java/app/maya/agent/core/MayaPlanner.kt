@@ -24,9 +24,19 @@ object MayaPlanner {
         RegexOption.IGNORE_CASE,
     )
 
+    private val COMPOUND_PAYMENT = Regex(
+        "\\b(?:and|then|also|aur|phir)\\s+(?:pay|recharge|transfer|send\\s+\\d|bill)|,\\s*(?:pay|recharge|transfer)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val BALANCE_QUERY = Regex(
+        "\\b(?:tell|show|check)\\s+(?:me\\s+)?(?:my\\s+)?(?:bank\\s+)?balance\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun isPaymentRequest(transcript: String): Boolean {
         val text = transcript.trim()
         if (text.isEmpty() || !PAYMENT_REQUEST.containsMatchIn(text)) return false
+        if (BALANCE_QUERY.containsMatchIn(text) || COMPOUND_PAYMENT.containsMatchIn(text)) return true
         val msgHit = MESSAGE_VERB.find(text)
         val payHit = PAYMENT_REQUEST.find(text)
         if (msgHit != null && payHit != null && msgHit.range.first < payHit.range.first) {

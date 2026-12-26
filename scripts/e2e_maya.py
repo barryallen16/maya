@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import re
 import shlex
 import struct
@@ -15,6 +16,10 @@ PKG = "app.maya.agent"
 MAIN_ACTIVITY = f"{PKG}/.MainActivity"
 RAW_LOG_PATH = "files/maya_raw.log"
 BOUNDS_RE = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
+CONTACT_1 = os.environ.get("MAYA_E2E_CONTACT_1", "Alice")
+CONTACT_2 = os.environ.get("MAYA_E2E_CONTACT_2", "Bob")
+CONTACT_1_SLUG = re.sub(r"[^a-z0-9]+", "_", CONTACT_1.lower()).strip("_") or "contact1"
+CONTACT_2_SLUG = re.sub(r"[^a-z0-9]+", "_", CONTACT_2.lower()).strip("_") or "contact2"
 
 
 @dataclass
@@ -511,7 +516,7 @@ def run_command_echo_draft_gate(out_dir: Path) -> StepResult:
     t0 = time.monotonic()
     res = StepResult(name="05_command_echo_draft_gate", passed=True, duration_s=0.0)
     offset = len(read_raw_log())
-    run_goal_from_ui("Nagaakku message pannu")
+    run_goal_from_ui(f"{CONTACT_2}akku message pannu")
     log_slice, hit, aborted = wait_for_log(
         offset,
         [r"\[ask_mic\] start", r"\[result\] status="],
@@ -530,7 +535,7 @@ def run_command_echo_draft_gate(out_dir: Path) -> StepResult:
     check(res, "no_early_abort", not aborted, aborted)
     res.events = key_events(log_slice)
     res.foreground = foreground_package()
-    check(res, "matched_naga", "matched=[Naga]" in log_slice, "expected Naga match")
+    check(res, "matched_contact2", f"matched=[{CONTACT_2}]" in log_slice, f"expected {CONTACT_2} match")
     asked_body = bool(re.search(r"Enna message|type=Ask|what message|\[ask_mic\] start", log_slice, re.IGNORECASE))
     check(res, "asked_for_body", asked_body, "must ask message body instead of echoing contact name")
     check(res, "no_bogus_type", "viewId=com.whatsapp:id/entry" not in log_slice, "must not type command echo into WhatsApp")
@@ -545,12 +550,12 @@ def run_whatsapp_draft_to_confirm(out_dir: Path) -> StepResult:
     time.sleep(0.5)
     run_tag = str(int(time.time()) % 1000)
     offset = len(read_raw_log())
-    run_goal_from_ui(f"Vikram-ku E2E {run_tag} vandhuttana-nu message anuppu")
+    run_goal_from_ui(f"{CONTACT_1}-ku E2E {run_tag} vandhuttana-nu message anuppu")
     log_slice, hit, aborted = wait_for_log(
         offset,
         [r"\[confirm\] start", r"\[result\] status="],
         timeout_s=35.0,
-        abort_rules=[("wrong_contact_typed", r'viewId=com\.whatsapp:id/entry contact="(?!Vikram")[^"]+"')],
+        abort_rules=[("wrong_contact_typed", rf'viewId=com\.whatsapp:id/entry contact="(?!{re.escape(CONTACT_1)}")[^"]+"')],
         require_task_start=True,
     )
     reached_confirm = bool(hit and "confirm" in hit)
@@ -561,20 +566,20 @@ def run_whatsapp_draft_to_confirm(out_dir: Path) -> StepResult:
     used_deeplink = "source=whatsapp_deeplink ok=true" in log_slice
     if reached_confirm:
         time.sleep(0.5)
-        res.screenshot = screencap(out_dir / "06_confirm_vikram.png")
+        res.screenshot = screencap(out_dir / f"06_confirm_{CONTACT_1_SLUG}.png")
         res.foreground = foreground_package()
         log_slice, method = cancel_active_interaction(offset, prefer_overlay_button=True, screenshot_path=res.screenshot)
         check(res, "safe_cancel", extract_result_status(log_slice) in ("denied", "stopped"), method)
     else:
         res.foreground = foreground_package()
-        res.screenshot = screencap(out_dir / "06_failed_vikram.png")
+        res.screenshot = screencap(out_dir / f"06_failed_{CONTACT_1_SLUG}.png")
     res.events = key_events(log_slice)
-    in_vikram = contact_seen == "Vikram" or (used_deeplink and "Send to Vikram:" in confirm_prompt)
+    in_contact1 = contact_seen == CONTACT_1 or (used_deeplink and f"Send to {CONTACT_1}:" in confirm_prompt)
     draft_src = draft_text or confirm_prompt
     draft_ok = f"e2e {run_tag}" in draft_src.lower() and "vandhuttana" in draft_src.lower() and "anuppu" not in draft_src.lower()
-    check(res, "matched_vikram", "matched=[Vikram]" in log_slice, "expected Vikram match")
+    check(res, "matched_contact1", f"matched=[{CONTACT_1}]" in log_slice, f"expected {CONTACT_1} match")
     check(res, "reached_confirm", reached_confirm, f"status={extract_result_status(log_slice)}")
-    check(res, "typed_in_vikram_chat", in_vikram, f"contact={contact_seen!r} deeplink={used_deeplink}")
+    check(res, "typed_in_contact1_chat", in_contact1, f"contact={contact_seen!r} deeplink={used_deeplink}")
     check(res, "draft_clean_tanglish", draft_ok, f"draft={draft_text!r} prompt={confirm_prompt!r}")
     header_tapped = bool(
         re.search(
@@ -594,13 +599,13 @@ def run_whatsapp_fast_path(out_dir: Path) -> StepResult:
     t0 = time.monotonic()
     res = StepResult(name="07_whatsapp_open_chat_fast_path", passed=True, duration_s=0.0)
     offset = len(read_raw_log())
-    run_goal_from_ui("Vikram-ku fast path check-nu message anuppu")
+    run_goal_from_ui(f"{CONTACT_1}-ku fast path check-nu message anuppu")
     log_slice, hit, aborted = wait_for_log(
         offset,
         [r"\[confirm\] start", r"\[result\] status="],
         timeout_s=35.0,
         abort_rules=[
-            ("wrong_contact_typed", r'viewId=com\.whatsapp:id/entry contact="(?!Vikram")[^"]+"'),
+            ("wrong_contact_typed", rf'viewId=com\.whatsapp:id/entry contact="(?!{re.escape(CONTACT_1)}")[^"]+"'),
             ("llm_called_inside_open_chat_DOTALL", r"#conversation_contact[\s\S]{0,4000}#entry[\s\S]{0,800}\[llm_res\]"),
         ],
         require_task_start=True,
@@ -624,13 +629,13 @@ def run_whatsapp_fast_path(out_dir: Path) -> StepResult:
     fast_type = bool(re.search(r"\[agent\] step=\d+ fast_path=Type\(", log_slice)) or used_deeplink
     fast_tap = bool(re.search(r"\[agent\] step=\d+ fast_path=Tap\(", log_slice))
     chat_llm_calls = count_open_chat_llm_calls(log_slice)
-    in_vikram = contact_seen == "Vikram" or (used_deeplink and "Send to Vikram:" in confirm_prompt)
+    in_contact1 = contact_seen == CONTACT_1 or (used_deeplink and f"Send to {CONTACT_1}:" in confirm_prompt)
     draft_src = draft_text or confirm_prompt
     check(res, "reached_confirm", reached_confirm, f"status={extract_result_status(log_slice)}")
     check(res, "fast_path_type_or_deeplink", fast_type, "expected deep link or deterministic Type(#entry)")
     check(res, "fast_path_tap_used", fast_tap, "expected deterministic Tap(#send)")
     check(res, "zero_open_chat_llm_calls", chat_llm_calls == 0, f"chat_llm_calls={chat_llm_calls}")
-    check(res, "typed_in_vikram_chat", in_vikram, f"contact={contact_seen!r} deeplink={used_deeplink}")
+    check(res, "typed_in_contact1_chat", in_contact1, f"contact={contact_seen!r} deeplink={used_deeplink}")
     check(res, "draft_updated", "fast path check" in draft_src.lower(), f"draft={draft_text!r} prompt={confirm_prompt!r}")
     check(res, "no_stuck_loop", "status=stuck" not in log_slice, "must not loop")
     check(res, "spoken_present", bool(spoken), f"spoken={spoken!r}")
@@ -640,16 +645,16 @@ def run_whatsapp_fast_path(out_dir: Path) -> StepResult:
     return res
 
 
-def run_whatsapp_naga_overwrite(out_dir: Path) -> StepResult:
+def run_whatsapp_contact2_overwrite(out_dir: Path) -> StepResult:
     t0 = time.monotonic()
-    res = StepResult(name="08_whatsapp_naga_overwrite_and_punct", passed=True, duration_s=0.0)
+    res = StepResult(name="08_whatsapp_overwrite_and_punct", passed=True, duration_s=0.0)
     offset = len(read_raw_log())
-    run_goal_from_ui("Naga-ku Thoongittiya?-nu message anuppu")
+    run_goal_from_ui(f"{CONTACT_2}-ku Thoongittiya?-nu message anuppu")
     log_slice, hit, aborted = wait_for_log(
         offset,
         [r"\[confirm\] start", r"\[result\] status="],
         timeout_s=40.0,
-        abort_rules=[("wrong_contact_typed", r'viewId=com\.whatsapp:id/entry contact="(?!Naga")[^"]+"')],
+        abort_rules=[("wrong_contact_typed", rf'viewId=com\.whatsapp:id/entry contact="(?!{re.escape(CONTACT_2)}")[^"]+"')],
         require_task_start=True,
     )
     reached_confirm = bool(hit and "confirm" in hit)
@@ -659,19 +664,19 @@ def run_whatsapp_naga_overwrite(out_dir: Path) -> StepResult:
     confirm_prompt = extract_confirm_prompt(log_slice)
     if reached_confirm:
         time.sleep(0.5)
-        res.screenshot = screencap(out_dir / "08_confirm_naga.png")
+        res.screenshot = screencap(out_dir / f"08_confirm_{CONTACT_2_SLUG}.png")
         res.foreground = foreground_package()
         log_slice, method = cancel_active_interaction(offset, prefer_overlay_button=True, screenshot_path=res.screenshot)
         check(res, "safe_cancel", extract_result_status(log_slice) in ("denied", "stopped"), method)
     else:
         res.foreground = foreground_package()
-        res.screenshot = screencap(out_dir / "08_failed_naga.png")
+        res.screenshot = screencap(out_dir / f"08_failed_{CONTACT_2_SLUG}.png")
     res.events = key_events(log_slice)
-    in_naga = contact_seen == "Naga" or "Send to Naga:" in confirm_prompt
+    in_contact2 = contact_seen == CONTACT_2 or f"Send to {CONTACT_2}:" in confirm_prompt
     draft_ok = "thoongittiya" in draft_text.lower() or "thoongittiya" in confirm_prompt.lower()
-    check(res, "matched_naga", "matched=[Naga]" in log_slice, "expected Naga match")
+    check(res, "matched_contact2", f"matched=[{CONTACT_2}]" in log_slice, f"expected {CONTACT_2} match")
     check(res, "reached_confirm", reached_confirm, f"status={extract_result_status(log_slice)}")
-    check(res, "typed_in_naga_chat", in_naga, f"contact={contact_seen!r} prompt={confirm_prompt!r}")
+    check(res, "typed_in_contact2_chat", in_contact2, f"contact={contact_seen!r} prompt={confirm_prompt!r}")
     check(res, "draft_is_thoongittiya", draft_ok, f"draft={draft_text!r} prompt={confirm_prompt!r}")
     check(res, "spoken_present", bool(spoken), f"spoken={spoken!r}")
     check(res, "no_double_punct_spoken", "?. " not in spoken and "!. " not in spoken, f"spoken={spoken!r}")
@@ -718,7 +723,7 @@ TESTS = [
     ("05_command_echo_draft_gate", run_command_echo_draft_gate),
     ("06_whatsapp_draft_to_confirm", run_whatsapp_draft_to_confirm),
     ("07_whatsapp_open_chat_fast_path", run_whatsapp_fast_path),
-    ("08_whatsapp_naga_overwrite_and_punct", run_whatsapp_naga_overwrite),
+    ("08_whatsapp_overwrite_and_punct", run_whatsapp_contact2_overwrite),
     ("09_youtube_no_contact_bias", run_youtube_no_contact_bias),
 ]
 

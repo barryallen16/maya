@@ -8,7 +8,7 @@ It owns one thing: turning a spoken or typed conversation into verified actions 
 
 Every intelligence, speech, decision, and translation step runs on Sarvam AI products with no competing model provider.
 Saaras (`saaras:v4`) handles speech-to-text in `translit` mode so Tanglish, Hinglish, and Tenglish stay in romanized letters instead of being translated to English.
-`sarvam-105b-conversations` runs both the `MayaPlanner` JSON turn and the screen action loop with reasoning turned off (`sarvam-105b` stays available in `SarvamClient`).
+`sarvam-105b` runs the `MayaPlanner` JSON turn with reasoning turned off and falls back to `sarvam-105b-conversations` on HTTP 400, while `sarvam-105b-conversations` runs the screen action loop.
 `qwen38-27b` handles JPEG screenshot fallback, Sarvam Prism (`sarvam-prism`) scores risky taps via `noul`, Bulbul (`bulbul:v4-flash` with `gokul_ta_narration`, `ta-IN`) speaks replies, and Mayura (`mayura:v1`) checks Indic-script confirm control words with `source_language_code: "auto"` without overwriting message drafts.
 On rate limits or API errors, the app backs off, retries up to three attempts, or tells the user plainly instead of falling back to another vendor.
 

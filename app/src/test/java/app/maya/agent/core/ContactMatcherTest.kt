@@ -91,5 +91,17 @@ class ContactMatcherTest {
             ContactPhoneRow("Vikram", "9123456789", onWhatsApp = true),
         )
         assertEquals(null, ContactMatcher.pickBestWhatsAppNumber("Vikram", ambiguous))
+
+        val sameNameDifferentPeople = listOf(
+            ContactPhoneRow("Vikram", "9876543210", contactId = 1L, onWhatsApp = true, primary = true),
+            ContactPhoneRow("Vikram", "9123456789", contactId = 2L, onWhatsApp = false),
+        )
+        assertEquals(null, ContactMatcher.pickBestWhatsAppNumber("Vikram", sameNameDifferentPeople))
+
+        val differentCountrySameTail = listOf(
+            ContactPhoneRow("Vikram", "+14155550123", onWhatsApp = false),
+            ContactPhoneRow("Vikram", "+914155550123", onWhatsApp = false),
+        )
+        assertEquals(null, ContactMatcher.pickBestWhatsAppNumber("Vikram", differentCountrySameTail))
     }
 }

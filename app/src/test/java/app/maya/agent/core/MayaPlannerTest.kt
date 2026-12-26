@@ -85,6 +85,8 @@ class MayaPlannerTest {
         assertTrue(MayaPlanner.isPaymentRequest("Amma-ku 500 rupees GPay pannu"))
         assertTrue(MayaPlanner.isPaymentRequest("electricity bill pay pannu"))
         assertTrue(MayaPlanner.isPaymentRequest("pay 200 rs to ram"))
+        assertTrue(MayaPlanner.isPaymentRequest("tell me my bank balance"))
+        assertTrue(MayaPlanner.isPaymentRequest("send message to Rahul and pay electricity bill"))
         assertEquals(false, MayaPlanner.isPaymentRequest("Vikram-ku message pannu GPay la panam anuppitten"))
         assertEquals(false, MayaPlanner.isPaymentRequest("open youtube and search tamil songs"))
     }

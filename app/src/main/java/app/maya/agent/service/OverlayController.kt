@@ -11,6 +11,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.util.TypedValue
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -27,6 +28,7 @@ import app.maya.agent.ui.MayaTokens
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 enum class MascotMood(val drawableRes: Int, val borderlessRes: Int) {
@@ -61,9 +63,16 @@ class OverlayController(private val service: AccessibilityService) {
         @Volatile var choice: ConfirmChoice = ConfirmChoice.CANCEL,
     )
 
+    @Volatile
     private var mascotView: ImageView? = null
+
+    @Volatile
     private var confirmView: View? = null
+
+    @Volatile
     private var traceView: LinearLayout? = null
+
+    @Volatile
     private var traceText: TextView? = null
     private var hideTraceRunnable: Runnable? = null
     private var resetMoodRunnable: Runnable? = null
@@ -76,17 +85,28 @@ class OverlayController(private val service: AccessibilityService) {
 
     private val lastCancelRequested = AtomicBoolean(false)
 
-    private val hiddenForGesture = AtomicBoolean(false)
+    private val gestureHideCount = AtomicInteger(0)
 
     @Volatile
     private var destroyed: Boolean = false
 
     fun setOverlayHiddenForGesture(hidden: Boolean) {
         if (destroyed) return
-        if (hidden && mascotView == null && confirmView == null && traceView == null) return
-        if (hidden == hiddenForGesture.getAndSet(hidden)) return
+        val shouldHide = if (hidden) {
+            gestureHideCount.incrementAndGet() == 1
+        } else {
+            val left = gestureHideCount.decrementAndGet()
+            if (left < 0) {
+                gestureHideCount.set(0)
+                false
+            } else {
+                left == 0
+            }
+        }
+        if (!shouldHide && hidden) return
+        if (!hidden && gestureHideCount.get() > 0) return
         val apply = {
-            val vis = if (hidden) View.INVISIBLE else View.VISIBLE
+            val vis = if (gestureHideCount.get() > 0) View.INVISIBLE else View.VISIBLE
             mascotView?.visibility = vis
             confirmView?.visibility = vis
             traceView?.visibility = vis
@@ -101,11 +121,13 @@ class OverlayController(private val service: AccessibilityService) {
         }
         val latch = CountDownLatch(1)
         mainHandler.post {
-            try {
-                apply()
-            } finally {
+            val anyPresent = mascotView != null || confirmView != null || traceView != null
+            apply()
+            if (!anyPresent) {
                 latch.countDown()
+                return@post
             }
+            Choreographer.getInstance().postFrameCallback { latch.countDown() }
         }
         runCatching { latch.await(120L, TimeUnit.MILLISECONDS) }
     }
@@ -191,7 +213,7 @@ class OverlayController(private val service: AccessibilityService) {
                 }
             }
             traceText?.text = text
-            traceView?.visibility = View.VISIBLE
+            traceView?.visibility = if (gestureHideCount.get() > 0) View.INVISIBLE else View.VISIBLE
             if (autoHideMs > 0L) {
                 val r = Runnable {
                     removeTraceView()
@@ -458,6 +480,7 @@ class OverlayController(private val service: AccessibilityService) {
                 y = safeInsets.bottom + dp(MayaTokens.SPACE_4)
             }
             runCatching {
+                card.visibility = if (gestureHideCount.get() > 0) View.INVISIBLE else View.VISIBLE
                 windowManager.addView(card, params)
                 confirmView = card
                 card.announceForAccessibility(spokenAnnouncement)

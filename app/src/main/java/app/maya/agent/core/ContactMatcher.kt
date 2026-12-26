@@ -8,6 +8,7 @@ data class ContactMatchResult(
 data class ContactPhoneRow(
     val name: String,
     val number: String,
+    val contactId: Long = 0L,
     val onWhatsApp: Boolean = false,
     val primary: Boolean = false,
     val mobile: Boolean = false,
@@ -247,20 +248,20 @@ object ContactMatcher {
         val want = contactName.trim()
         if (want.isEmpty() || rows.isEmpty()) return null
         val merged = LinkedHashMap<String, ContactPhoneRow>()
+        val contactIds = HashSet<Long>()
         for (row in rows) {
             if (!row.name.trim().equals(want, ignoreCase = true)) continue
+            if (row.contactId != 0L) contactIds.add(row.contactId)
             val normalized = normalizeWhatsAppNumber(row.number, defaultCountryCode) ?: continue
-            val key = normalized.takeLast(10)
-            val candidate = row.copy(number = normalized)
-            val prev = merged[key]
-            merged[key] = if (prev == null) candidate else prev.copy(
-                onWhatsApp = prev.onWhatsApp || candidate.onWhatsApp,
-                primary = prev.primary || candidate.primary,
-                mobile = prev.mobile || candidate.mobile,
-                timesContacted = maxOf(prev.timesContacted, candidate.timesContacted),
-                number = if (candidate.onWhatsApp && !prev.onWhatsApp) candidate.number else prev.number,
+            val prev = merged[normalized]
+            merged[normalized] = if (prev == null) row.copy(number = normalized) else prev.copy(
+                onWhatsApp = prev.onWhatsApp || row.onWhatsApp,
+                primary = prev.primary || row.primary,
+                mobile = prev.mobile || row.mobile,
+                timesContacted = maxOf(prev.timesContacted, row.timesContacted),
             )
         }
+        if (contactIds.size > 1) return null
         val list = merged.values.toList()
         if (list.isEmpty()) return null
         if (list.size == 1) return list[0].number

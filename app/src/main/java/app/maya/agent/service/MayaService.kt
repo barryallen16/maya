@@ -1530,12 +1530,14 @@ class MayaService : AccessibilityService() {
                     ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY,
                     ContactsContract.CommonDataKinds.Phone.TYPE,
                     ContactsContract.CommonDataKinds.Phone.TIMES_CONTACTED,
+                    ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
                 ),
                 "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} = ? COLLATE NOCASE",
                 arrayOf(contactName.trim()),
                 null,
             )?.use { c ->
-                while (c.moveToNext() && rows.size < 40) {
+                while (c.moveToNext()) {
+                    if (rows.size >= 200) return null
                     val name = c.getString(0).orEmpty().trim()
                     val number = c.getString(1).orEmpty().trim()
                     if (name.isEmpty() || number.isEmpty()) continue
@@ -1543,7 +1545,8 @@ class MayaService : AccessibilityService() {
                         ContactPhoneRow(
                             name = name,
                             number = number,
-                            onWhatsApp = c.getString(2)?.startsWith("com.whatsapp") == true,
+                            contactId = c.getLong(6),
+                            onWhatsApp = c.getString(2) == "com.whatsapp",
                             primary = c.getInt(3) == 1,
                             mobile = c.getInt(4) == ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE,
                             timesContacted = c.getInt(5),
@@ -1562,6 +1565,7 @@ class MayaService : AccessibilityService() {
         epoch: Long,
     ): Boolean {
         if (stopped.get() || !session.isCurrentEpoch(epoch)) return false
+        if (SensitiveApps.isSensitive("com.whatsapp", readExtraSensitiveApps())) return false
         if (packageManager.getLaunchIntentForPackage("com.whatsapp") == null) return false
         val number = resolveWhatsAppNumber(contact) ?: return false
         val uri = android.net.Uri.parse(
@@ -1581,11 +1585,18 @@ class MayaService : AccessibilityService() {
             Thread.sleep(150L)
             val root = rootInActiveWindow ?: continue
             val pkg = root.packageName?.toString().orEmpty()
-            if (pkg == "android") return true
-            if (pkg == "com.whatsapp") {
-                val hasEntry = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry")
-                    ?.any { it.isVisibleToUser } == true
-                if (hasEntry) return true
+            var entryNodes: List<AccessibilityNodeInfo>? = null
+            try {
+                if (pkg == "android") return true
+                if (pkg == "com.whatsapp") {
+                    entryNodes = root.findAccessibilityNodeInfosByViewId("com.whatsapp:id/entry")
+                    if (entryNodes?.any { it.isVisibleToUser } == true) return true
+                }
+            } finally {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    entryNodes?.forEach { node -> runCatching { @Suppress("DEPRECATION") node.recycle() } }
+                    runCatching { @Suppress("DEPRECATION") root.recycle() }
+                }
             }
         }
         return currentExecutor.currentPackageName() == "com.whatsapp"
