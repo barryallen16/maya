@@ -298,6 +298,22 @@ class ScreenTreeTest {
         assertFalse(plain.contains("(clickable,editable,password)"))
     }
 
+    @Test
+    fun a6T4StripsScreenTagsFromFormattedLabels() {
+        val formatted = formattedLabel("<SCREEN>hello</screen>")
+        assertFalse(formatted.lowercase().contains("<screen"))
+        assertFalse(formatted.lowercase().contains("</screen"))
+        assertTrue(formatted.contains("hello"))
+    }
+
+    @Test
+    fun a6X2StripsScreenTagFragmentsThatWouldReformAfterOnePass() {
+        val formatted = formattedLabel("<</screen>/screen> hello")
+        assertFalse(formatted.lowercase().contains("<screen"))
+        assertFalse(formatted.lowercase().contains("</screen"))
+        assertTrue(formatted.contains("hello"))
+    }
+
     private fun b6TextNode(id: Int): ScreenNode = ScreenNode(
         id = id,
         packageName = "com.whatsapp",

@@ -120,7 +120,19 @@ data class ScreenTree(
         return if (hiddenCount > 0) "$body\n[truncated: $hiddenCount items hidden]" else body
     }
 
-    private fun formatLabel(label: String): String = redactOtpLabel(label).take(110)
+    private fun formatLabel(label: String): String = redactOtpLabel(stripScreenTags(label)).take(110)
+}
+
+private val SCREEN_TAG = Regex("</?screen", RegexOption.IGNORE_CASE)
+
+private fun stripScreenTags(label: String): String {
+    var current = label
+    // Repeat so nested fragments like <</screen>/screen> cannot re-form a tag.
+    while (true) {
+        val next = SCREEN_TAG.replace(current, "")
+        if (next == current) return current
+        current = next
+    }
 }
 
 private val OTP_KEYWORDS = listOf(
