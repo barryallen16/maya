@@ -43,6 +43,7 @@ import app.maya.agent.core.LoopResult
 import app.maya.agent.core.MayaPlanner
 import app.maya.agent.core.PlanDecision
 import app.maya.agent.core.PlannedTask
+import app.maya.agent.core.Playbooks
 import app.maya.agent.core.QuickCommand
 import app.maya.agent.core.QuickIntents
 import app.maya.agent.core.ScreenNode
@@ -105,7 +106,11 @@ class MayaService : AccessibilityService() {
         instance = this
         RawLog.init(this)
         RawLog.log("service", "connected")
-        executor = ActionExecutor(this) { stopped.get() }
+        executor = ActionExecutor(
+            service = this,
+            isStopped = { stopped.get() },
+            ownUiHidden = { hidden -> overlay?.setOverlayHiddenForGesture(hidden) },
+        )
         val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
         val borderless = prefs.getBoolean(MainActivity.KEY_MASCOT_BORDERLESS, false)
         overlay = OverlayController(this).also { ctrl ->
@@ -508,7 +513,12 @@ class MayaService : AccessibilityService() {
         session.resetClarify()
         session.clearPendingTasks()
         session.recordUser(goal)
-        val currentExecutor = executor ?: ActionExecutor(this) { stopped.get() }.also { executor = it }
+        val currentExecutor = executor ?: ActionExecutor(
+            service = this,
+            isStopped = { stopped.get() },
+            ownUiHidden = { hidden -> overlay?.setOverlayHiddenForGesture(hidden) },
+        ).also { executor = it }
+        val playbooks = Playbooks.load(this)
         val currentOverlay = overlay
         currentOverlay?.setMood(MascotMood.THINKING)
         val client = SarvamClient(
@@ -1084,6 +1094,7 @@ class MayaService : AccessibilityService() {
                                     matchedContacts = loopContacts,
                                     expectedContact = resolvedExpectedContact,
                                     pinnedDraft = taskDraft,
+                                    playbooks = playbooks,
                                     maxClarifyTurns = session.remainingClarify(),
                                     screenWidth = metrics.widthPixels,
                                     screenHeight = metrics.heightPixels,

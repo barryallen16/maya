@@ -76,8 +76,39 @@ class OverlayController(private val service: AccessibilityService) {
 
     private val lastCancelRequested = AtomicBoolean(false)
 
+    private val hiddenForGesture = AtomicBoolean(false)
+
     @Volatile
     private var destroyed: Boolean = false
+
+    fun setOverlayHiddenForGesture(hidden: Boolean) {
+        if (destroyed) return
+        if (hidden && mascotView == null && confirmView == null && traceView == null) return
+        if (hidden == hiddenForGesture.getAndSet(hidden)) return
+        val apply = {
+            val vis = if (hidden) View.INVISIBLE else View.VISIBLE
+            mascotView?.visibility = vis
+            confirmView?.visibility = vis
+            traceView?.visibility = vis
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            apply()
+            return
+        }
+        if (!hidden) {
+            mainHandler.post(apply)
+            return
+        }
+        val latch = CountDownLatch(1)
+        mainHandler.post {
+            try {
+                apply()
+            } finally {
+                latch.countDown()
+            }
+        }
+        runCatching { latch.await(120L, TimeUnit.MILLISECONDS) }
+    }
 
     fun setBorderless(enabled: Boolean) {
         if (destroyed) return

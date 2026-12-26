@@ -30,6 +30,8 @@ data class ScreenNode(
     val enabled: Boolean = true,
     val activeContact: String? = null,
     val password: Boolean = false,
+    val checkable: Boolean = false,
+    val checked: Boolean = false,
 ) {
     fun toTargetInfo(): TargetInfo {
         return TargetInfo(
@@ -106,6 +108,7 @@ data class ScreenTree(
                 if (node.clickable) add("clickable")
                 if (node.editable) add("editable")
                 if (node.scrollable) add("scrollable")
+                if (node.checkable) add(if (node.checked) "on" else "off")
                 if (!node.enabled) add("disabled")
                 if (node.password) add("password")
             }

@@ -34,6 +34,7 @@ class AgentLoop(
     private val matchedContacts: List<String> = emptyList(),
     private val expectedContact: String? = null,
     private val pinnedDraft: String? = null,
+    private val playbooks: Playbooks = Playbooks.EMPTY,
     private val maxSteps: Int = DEFAULT_MAX_STEPS,
     private val maxClarifyTurns: Int = DEFAULT_MAX_CLARIFY_TURNS,
     private val allowReviseConfirm: Boolean = true,
@@ -389,6 +390,21 @@ class AgentLoop(
                 runtime.execute(Action.Wait(settleMs), null)
                 settled = runtime.captureTree()
             }
+            if (action is Action.Tap && snapshot != null && snapshot.checkable &&
+                settled != null && !settled.sensitiveMasked && ToggleCheck.simple(cleanGoal)
+            ) {
+                val afterNode = settled.nodes.singleOrNull {
+                    it.packageName == snapshot.packageName &&
+                        it.role == snapshot.role &&
+                        it.viewId == snapshot.viewId &&
+                        it.label == snapshot.label &&
+                        it.checkable
+                }
+                if (afterNode != null && ToggleCheck.confirms(cleanGoal, snapshot.checked, afterNode.checked, afterNode.label)) {
+                    onEvent("step=$step toggle_confirmed=${afterNode.checked}")
+                    return LoopResult("done", step, "Done")
+                }
+            }
             val unchanged = settled != null && settled.matchesContent(tree)
             if (unchanged) {
                 val count = (unchangedActionCounts[stuckKey] ?: 0) + 1
@@ -447,7 +463,7 @@ class AgentLoop(
         if (inYouTube && looksLikePersonMessageGoal(goal)) {
             notes.add("Note: This task is to ask or message someone, not to use YouTube. Emit open whatsapp immediately - do not tap videos or items on YouTube.")
         } else {
-            APP_RULES[tree.packageName]?.let { notes.add(it) }
+            playbooks.forPrompt(goal, tree.packageName)?.let { notes.add("App tip:\n$it") }
             if (inYouTube && tree.nodes.size >= 10) {
                 if (tree.nodes.any { it.role == "SeekBar" } && history.any { it.startsWith("Type(") }) {
                     notes.add("Note: A video player is already open (SeekBar visible). Reply done immediately unless asked to skip or change videos.")
@@ -900,19 +916,6 @@ class AgentLoop(
         private val YOUTUBE_PACKAGES = setOf(
             "com.google.android.youtube",
             "app.morphe.android.youtube",
-        )
-
-        private const val YOUTUBE_RULE =
-            "App tip: On YouTube home/tabs, tap Search by its plain numeric id (example: tap 5), then type <id> <query> into Search YouTube. Once results appear (including 'Did you mean' corrections and channel videos), tap a matching suggestion row or the first matching video right away. Never tap Clear, Navigate up, or re-tap the search bar once results exist. Never tap unrelated Home videos. Reply done once a video opens."
-
-        private val APP_RULES = mapOf(
-            "android" to "App tip: System chooser. Tap the matching app row (avoid Clone unless asked); never emit open here.",
-            "com.android.settings" to "App tip: Reply done if target screen is open; else scroll or tap Search. Never toggle Wi-Fi or Bluetooth off unless asked.",
-            "com.oplus.wirelesssettings" to "App tip: Reply done if the requested Wi-Fi or wireless screen is open. Never toggle Wi-Fi or Bluetooth off unless asked.",
-            "com.whatsapp" to "App tip: Tap Search or the matching chat row (never profile photo or another person's row). Use type <id> <message> directly on Message, then tap Send. Emit back if two taps loop.",
-            "com.instagram.android" to "App tip: Reply done once Messages/Requests/DM list is open if viewing DMs. Emit back if tabs loop.",
-            "com.google.android.youtube" to YOUTUBE_RULE,
-            "app.morphe.android.youtube" to YOUTUBE_RULE,
         )
 
         const val SYSTEM_PROMPT = "You are Maya, an Android screen agent. " +

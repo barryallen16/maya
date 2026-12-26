@@ -1,0 +1,8 @@
+title: Rapido
+names: rapido
+words: auto, bike taxi
+packages: com.rapido.passenger
+- Tap "Turn on" for a Location Accuracy dialog, and "Skip" on ride rating sheets.
+- If a promo popup with "Close" (#dismissButton) ignores a tap, use point coordinates or back.
+- Tap "Where do you want to go?", type at least 4 characters in #drop_text, wait for autocomplete, and pick only a matching suggestion.
+- Stop and confirm with the user before tapping "Double tap to book" (#fe_book_now_btn).

@@ -1,0 +1,7 @@
+title: YouTube
+names: youtube
+packages: com.google.android.youtube, app.morphe.android.youtube
+- Tap Search by its numeric id, type the query into Search YouTube, and tap a matching suggestion or video.
+- Skip ads with "Skip" or "Skip ad" instead of tapping the ad itself.
+- Dismiss "Try YouTube Premium" or "Not now" offers.
+- Reply done once the requested video opens. Never re-tap the search bar or unrelated Home videos.

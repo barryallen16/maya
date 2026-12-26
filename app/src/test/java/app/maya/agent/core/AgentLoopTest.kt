@@ -345,26 +345,76 @@ class AgentLoopTest {
 
     @Test
     fun injectsAppRuleOnlyForMatchingPackage() {
+        val settingsBook = Playbooks(
+            listOfNotNull(
+                Playbooks.parse(
+                    "Settings",
+                    """
+                    title: Settings
+                    names: settings
+                    words: wifi
+                    packages: com.android.settings, com.oplus.wirelesssettings
+                    - Never toggle Wi-Fi or Bluetooth off unless asked.
+                    """.trimIndent(),
+                ),
+            ),
+        )
         val settingsRuntime = FakeRuntime(
             trees = ArrayDeque(listOf(sampleTree(pkg = "com.android.settings", label = "Display"))),
             modelReplies = ArrayDeque(listOf("done Opened")),
         )
-        AgentLoop(settingsRuntime).run("open display")
+        AgentLoop(settingsRuntime, playbooks = settingsBook).run("open display")
         assertTrue(settingsRuntime.lastUserPrompt.contains("App tip:"))
 
         val oplusRuntime = FakeRuntime(
             trees = ArrayDeque(listOf(sampleTree(pkg = "com.oplus.wirelesssettings", label = "Wi-Fi"))),
             modelReplies = ArrayDeque(listOf("done Opened")),
         )
-        AgentLoop(oplusRuntime).run("open wifi settings")
+        AgentLoop(oplusRuntime, playbooks = settingsBook).run("open wifi settings")
         assertTrue(oplusRuntime.lastUserPrompt.contains("Never toggle Wi-Fi or Bluetooth off"))
 
         val otherRuntime = FakeRuntime(
             trees = ArrayDeque(listOf(sampleTree(pkg = "com.example.other", label = "Home"))),
             modelReplies = ArrayDeque(listOf("done Opened")),
         )
-        AgentLoop(otherRuntime).run("open home")
+        AgentLoop(otherRuntime, playbooks = settingsBook).run("open home")
         assertFalse(otherRuntime.lastUserPrompt.contains("App tip:"))
+    }
+
+    @Test
+    fun confirmsSimpleToggleWhenSwitchFlipsToWantedState() {
+        val header = ScreenNode(2, "com.android.settings", "Network", "TextView", null, Bounds(0, 0, 900, 80), false, false, false)
+        val bt = ScreenNode(3, "com.android.settings", "Bluetooth", "Switch", "android:id/bt_switch", Bounds(0, 220, 900, 320), true, false, false, checkable = true, checked = false)
+        val before = ScreenTree(
+            packageName = "com.android.settings",
+            nodes = listOf(
+                ScreenNode(1, "com.android.settings", "Wi-Fi", "Switch", "android:id/switch_widget", Bounds(0, 100, 900, 200), true, false, false, checkable = true, checked = false),
+                header,
+                bt,
+            ),
+        )
+        val after = ScreenTree(
+            packageName = "com.android.settings",
+            nodes = listOf(
+                ScreenNode(1, "com.android.settings", "Wi-Fi", "Switch", "android:id/switch_widget", Bounds(0, 100, 900, 200), true, false, false, checkable = true, checked = true),
+                header,
+                bt,
+            ),
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(before, after, after)),
+            modelReplies = ArrayDeque(listOf("tap 1")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3, settleMs = 1L).run("turn on wifi")
+        assertEquals("done", result.status)
+        assertEquals(1, result.steps)
+
+        val wrongFlipRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(after, before, before)),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Checked")),
+        )
+        val wrongResult = AgentLoop(wrongFlipRuntime, maxSteps = 3, settleMs = 1L).run("turn on wifi")
+        assertEquals(2, wrongResult.steps)
     }
 
     @Test
@@ -524,15 +574,29 @@ class AgentLoopTest {
 
     @Test
     fun injectsYouTubeSearchRuleForStockAndMorphePackages() {
+        val ytBook = Playbooks(
+            listOfNotNull(
+                Playbooks.parse(
+                    "YouTube",
+                    """
+                    title: YouTube
+                    names: youtube
+                    packages: com.google.android.youtube, app.morphe.android.youtube
+                    - Tap Search by its numeric id, type the query into Search YouTube, and tap a matching suggestion or video.
+                    - Reply done once the requested video opens. Never re-tap the search bar or unrelated Home videos.
+                    """.trimIndent(),
+                ),
+            ),
+        )
         for (pkg in listOf("com.google.android.youtube", "app.morphe.android.youtube")) {
             val runtime = FakeRuntime(
                 trees = ArrayDeque(listOf(sampleTree(pkg = pkg, label = "Search"))),
                 modelReplies = ArrayDeque(listOf("done Opened")),
             )
-            val result = AgentLoop(runtime, maxSteps = 2).run("play vj siddhu vlogs")
+            val result = AgentLoop(runtime, playbooks = ytBook, maxSteps = 2).run("play vj siddhu vlogs")
             assertEquals("done", result.status)
-            assertTrue(runtime.lastUserPrompt.contains("tap Search by its plain numeric id"))
-            assertTrue(runtime.lastUserPrompt.contains("Never tap unrelated Home videos"))
+            assertTrue(runtime.lastUserPrompt.contains("Tap Search by its numeric id"))
+            assertTrue(runtime.lastUserPrompt.contains("unrelated Home videos"))
         }
     }
 
@@ -708,13 +772,26 @@ class AgentLoopTest {
 
     @Test
     fun doesNotInjectYouTubeRuleForPersonMessageTaskAndPromotesVideoOverSearchQuery() {
+        val ytBook = Playbooks(
+            listOfNotNull(
+                Playbooks.parse(
+                    "YouTube",
+                    """
+                    title: YouTube
+                    names: youtube
+                    packages: com.google.android.youtube, app.morphe.android.youtube
+                    - Tap Search by its numeric id.
+                    """.trimIndent(),
+                ),
+            ),
+        )
         val seekBar = ScreenNode(1, "app.morphe.android.youtube", "0 minutes", "SeekBar", null, Bounds(0, 0, 900, 100), true, false, false)
         val ytRuntime = FakeRuntime(
             trees = ArrayDeque(listOf(ScreenTree("app.morphe.android.youtube", listOf(seekBar)))),
             modelReplies = ArrayDeque(listOf("done Opened")),
         )
-        AgentLoop(ytRuntime, trustedContacts = setOf("Vikram"), maxSteps = 2).run("Vikram, what work is there now?")
-        assertFalse(ytRuntime.lastUserPrompt.contains("On YouTube home/tabs"))
+        AgentLoop(ytRuntime, trustedContacts = setOf("Vikram"), playbooks = ytBook, maxSteps = 2).run("Vikram, what work is there now?")
+        assertFalse(ytRuntime.lastUserPrompt.contains("Tap Search by its numeric id"))
         assertTrue(ytRuntime.lastUserPrompt.contains("Emit open whatsapp immediately"))
 
         val backBtn = ScreenNode(1, "app.morphe.android.youtube", "Navigate up", "ImageButton", null, Bounds(0, 0, 100, 100), true, false, false)
