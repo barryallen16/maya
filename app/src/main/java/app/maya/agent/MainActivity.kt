@@ -11,6 +11,7 @@ import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
@@ -29,8 +30,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import app.maya.agent.core.Phrases
+import app.maya.agent.core.ReminderCommand
 import app.maya.agent.service.MayaService
 import app.maya.agent.service.RawLog
+import app.maya.agent.service.ReminderScheduler
 import java.lang.ref.WeakReference
 
 class MainActivity : Activity() {
@@ -304,15 +307,24 @@ class MainActivity : Activity() {
             topMargin = 0,
             hapticKind = HapticFeedbackConstants.VIRTUAL_KEY,
         ) {
+            val goal = taskInput.text.toString().trim()
+            if (goal.isEmpty()) {
+                statusText.text = "Enter a task first."
+                return@styledPillButton
+            }
+            val reminder = ReminderCommand.parse(goal, System.currentTimeMillis())
+            if (reminder != null) {
+                ReminderScheduler.schedule(this@MainActivity, reminder.goal, reminder.triggerAtMillis)
+                requestNotificationPermissionIfNeeded()
+                val message = "Reminder set for ${ReminderCommand.clockTime(reminder.triggerAtMillis)}"
+                statusText.text = message
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                return@styledPillButton
+            }
             val service = MayaService.instance
             if (service == null) {
                 statusText.text = "Turn on Maya in Accessibility settings first."
                 refreshStatus()
-                return@styledPillButton
-            }
-            val goal = taskInput.text.toString().trim()
-            if (goal.isEmpty()) {
-                statusText.text = "Enter a task first."
                 return@styledPillButton
             }
             statusText.text = "Running task..."
@@ -588,11 +600,19 @@ class MainActivity : Activity() {
         scroll.addView(root)
         setContentView(scroll)
         refreshStatus()
+        handleReminderIntent(intent)
+        requestNotificationPermissionIfNeeded()
     }
 
     override fun onResume() {
         super.onResume()
         refreshStatus()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleReminderIntent(intent)
     }
 
     override fun onRequestPermissionsResult(
@@ -602,6 +622,32 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_MIC) refreshStatus()
+    }
+
+    private fun handleReminderIntent(intent: Intent?) {
+        val goal = intent?.getStringExtra(EXTRA_REMINDER_GOAL)?.trim().orEmpty()
+        if (goal.isEmpty()) return
+        intent?.removeExtra(EXTRA_REMINDER_GOAL)
+        taskInput.setText(goal)
+        val service = MayaService.instance
+        if (service == null) {
+            statusText.text = "Turn on Maya in Accessibility settings first."
+            refreshStatus()
+            return
+        }
+        statusText.text = "Running task..."
+        val statusRef = WeakReference(statusText)
+        service.runTask(goal) { result ->
+            statusRef.get()?.text = "${result.status} (${result.steps} steps): ${result.summary}"
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+        }
     }
 
     private fun refreshStatus() {
@@ -873,6 +919,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_MIC = 1001
+        private const val REQ_NOTIFICATIONS = 1002
+        const val EXTRA_REMINDER_GOAL = "extra_reminder_goal"
         const val PREFS_NAME = "maya_prefs"
         const val KEY_API = "sarvam_api_key"
         const val KEY_TRUSTED_CONTACTS = "trusted_contacts"

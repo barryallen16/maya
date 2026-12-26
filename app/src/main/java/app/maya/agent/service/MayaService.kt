@@ -29,6 +29,7 @@ import app.maya.agent.core.MessageGoal
 import app.maya.agent.core.Phrases
 import app.maya.agent.core.QuickCommand
 import app.maya.agent.core.QuickIntents
+import app.maya.agent.core.ReminderCommand
 import app.maya.agent.core.ScreenNode
 import app.maya.agent.core.ScreenTree
 import app.maya.agent.core.SensitiveApps
@@ -329,6 +330,29 @@ class MayaService : AccessibilityService() {
         val wantsSpeech = speakOutcome || isTouchExplorationEnabled()
         val lang = replyLanguage()
         val apiKey = readApiKey()
+        val reminder = ReminderCommand.parse(goal, System.currentTimeMillis())
+        if (reminder != null) {
+            stopped.set(false)
+            wakeDetector?.pause()
+            Thread({
+                ReminderScheduler.schedule(this, reminder.goal, reminder.triggerAtMillis)
+                val triggerClock = ReminderCommand.clockTime(reminder.triggerAtMillis)
+                val result = LoopResult("done", 0, "Reminder set for $triggerClock")
+                RawLog.log("reminder", "status=done at=$triggerClock")
+                running.set(false)
+                mainHandler.post {
+                    overlay?.setMood(MascotMood.WINK, autoResetMs = 2_500L)
+                    Toast.makeText(this, "${result.status}: ${result.summary}", Toast.LENGTH_SHORT).show()
+                    onFinished?.invoke(result)
+                }
+                if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
+                    speakBlocking(apiKey, Phrases.spoken(result.summary, lang))
+                }
+                sttLanguageCode = null
+                resumeWakeWordIfIdle()
+            }, "maya-reminder").start()
+            return
+        }
         if (apiKey.isEmpty() && QuickIntents.match(goal) == null) {
             running.set(false)
             val result = LoopResult("parse_error", 0, "Missing Sarvam API key")

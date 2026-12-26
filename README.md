@@ -77,6 +77,7 @@ Measured on a OnePlus 7T (Android 12, API 31):
 - On-device `"Hey Maya"` wake word on the phone mic while keeping Bluetooth music audio clear.
 - Bluetooth headset mic routing for voice commands (`setCommunicationDevice` on API 31+, `startBluetoothSco` on API 30).
 - One bounded ~5 s follow-up turn after a completed task, so you can chain the next chore hands-free.
+- Reminder-only scheduled tasks: say or type `message Amma at 9 pm` and Maya posts a notification at that time; tapping it runs the task live with normal confirmations. Nothing runs unsupervised in the background.
 - 12 cut-paper mascot expressions with a white-border toggle and a separate blushing bow launcher icon.
 - Tonal card and pill UI with cobalt and lavender palette.
 
