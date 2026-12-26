@@ -22,6 +22,8 @@ class ActionTest {
         assertNull(Action.parse("scroll sideways"))
         assertNull(Action.parse("scroll 5 sideways"))
         assertEquals(Action.Look, Action.parse("look"))
+        assertEquals(Action.Ask("Which Vikram?"), Action.parse("ask Which Vikram?"))
+        assertNull(Action.parse("ask   "))
         assertEquals(Action.Done("Timer set"), Action.parse("done Timer set"))
         assertNull(Action.parse("unknown action"))
     }

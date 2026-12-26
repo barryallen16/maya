@@ -1044,4 +1044,146 @@ class AgentLoopTest {
         }
         assertEquals("max_steps", AgentLoop(staleRuntime, maxSteps = 2).run("open chat").status)
     }
+
+    @Test
+    fun askUserReSnapshotsTreeAndCapsClarifyTurns() {
+        val before = sampleTree("com.whatsapp", "Chats")
+        val after = sampleTree("com.whatsapp", "Vikram Home")
+        var captures = 0
+        var seenAfterPrompt = ""
+        val runtime = object : AgentRuntime {
+            override fun captureTree(): ScreenTree {
+                captures++
+                return if (captures == 1) before else after
+            }
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                return if (captures == 1) {
+                    "ask Which Vikram?"
+                } else {
+                    seenAfterPrompt = userPrompt
+                    "done Opened Vikram Home"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun askUser(question: String): String = "Vikram Home"
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        val res = AgentLoop(runtime, maxSteps = 4).run("message vikram")
+        assertEquals("done", res.status)
+        assertEquals(2, captures)
+        assertTrue(seenAfterPrompt.contains("Vikram Home"))
+        assertTrue(seenAfterPrompt.contains("User(\"Vikram Home\")"))
+
+        val capRuntime = object : AgentRuntime {
+            override fun captureTree() = before
+            override fun askModel(systemPrompt: String, userPrompt: String) = "ask Which one?"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun askUser(question: String) = "not sure"
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        val limited = AgentLoop(capRuntime, maxSteps = 6, maxClarifyTurns = 2).run("message")
+        assertEquals("needs_input", limited.status)
+        assertEquals(3, limited.steps)
+    }
+
+    @Test
+    fun reviseConfirmReturnsReviseAndStaleEpochStopsBeforeExecute() {
+        val chat = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "old text", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Vikram"),
+                ScreenNode(2, "com.whatsapp", "Send", "ImageButton", "com.whatsapp:id/send", Bounds(800, 800, 950, 920), true, false, false, activeContact = "Vikram"),
+            ),
+        )
+        val reviseRuntime = object : AgentRuntime {
+            override fun captureTree() = chat
+            override fun askModel(systemPrompt: String, userPrompt: String) = "tap 2"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.1
+            override fun confirm(prompt: String) = false
+            override fun confirmAction(prompt: String, allowAutoSend: Boolean, allowRevise: Boolean): ConfirmOutcome {
+                assertTrue(allowRevise)
+                return ConfirmOutcome.Revise("change to reached home")
+            }
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                throw AssertionError("Must not send when user revises")
+            }
+            override fun isStopped() = false
+        }
+        val reviseRes = AgentLoop(reviseRuntime).run("message vikram")
+        assertEquals("revise", reviseRes.status)
+        assertEquals("change to reached home", reviseRes.summary)
+
+        var epochOk = true
+        val staleEpochRuntime = object : AgentRuntime {
+            override fun captureTree() = sampleTree()
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                epochOk = false
+                return "tap 1"
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun isEpochCurrent() = epochOk
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                throw AssertionError("Must not execute stale epoch action")
+            }
+            override fun isStopped() = false
+        }
+        assertEquals("stopped", AgentLoop(staleEpochRuntime).run("open wifi").status)
+    }
+
+    @Test
+    fun blocksWrongWhatsAppChatRowWhenExpectedContactDiffers() {
+        val listTree = ScreenTree(
+            packageName = "com.whatsapp",
+            nodes = listOf(
+                ScreenNode(1, "com.whatsapp", "Naga", "TextView", "com.whatsapp:id/conversations_row_contact_name", Bounds(0, 200, 900, 320), true, false, false),
+                ScreenNode(2, "com.whatsapp", "Ram", "TextView", "com.whatsapp:id/conversations_row_contact_name", Bounds(0, 340, 900, 460), true, false, false),
+                ScreenNode(3, "com.whatsapp", "Amma Group \u00b7 Vikram: hi", "TextView", "com.whatsapp:id/conversations_row_contact_name", Bounds(0, 480, 900, 600), true, false, false),
+                ScreenNode(4, "com.whatsapp", "Vikram", "TextView", "com.whatsapp:id/conversations_row_contact_name", Bounds(0, 620, 900, 740), true, false, false),
+            ),
+        )
+        val executed = mutableListOf<Action>()
+        var calls = 0
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = listTree
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                calls++
+                return when (calls) {
+                    1 -> "tap 1"
+                    2 -> {
+                        assertTrue(userPrompt.contains("WRONG_CHAT_ROW"))
+                        "tap 2"
+                    }
+                    3 -> {
+                        assertTrue(userPrompt.contains("WRONG_CHAT_ROW"))
+                        "longpress 3"
+                    }
+                    4 -> {
+                        assertTrue(userPrompt.contains("WRONG_CHAT_ROW"))
+                        "tap 4"
+                    }
+                    else -> "done Opened Vikram"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                executed.add(action)
+                return true
+            }
+            override fun isStopped() = false
+        }
+        val res = AgentLoop(runtime, expectedContact = "Vikram", maxSteps = 6).run("message vikram hi")
+        assertEquals("done", res.status)
+        assertEquals(listOf(Action.Tap(4)), executed)
+    }
 }

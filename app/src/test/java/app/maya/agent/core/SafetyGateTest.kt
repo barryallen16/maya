@@ -197,4 +197,43 @@ class SafetyGateTest {
         assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSendSafe, setOf("Amma")))
         assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), waSendSafe))
     }
+
+    @Test
+    fun parsesThreeWayConfirmAndBlocksReviseWhenDisallowed() {
+        assertEquals(ConfirmOutcome.Approve, VoiceConfirm.parseConfirm("yes send", allowRevise = true))
+        assertEquals(ConfirmOutcome.Approve, VoiceConfirm.parseConfirm("aama", allowRevise = true))
+        assertEquals(ConfirmOutcome.Deny, VoiceConfirm.parseConfirm("", allowRevise = true))
+        assertEquals(ConfirmOutcome.Deny, VoiceConfirm.parseConfirm("umm", allowRevise = true))
+        assertEquals(ConfirmOutcome.Deny, VoiceConfirm.parseConfirm("no cancel", allowRevise = true))
+        assertEquals(ConfirmOutcome.Deny, VoiceConfirm.parseConfirm("never send it", allowRevise = true))
+        assertEquals(ConfirmOutcome.Deny, VoiceConfirm.parseConfirm("don't send that", allowRevise = true))
+        assertEquals(ConfirmOutcome.Deny, VoiceConfirm.parseConfirm("wait wrong message", allowRevise = true))
+        assertEquals(
+            ConfirmOutcome.Revise("no, say I will reach in 15 minutes"),
+            VoiceConfirm.parseConfirm("no, say I will reach in 15 minutes", allowRevise = true),
+        )
+        assertEquals(
+            ConfirmOutcome.Revise("send to Ravi instead"),
+            VoiceConfirm.parseConfirm("send to Ravi instead", allowRevise = true),
+        )
+        assertEquals(
+            ConfirmOutcome.Revise("change to reached home"),
+            VoiceConfirm.parseConfirm("change to reached home", allowRevise = true),
+        )
+        assertEquals(
+            ConfirmOutcome.Deny,
+            VoiceConfirm.parseConfirm("change to reached home", allowRevise = false),
+        )
+        assertEquals(ConfirmOutcome.Deny, VoiceConfirm.parseConfirm("dont change it", allowRevise = true))
+        assertEquals(ConfirmOutcome.Deny, VoiceConfirm.parseConfirm("no never tell him", allowRevise = true))
+        assertEquals(ConfirmOutcome.Deny, VoiceConfirm.parseConfirm("two minutes", allowRevise = true))
+        assertEquals(ConfirmOutcome.Revise("sorry"), VoiceConfirm.parseExplicitReply("sorry"))
+        assertEquals(ConfirmOutcome.Revise("yes"), VoiceConfirm.parseExplicitReply("yes"))
+        assertEquals(ConfirmOutcome.Deny, VoiceConfirm.parseExplicitReply("cancel"))
+
+        val sendMoney = TargetInfo("com.whatsapp", "Send money", activeContact = "Amma")
+        assertFalse(SafetyGate.isMessagingSend(Action.Tap(1), sendMoney))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), sendMoney, setOf("Amma")))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), sendMoney, prismRiskScore = 0.0))
+    }
 }

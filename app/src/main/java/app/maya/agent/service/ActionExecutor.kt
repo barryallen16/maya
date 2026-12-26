@@ -158,6 +158,7 @@ class ActionExecutor(
             is Action.Back -> service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
             is Action.Home -> service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             is Action.Wait -> sleepInterruptible(action.ms)
+            is Action.Ask -> false
             Action.Look, is Action.Done -> true
         }
     }

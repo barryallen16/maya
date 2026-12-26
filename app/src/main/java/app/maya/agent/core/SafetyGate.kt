@@ -28,7 +28,7 @@ object SafetyGate {
         "sign out", "log out", "logout", "approve",
         "install", "call", "accept", "allow", "grant",
         "block", "report", "share", "forward", "unsubscribe",
-        "recharge", "add money",
+        "recharge", "add money", "money", "rupees", "rs", "upi", "₹",
         "भुगतान", "खरीदें", "हटाएं", "मिटाएं", "पुष्टि", "बुक", "ऑर्डर",
         "अनइंस्टॉल", "लॉग आउट", "साइन आउट",
         "செலுத்து", "பணம் செலுத்து", "வாங்கு", "நீக்கு", "அழி",
@@ -159,6 +159,12 @@ enum class VoiceReply {
     UNKNOWN,
 }
 
+sealed class ConfirmOutcome {
+    data object Approve : ConfirmOutcome()
+    data object Deny : ConfirmOutcome()
+    data class Revise(val utterance: String) : ConfirmOutcome()
+}
+
 object VoiceConfirm {
     private val DENY_WORDS = setOf(
         "no", "nope", "not", "never", "cancel", "stop", "abort", "deny", "decline", "dont",
@@ -176,15 +182,56 @@ object VoiceConfirm {
         "anuppu", "anuppunga", "pannunga", "panlam",
     )
 
+    private val FILLER_WORDS = setOf("um", "umm", "uh", "uhh", "hmm", "hm", "er", "ah")
+
+    private val REVISE_WORDS = setOf(
+        "change", "edit", "say", "tell", "instead", "replace", "rewrite", "write", "type",
+        "add", "make", "switch", "actually",
+        "maathu", "maathunga", "sollu", "sollunga", "badlu", "badlo", "likho", "bolo", "marche", "cheppu",
+    )
+
     fun parse(raw: String): VoiceReply {
-        val tokens = raw.lowercase()
-            .replace("'", "")
-            .replace("\u2019", "")
-            .split(Regex("[^\\p{L}\\p{N}]+"))
-            .filter { it.isNotEmpty() }
+        val tokens = tokenize(raw)
         if (tokens.isEmpty()) return VoiceReply.UNKNOWN
         if (tokens.any { it in DENY_WORDS }) return VoiceReply.DENY
         if (tokens.any { it in ALLOW_WORDS }) return VoiceReply.ALLOW
         return VoiceReply.UNKNOWN
+    }
+
+    private val STRONG_NEGATIONS = setOf("dont", "never", "stop", "cancel", "abort")
+    private val REPLACE_CUES = setOf("instead", "replace", "rewrite")
+
+    fun parseConfirm(raw: String, allowRevise: Boolean = false): ConfirmOutcome {
+        val clean = raw.trim()
+        val tokens = tokenize(clean)
+        if (tokens.isEmpty() || tokens.all { it in FILLER_WORDS }) return ConfirmOutcome.Deny
+        val hasReviseCue = tokens.any { it in REVISE_WORDS }
+        val nonControlCount = tokens.count { it !in DENY_WORDS && it !in ALLOW_WORDS && it !in FILLER_WORDS }
+        val hasStrongNegation = tokens.any { it in STRONG_NEGATIONS }
+        val hasReplaceCue = tokens.any { it in REPLACE_CUES }
+        if (allowRevise && hasReviseCue && nonControlCount >= 1 && (!hasStrongNegation || hasReplaceCue)) {
+            return ConfirmOutcome.Revise(clean)
+        }
+        return when (parse(clean)) {
+            VoiceReply.ALLOW -> ConfirmOutcome.Approve
+            VoiceReply.DENY, VoiceReply.UNKNOWN -> ConfirmOutcome.Deny
+        }
+    }
+
+    fun parseExplicitReply(raw: String): ConfirmOutcome {
+        val clean = raw.trim()
+        val tokens = tokenize(clean)
+        if (tokens.isEmpty() || tokens.all { it in FILLER_WORDS }) return ConfirmOutcome.Deny
+        val pureDeny = tokens.all { it in DENY_WORDS || it in FILLER_WORDS || it == "it" || it == "that" || it == "this" }
+        if (pureDeny) return ConfirmOutcome.Deny
+        return ConfirmOutcome.Revise(clean)
+    }
+
+    private fun tokenize(raw: String): List<String> {
+        return raw.lowercase()
+            .replace("'", "")
+            .replace("\u2019", "")
+            .split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.isNotEmpty() }
     }
 }
