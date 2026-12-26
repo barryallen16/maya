@@ -2,7 +2,7 @@
 
 # Maya
 
-Android voice and screen agent that runs everyday phone chores from Telugu, Hindi, Tamil, English, or code-mixed speech using Sarvam AI only. Spoken replies are currently Tamil-only (`ta-IN`); reply-language support is planned (C1).
+Android voice and screen agent that runs everyday phone chores from Telugu, Hindi, Tamil, English, or code-mixed speech using Sarvam AI only. Spoken replies follow the language you spoke by default (Auto), or you can pin Tamil, Hindi, Telugu, or English in Settings.
 
 `v0.1.0` · `Android 11+ (API 30) arm64-v8a` · `25.81 MB APK` · `MIT`
 
@@ -37,7 +37,7 @@ Say "Hey Maya" (on-device openWakeWord ONNX on phone mic) or tap floating mascot
        -> sarvam-105b-conversations (action planning; reasoning-off flag not passed)
        -> qwen38-27b (720px JPEG fallback when screen tree is empty or model replies look)
   -> SafetyGate (local risky-word rules + sarvam-prism noul risk check + confirm card)
-  -> bulbul:v4-flash (gokul_ta_narration, ta-IN, 24 kHz spoken reply)
+  -> bulbul:v4-flash (reply language, 24 kHz spoken reply)
 ```
 
 Everything runs inside one `AccessibilityService` (`app.maya.agent.service.MayaService`).
@@ -53,7 +53,7 @@ Pressing Volume Down stops active recording, playback, confirmation prompts, and
 | `sarvam-105b` | `/v2/chat/completions` | Kept in `SarvamClient` for reasoning calls; not used on the hot loop |
 | `qwen38-27b` | `/v2/chat/completions` | Vision fallback using downscaled JPEGs (max 720px wide, quality 75) |
 | `sarvam-prism` | `/v2/systemone` | Calibrated `noul` risk probabilities for ambiguous taps |
-| `bulbul:v4-flash` | `/text-to-speech` | Spoken replies with `gokul_ta_narration` (`ta-IN`) at 24 kHz |
+| `bulbul:v4-flash` | `/text-to-speech` | Spoken replies in the reply language (Auto or pinned Tamil/Hindi/Telugu/English) at 24 kHz |
 
 No other model provider is called.
 
@@ -83,7 +83,7 @@ Measured on a OnePlus 7T (Android 12, API 31):
 
 - Always-on wake word over a Bluetooth headset mic (stays on the phone mic to avoid forcing call-mode audio).
 - Verified live playback test of `gokul_ta_narration` (`bulbul:v4-flash`) over phone speaker and Bluetooth headset.
-- Spoken replies in languages other than Tamil (`ta-IN` only until C1).
+- Live playback of the Hindi, Telugu, and English Bulbul speaker names (unverified until checked against Sarvam TTS docs).
 - Final demo-video run of an untrusted WhatsApp confirm card.
 - `armeabi-v7a` or emulator x86_64 builds (`abiFilters` targets `arm64-v8a`).
 - Bounded follow-up turns and shortcut replay caching.

@@ -28,12 +28,14 @@ class AgentLoop(
     private val screenHeight: Int = 1000,
     private val settleMs: Long = 0L,
     private val onEvent: (String) -> Unit = {},
+    private val replyLanguage: String = Phrases.DEFAULT_LANGUAGE,
 ) {
     fun run(goal: String): LoopResult {
         val cleanGoal = goal.trim()
         if (cleanGoal.isEmpty()) {
             return LoopResult("parse_error", 0, "Empty goal")
         }
+        val prompt = systemPrompt(replyLanguage)
         val history = ArrayDeque<String>()
         var lastActionDesc: String? = null
         var lastTree: ScreenTree? = null
@@ -64,10 +66,10 @@ class AgentLoop(
             val userPrompt = buildUserPrompt(cleanGoal, step, history, tree)
             val raw = try {
                 if (tree.isEmpty) {
-                    runtime.askVision(SYSTEM_PROMPT, userPrompt)
+                    runtime.askVision(prompt, userPrompt)
                         ?: return LoopResult("parse_error", step, "Screen unreadable")
                 } else {
-                    runtime.askModel(SYSTEM_PROMPT, userPrompt)
+                    runtime.askModel(prompt, userPrompt)
                 }
             } catch (e: SarvamException) {
                 return if (e.statusCode == 499 || runtime.isStopped()) {
@@ -88,7 +90,7 @@ class AgentLoop(
             if (action is Action.Look) {
                 onEvent("step=$step vision_fallback=look")
                 val visionRaw = try {
-                    runtime.askVision(SYSTEM_PROMPT, userPrompt)
+                    runtime.askVision(prompt, userPrompt)
                         ?: return LoopResult("parse_error", step, "Vision unavailable")
                 } catch (e: SarvamException) {
                     return if (e.statusCode == 499 || runtime.isStopped()) {
@@ -542,7 +544,7 @@ class AgentLoop(
             "app.morphe.android.youtube" to YOUTUBE_RULE,
         )
 
-        const val SYSTEM_PROMPT = "You are Maya, an Android screen agent. " +
+        private const val SYSTEM_PROMPT_HEAD = "You are Maya, an Android screen agent. " +
             "Reply with exactly one action line and no explanation. " +
             "Valid actions: tap <id>, longpress <id>, point <0-1000> <0-1000>, " +
             "type <id> <text>, scroll <down|up>, open <app>, look, back, home, " +
@@ -553,14 +555,19 @@ class AgentLoop(
             "Only on com.android.launcher, if the named app is missing from the screen, emit open <app name> instead of tapping a different app. " +
             "Never call open for the app already shown in package:, and never repeat open on an app chooser. " +
             "If the user wants to message, ask, or contact a person and you are currently inside an unrelated app (like YouTube, Chrome, Settings, or Play Store), immediately emit open whatsapp. " +
-            "Unless SMS, the Messages app, or another app (such as Instagram or Telegram) is named, treat 'message' as WhatsApp (open whatsapp if needed). " +
-            "Write casual chat message replies and bodies you type in natural Tanglish (conversational Tamil in English letters, like 'Eppo ezhundha?' or 'Saaptiya?'), unless an exact English word or phrase (like 'Hi') is requested. " +
-            "Treat phrasing like 'posted' or 'put' a video on YouTube as a search-and-play request, and never reply done on an app home screen without actually performing the requested search, message, or action. " +
+            "Unless SMS, the Messages app, or another app (such as Instagram or Telegram) is named, treat 'message' as WhatsApp (open whatsapp if needed). "
+
+        private const val SYSTEM_PROMPT_TAIL = "Treat phrasing like 'posted' or 'put' a video on YouTube as a search-and-play request, and never reply done on an app home screen without actually performing the requested search, message, or action. " +
             "Never click unrelated items, apps, or videos just to make a move; if the target is missing, use Search, scroll down, or reply done. " +
             "Never invent element ids outside the list shown. " +
             "Never tap an (editable) field first; emit type <id> <text> directly with only the text to type. " +
             "After typing into a field, tap the Send or submit button next; never repeat type twice in a row. " +
             "After tapping Send for a single message task, immediately reply done on the next step. " +
             "Do not repeat the same scroll if nothing changed; reply done once the goal is reached."
+
+        val SYSTEM_PROMPT: String = systemPrompt()
+
+        fun systemPrompt(lang: String = Phrases.DEFAULT_LANGUAGE): String =
+            SYSTEM_PROMPT_HEAD + Phrases.profile(lang).messageStyle + " " + SYSTEM_PROMPT_TAIL
     }
 }

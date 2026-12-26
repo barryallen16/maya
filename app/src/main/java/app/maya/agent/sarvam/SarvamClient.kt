@@ -58,6 +58,10 @@ class SarvamClient(
     @Volatile
     private var activeCall: Call? = null
 
+    @Volatile
+    var lastLanguageCode: String? = null
+        private set
+
     fun cancel() {
         activeCall?.cancel()
     }
@@ -98,6 +102,7 @@ class SarvamClient(
                 throw e
             }
         }
+        json.optString("language_code").trim().takeIf { it.isNotEmpty() }?.let { lastLanguageCode = it }
         return json.optString("transcript").trim()
     }
 

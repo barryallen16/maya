@@ -28,6 +28,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import app.maya.agent.core.Phrases
 import app.maya.agent.service.MayaService
 import app.maya.agent.service.RawLog
 import java.lang.ref.WeakReference
@@ -491,6 +492,62 @@ class MainActivity : Activity() {
             },
         )
 
+        val replyLanguageCard = tonalCard(surface, radiusDp = 28, padH = 20, padV = 18, bottomMargin = 14)
+        replyLanguageCard.addView(sectionHeading("Reply language", cream))
+        val replyLanguageHelp = TextView(this).apply {
+            text = "Auto replies in the language you spoke. Pin one language to always reply in it."
+            textSize = 13f
+            typeface = fontBody
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setTextColor(muted)
+            setPadding(0, 0, 0, dp(8))
+        }
+        replyLanguageCard.addView(replyLanguageHelp)
+        var selectedReplyLanguage = prefs.getString(KEY_REPLY_LANGUAGE, Phrases.AUTO).orEmpty().ifBlank { Phrases.AUTO }
+        val replyButtons = mutableMapOf<String, Button>()
+        val replyOptions = listOf(
+            Phrases.AUTO to "Auto",
+            Phrases.TAMIL to "Tamil",
+            Phrases.HINDI to "Hindi",
+            Phrases.TELUGU to "Telugu",
+            Phrases.ENGLISH to "English",
+        )
+        fun refreshReplyButtons() {
+            replyButtons.forEach { (code, btn) ->
+                applyChoiceAppearance(
+                    btn,
+                    active = code == selectedReplyLanguage,
+                    activeBg = primaryContainer,
+                    activeFg = electric,
+                    idleBg = surfaceHi,
+                    idleFg = muted,
+                )
+            }
+        }
+        val replyRows = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, 0)
+        }
+        replyOptions.forEach { (code, label) ->
+            val btn = styledPillButton(
+                label = label,
+                bgColor = surfaceHi,
+                textColor = muted,
+                rippleColor = cream,
+                topMargin = 6,
+                heightDp = 44,
+                hapticKind = HapticFeedbackConstants.CLOCK_TICK,
+            ) {
+                selectedReplyLanguage = code
+                prefs.edit().putString(KEY_REPLY_LANGUAGE, code).apply()
+                refreshReplyButtons()
+            }
+            replyButtons[code] = btn
+            replyRows.addView(btn)
+        }
+        refreshReplyButtons()
+        replyLanguageCard.addView(replyRows)
+
         val logsCard = tonalCard(surface, radiusDp = 28, padH = 20, padV = 18, bottomMargin = 14)
         logsCard.addView(sectionHeading("Logs", cream))
         logsCard.addView(
@@ -505,6 +562,7 @@ class MainActivity : Activity() {
             root.addView(prefsCard)
             root.addView(trustedCard)
             root.addView(extraSensitiveCard)
+            root.addView(replyLanguageCard)
             root.addView(logsCard)
             root.addView(setupCard)
         } else {
@@ -513,6 +571,7 @@ class MainActivity : Activity() {
             root.addView(prefsCard)
             root.addView(trustedCard)
             root.addView(extraSensitiveCard)
+            root.addView(replyLanguageCard)
             root.addView(logsCard)
         }
 
@@ -664,6 +723,20 @@ class MainActivity : Activity() {
         shape?.setColor(if (active) activeBg else idleBg)
     }
 
+    private fun applyChoiceAppearance(
+        button: Button,
+        active: Boolean,
+        activeBg: Int,
+        activeFg: Int,
+        idleBg: Int,
+        idleFg: Int,
+    ) {
+        button.setTextColor(if (active) activeFg else idleFg)
+        val ripple = button.background as? RippleDrawable
+        val shape = ripple?.getDrawable(0) as? GradientDrawable
+        shape?.setColor(if (active) activeBg else idleBg)
+    }
+
     private fun labeledStateRow(
         label: String,
         badge: TextView,
@@ -806,5 +879,6 @@ class MainActivity : Activity() {
         const val KEY_MASCOT_BORDERLESS = "mascot_borderless"
         const val KEY_WAKE_WORD = "wake_word_enabled"
         const val KEY_EXTRA_SENSITIVE_APPS = "extra_sensitive_apps"
+        const val KEY_REPLY_LANGUAGE = "reply_language"
     }
 }
