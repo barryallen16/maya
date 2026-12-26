@@ -1482,4 +1482,27 @@ class AgentLoopTest {
         assertEquals(0, wrongRuntime.modelCalls)
         assertEquals(listOf(Action.Back), wrongRuntime.executed)
     }
+
+    @Test
+    fun stripsTemplateTokensAndWaitsOnBlankLoadingWindow() {
+        val loaded = ScreenTree(
+            "com.example.app",
+            listOf(
+                ScreenNode(1, "com.example.app", "Play", "Button", null, Bounds(0, 0, 100, 100), true, false, false),
+                ScreenNode(2, "com.example.app", "Info", "TextView", null, Bounds(0, 100, 100, 200), false, false, false),
+                ScreenNode(3, "com.example.app", "Share", "Button", null, Bounds(0, 200, 100, 300), true, false, false),
+            ),
+        )
+        val blank = ScreenTree("", emptyList(), sensitiveMasked = true)
+        val rt = FakeRuntime(
+            trees = ArrayDeque(listOf(blank, blank, blank, blank, loaded, loaded)),
+            modelReplies = ArrayDeque(listOf("[/INST] tap 1 </s>", "<|im_start|>done Ok<|im_end|>")),
+        )
+        val res = AgentLoop(rt, settleMs = 10L, maxSteps = 3).run("play")
+        assertEquals("done", res.status)
+        assertTrue(rt.executed.contains(Action.Tap(1)))
+
+        val alwaysBlank = FakeRuntime(trees = ArrayDeque(List(8) { blank }))
+        assertEquals("masked", AgentLoop(alwaysBlank, settleMs = 10L, maxSteps = 2).run("open").status)
+    }
 }

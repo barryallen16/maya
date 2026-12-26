@@ -11,6 +11,29 @@ sealed class PlanDecision {
 
 object MayaPlanner {
     const val MAX_TOKENS = 448
+    const val PAYMENT_REFUSAL = "Sorry, payment Maya pannaadhu."
+
+    private val PAYMENT_REQUEST = Regex(
+        "\\b(pay|payment|recharge|upi|gpay|g pay|google pay|phonepe|phone pe|paytm|bhim|bank balance|balance check" +
+            "|(?:electricity|eb|current|water|gas|phone|mobile|credit card) bill|bill (?:pay|kattu|katta))\\b" +
+            "|^(?=.*\\b(?:send|anuppu|transfer|kudu|bhejo)\\b)(?=.*(?:\\b(?:rs|rupees?|rupay|rubai|panam|money|paisa|bucks)\\b|\u20B9))",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MESSAGE_VERB = Regex(
+        "\\b(message|msg|text|sollu|tell|bolo|kelu)\\b|\\bnu\\s+anuppu\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun isPaymentRequest(transcript: String): Boolean {
+        val text = transcript.trim()
+        if (text.isEmpty() || !PAYMENT_REQUEST.containsMatchIn(text)) return false
+        val msgHit = MESSAGE_VERB.find(text)
+        val payHit = PAYMENT_REQUEST.find(text)
+        if (msgHit != null && payHit != null && msgHit.range.first < payHit.range.first) {
+            return false
+        }
+        return true
+    }
 
     const val SYSTEM_PROMPT = "You are Maya's planner for an Android voice agent. " +
         "Return ONLY one JSON object and no markdown or extra text. " +

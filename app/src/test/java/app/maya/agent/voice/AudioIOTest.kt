@@ -78,4 +78,12 @@ class AudioIOTest {
         AudioIO.appendPreRoll(buf, byteArrayOf(5, 6, 7, 8), 4, maxBytes = 6)
         assertEquals(listOf<Byte>(3, 4, 5, 6, 7, 8), buf.toByteArray().toList())
     }
+
+    @Test
+    fun detectsActiveCallAudioModes() {
+        assertTrue(AudioIO.isCallAudioMode(android.media.AudioManager.MODE_IN_CALL))
+        assertTrue(AudioIO.isCallAudioMode(android.media.AudioManager.MODE_IN_COMMUNICATION))
+        assertTrue(AudioIO.isCallAudioMode(android.media.AudioManager.MODE_RINGTONE))
+        assertEquals(false, AudioIO.isCallAudioMode(android.media.AudioManager.MODE_NORMAL))
+    }
 }

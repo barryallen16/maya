@@ -79,4 +79,13 @@ class MayaPlannerTest {
         )
         assertTrue(prompt.contains("<original_request>\nVeettukke vandhuttanaannu kelu.\n</original_request>"))
     }
+
+    @Test
+    fun blocksPaymentRequestsButAllowsPaymentWordsInsideMessageBody() {
+        assertTrue(MayaPlanner.isPaymentRequest("Amma-ku 500 rupees GPay pannu"))
+        assertTrue(MayaPlanner.isPaymentRequest("electricity bill pay pannu"))
+        assertTrue(MayaPlanner.isPaymentRequest("pay 200 rs to ram"))
+        assertEquals(false, MayaPlanner.isPaymentRequest("Vikram-ku message pannu GPay la panam anuppitten"))
+        assertEquals(false, MayaPlanner.isPaymentRequest("open youtube and search tamil songs"))
+    }
 }

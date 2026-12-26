@@ -62,23 +62,7 @@ class AgentLoop(
             if (runtime.isStopped() || !runtime.isEpochCurrent()) {
                 return LoopResult("stopped", step - 1, "Stopped")
             }
-            var tree = runtime.captureTree()
-            if (tree.sensitiveMasked && tree.packageName.isEmpty() && settleMs > 0L && !runtime.isStopped() && runtime.isEpochCurrent()) {
-                repeat(2) {
-                    if (tree.sensitiveMasked && tree.packageName.isEmpty() && !runtime.isStopped() && runtime.isEpochCurrent()) {
-                        runtime.execute(Action.Wait(settleMs), null)
-                        tree = runtime.captureTree()
-                    }
-                }
-            }
-            val isLoadingPlayer = tree.packageName in YOUTUBE_PACKAGES &&
-                tree.nodes.size <= 4 &&
-                tree.nodes.any { it.role == "SeekBar" }
-            val isBlankChooser = isBlankAndroidChooser(tree)
-            if (!tree.sensitiveMasked && (tree.nodes.size in 1..2 || isLoadingPlayer || isBlankChooser) && settleMs > 0L && !runtime.isStopped() && runtime.isEpochCurrent()) {
-                runtime.execute(Action.Wait(settleMs), null)
-                tree = runtime.captureTree()
-            }
+            val tree = captureReadableTree()
             onEvent("step=$step pkg=${tree.packageName.ifEmpty { "unknown" }} nodes=${tree.nodes.size} masked=${tree.sensitiveMasked}")
             if (tree.sensitiveMasked) {
                 return LoopResult("masked", step - 1, "Paused on sensitive app")
@@ -395,10 +379,15 @@ class AgentLoop(
             val isSearchTransition = (action is Action.Type && isSearchNode(snapshot)) ||
                 (action is Action.Tap && isSuggestionRow(snapshot))
             val isChooserTransition = tree.packageName == "android" && action is Action.Tap
-            val settled = if (settleMs > 0L && action !is Action.Wait) {
-                waitUntilSettled(tree, action is Action.Open || isChooserTransition, isSearchTransition)
+            val expectChange = action is Action.Open || isChooserTransition
+            var settled = if (settleMs > 0L && action !is Action.Wait) {
+                waitUntilSettled(tree, expectChange, isSearchTransition)
             } else {
                 null
+            }
+            if (settled != null && settled.matchesContent(tree) && !expectChange && !isSearchTransition && !runtime.isStopped() && runtime.isEpochCurrent()) {
+                runtime.execute(Action.Wait(settleMs), null)
+                settled = runtime.captureTree()
             }
             val unchanged = settled != null && settled.matchesContent(tree)
             if (unchanged) {
@@ -567,6 +556,8 @@ class AgentLoop(
 
     private fun cleanActionLine(rawLine: String): String {
         return rawLine.trim()
+            .replace(CHAT_TEMPLATE_TOKEN, " ")
+            .trim()
             .trim('`')
             .removePrefix("- ")
             .removePrefix("* ")
@@ -830,33 +821,63 @@ class AgentLoop(
             (node.viewId?.endsWith(":id/linearLayout") == true || node.viewId?.endsWith(":id/text") == true)
     }
 
+    private fun captureReadableTree(): ScreenTree {
+        var tree = runtime.captureTree()
+        if (settleMs <= 0L) return tree
+        var unknownPolls = 0
+        var sparsePolls = 0
+        while (!runtime.isStopped() && runtime.isEpochCurrent()) {
+            val unknownWindow = tree.sensitiveMasked && tree.packageName.isEmpty()
+            val isLoadingPlayer = !tree.sensitiveMasked &&
+                tree.packageName in YOUTUBE_PACKAGES &&
+                tree.nodes.size <= 4 &&
+                tree.nodes.any { it.role == "SeekBar" }
+            val sparse = !tree.sensitiveMasked && (tree.nodes.size <= SPARSE_NODE_LIMIT || isLoadingPlayer || isBlankAndroidChooser(tree))
+            when {
+                unknownWindow && unknownPolls < UNKNOWN_WINDOW_MAX_POLLS -> unknownPolls++
+                sparse && sparsePolls < SPARSE_MAX_POLLS -> sparsePolls++
+                else -> return tree
+            }
+            runtime.execute(Action.Wait(settleMs), null)
+            tree = runtime.captureTree()
+        }
+        return tree
+    }
+
     private fun waitUntilSettled(
         previous: ScreenTree,
-        isOpen: Boolean,
+        expectChange: Boolean,
         isSearchType: Boolean = false,
     ): ScreenTree? {
         val stepWait = when {
-            isOpen -> OPEN_SETTLE_MS / 3
+            expectChange -> OPEN_SETTLE_MS / 3
             isSearchType -> settleMs
             else -> minOf(settleMs, SETTLE_POLL_MS)
         }
+        val maxPolls = if (expectChange || isSearchType) SLOW_SETTLE_MAX_POLLS else SETTLE_MAX_POLLS
         var last = previous
         var latest: ScreenTree? = null
-        repeat(SETTLE_MAX_POLLS) { idx ->
-            if (runtime.isStopped()) return latest
+        for (idx in 0 until maxPolls) {
+            if (runtime.isStopped() || !runtime.isEpochCurrent()) return latest
             runtime.execute(Action.Wait(stepWait), null)
             val current = runtime.captureTree()
             latest = current
             if (current.sensitiveMasked && current.packageName.isNotEmpty()) return current
             val changedFromPrev = !current.matchesContent(previous)
             val stable = current.matchesContent(last)
-            val searchLoadingOnly = isSearchType && current.nodes.size <= 8 && current.nodes.none { it.scrollable }
-            if (!searchLoadingOnly && current.nodes.size >= 3 && (changedFromPrev && stable || (idx > 0 && stable))) {
+            if (!looksLoading(current, isSearchType) && stable && (changedFromPrev || (idx > 0 && !expectChange && !isSearchType))) {
                 return current
             }
             last = current
         }
         return latest
+    }
+
+    private fun looksLoading(tree: ScreenTree, isSearchType: Boolean): Boolean {
+        if (tree.sensitiveMasked && tree.packageName.isEmpty()) return true
+        if (tree.nodes.size < 3) return true
+        return isSearchType && tree.nodes.size <= SEARCH_HEADER_NODE_LIMIT &&
+            (tree.nodes.none { it.scrollable } || tree.packageName in YOUTUBE_PACKAGES)
     }
 
     companion object {
@@ -866,6 +887,15 @@ class AgentLoop(
         private const val MAX_HISTORY = 8
         private const val SETTLE_POLL_MS = 150L
         private const val SETTLE_MAX_POLLS = 3
+        private const val SLOW_SETTLE_MAX_POLLS = 6
+        private const val SEARCH_HEADER_NODE_LIMIT = 8
+        private const val UNKNOWN_WINDOW_MAX_POLLS = 6
+        private const val SPARSE_NODE_LIMIT = 2
+        private const val SPARSE_MAX_POLLS = 2
+        private val CHAT_TEMPLATE_TOKEN = Regex(
+            "\\[/?INST]|\\[/?SYS]|<</?SYS>>|</?s>|<\\|[a-z_]+\\|>",
+            RegexOption.IGNORE_CASE,
+        )
 
         private val YOUTUBE_PACKAGES = setOf(
             "com.google.android.youtube",

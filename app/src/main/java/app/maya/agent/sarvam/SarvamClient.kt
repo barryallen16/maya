@@ -151,6 +151,7 @@ class SarvamClient(
         temperature: Double = 0.1,
         maxTokens: Int? = null,
         disableReasoning: Boolean = false,
+        jsonMode: Boolean = false,
     ): String {
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
@@ -162,9 +163,19 @@ class SarvamClient(
             .apply {
                 if (maxTokens != null) put("max_tokens", maxTokens)
                 if (disableReasoning) put("reasoning_effort", "none")
+                if (jsonMode) put("response_format", JSONObject().put("type", "json_object"))
             }
 
-        return callChat(payload)
+        return try {
+            callChat(payload)
+        } catch (e: SarvamException) {
+            if (jsonMode && e.statusCode == 400) {
+                payload.remove("response_format")
+                callChat(payload)
+            } else {
+                throw e
+            }
+        }
     }
 
     fun chatWithScreenshot(
@@ -318,14 +329,37 @@ class SarvamClient(
         const val MODEL_PRISM = "sarvam-prism"
 
         private const val MAX_ATTEMPTS = 3
+        private const val PREWARM_MIN_INTERVAL_MS = 20_000L
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
-        private val sharedHttpClient: OkHttpClient by lazy {
+        @Volatile
+        private var lastPrewarmMs = 0L
+
+        internal val sharedHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(45, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
                 .build()
+        }
+
+        fun shouldPrewarm(lastMs: Long, nowMs: Long): Boolean = nowMs - lastMs >= PREWARM_MIN_INTERVAL_MS
+
+        fun prewarm(
+            baseUrl: String = DEFAULT_BASE_URL,
+            http: OkHttpClient = sharedHttpClient,
+            nowMs: Long = System.currentTimeMillis(),
+        ): Boolean {
+            if (!shouldPrewarm(lastPrewarmMs, nowMs)) return false
+            lastPrewarmMs = nowMs
+            val request = Request.Builder().url("$baseUrl/v2/models").get().build()
+            http.newCall(request).enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: Call, e: IOException) = Unit
+                override fun onResponse(call: Call, response: okhttp3.Response) {
+                    response.close()
+                }
+            })
+            return true
         }
     }
 }

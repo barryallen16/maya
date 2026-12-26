@@ -129,4 +129,27 @@ class SarvamClientTest {
         val injected = OkHttpClient.Builder().build()
         assertSame(injected, SarvamClient(apiKey = "test", http = injected).http)
     }
+
+    @Test
+    fun jsonModeFallsBackOn400AndRespectsPrewarmCooldown() {
+        val attempts = AtomicInteger(0)
+        val sawResponseFormat = mutableListOf<Boolean>()
+        val http = stubHttp(attempts) { chain, attempt ->
+            val buf = okio.Buffer()
+            chain.request().body?.writeTo(buf)
+            sawResponseFormat.add(buf.readUtf8().contains("response_format"))
+            if (attempt == 1) {
+                errorResponse(chain.request(), 400, "unsupported response_format")
+            } else {
+                ok(chain.request(), """{"choices":[{"finish_reason":"stop","message":{"content":"{\"type\":\"reply\",\"spoken\":\"ok\"}"}}]}""")
+            }
+        }
+        val client = SarvamClient(apiKey = "test", http = http)
+        val out = client.chat("sys", "usr", jsonMode = true)
+        assertEquals("""{"type":"reply","spoken":"ok"}""", out)
+        assertEquals(listOf(true, false), sawResponseFormat)
+
+        assertEquals(false, SarvamClient.shouldPrewarm(10_000L, 25_000L))
+        assertEquals(true, SarvamClient.shouldPrewarm(10_000L, 30_000L))
+    }
 }

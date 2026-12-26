@@ -254,6 +254,7 @@ class MayaService : AccessibilityService() {
         overlay?.setMood(MascotMood.LISTENING)
         vibrateWake(durationMs = 55L)
         Toast.makeText(this, "Listening...", Toast.LENGTH_SHORT).show()
+        SarvamClient.prewarm()
 
         Thread({
             playWakeCue(apiKey)
@@ -534,6 +535,11 @@ class MayaService : AccessibilityService() {
                     if (ConversationFlow.isCancelOrStop(utterance)) {
                         session.resetAll()
                         finalResult = LoopResult("denied", 0, "Cancelled")
+                        break
+                    }
+                    if (flowState !is FlowState.DraftingMessage && flowState !is FlowState.EditingDraft && MayaPlanner.isPaymentRequest(utterance)) {
+                        session.resetAll()
+                        finalResult = LoopResult("denied", 0, MayaPlanner.PAYMENT_REFUSAL)
                         break
                     }
                     val launchableApps = currentExecutor.listLaunchableApps()
@@ -1213,6 +1219,7 @@ class MayaService : AccessibilityService() {
                     model = SarvamClient.MODEL_105B,
                     maxTokens = MayaPlanner.MAX_TOKENS,
                     disableReasoning = true,
+                    jsonMode = true,
                 )
             } catch (e: SarvamException) {
                 if (e.statusCode == 502 && e.message == "truncated reply" && !stopped.get() && session.isCurrentEpoch(epoch)) {
@@ -1223,6 +1230,7 @@ class MayaService : AccessibilityService() {
                         model = SarvamClient.MODEL_105B,
                         maxTokens = MayaPlanner.MAX_TOKENS,
                         disableReasoning = true,
+                        jsonMode = true,
                     )
                 } else {
                     throw e
@@ -1237,6 +1245,7 @@ class MayaService : AccessibilityService() {
                     model = SarvamClient.MODEL_CONVERSATIONS,
                     maxTokens = MayaPlanner.MAX_TOKENS,
                     disableReasoning = true,
+                    jsonMode = true,
                 )
             } else {
                 throw e

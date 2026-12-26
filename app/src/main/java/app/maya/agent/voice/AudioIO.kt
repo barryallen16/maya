@@ -267,6 +267,7 @@ class AudioIO {
             }
         }
         if (!hasBt) return BtRouteResult(false, 0L)
+        if (isCallActive(am)) return BtRouteResult(false, 0L)
 
         val connectedLatch = CountDownLatch(1)
         val failed = AtomicBoolean(false)
@@ -345,7 +346,9 @@ class AudioIO {
                 am.isBluetoothScoOn = false
                 am.stopBluetoothSco()
             }
-            am.mode = AudioManager.MODE_NORMAL
+            if (am.mode == AudioManager.MODE_IN_COMMUNICATION) {
+                am.mode = AudioManager.MODE_NORMAL
+            }
         }
     }
 
@@ -426,6 +429,21 @@ class AudioIO {
     data class PcmStats(val rms: Double, val peak: Int, val gain: Double)
 
     companion object {
+        fun isCallActive(am: AudioManager): Boolean = isCallAudioMode(am.mode)
+
+        fun isCallActive(context: Context): Boolean {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            return isCallActive(am)
+        }
+
+        internal fun isCallAudioMode(mode: Int): Boolean = when (mode) {
+            AudioManager.MODE_IN_CALL,
+            AudioManager.MODE_IN_COMMUNICATION,
+            AudioManager.MODE_RINGTONE,
+            -> true
+            else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mode == AudioManager.MODE_CALL_SCREENING
+        }
+
         private const val SAMPLE_RATE = 16_000
         private const val CHANNEL_IN = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
