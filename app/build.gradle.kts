@@ -17,9 +17,25 @@ android {
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val shared = rootProject.file("maya-debug.keystore")
+            if (shared.exists()) {
+                storeFile = shared
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            val shared = rootProject.file("maya-debug.keystore")
+            if (shared.exists()) {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 
