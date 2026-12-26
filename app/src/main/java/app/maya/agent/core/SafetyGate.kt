@@ -13,8 +13,8 @@ object SafetyGate {
     private const val WHATSAPP_SEND_ID = "com.whatsapp:id/send"
 
     private val ALWAYS_CONFIRM_WORDS = listOf(
-        "pay", "payment", "payments", "paying", "paid", "purchase", "checkout",
-        "place order", "transfer", "withdraw", "book", "confirm", "delete",
+        "pay", "payment", "payments", "paying", "paid", "buy", "order", "purchase", "checkout",
+        "place order", "subscribe", "transfer", "withdraw", "book", "confirm", "delete", "remove",
         "erase", "uninstall", "factory", "donate", "post", "publish",
         "sign out", "log out", "logout", "approve",
     )

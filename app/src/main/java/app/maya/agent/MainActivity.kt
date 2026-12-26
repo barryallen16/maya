@@ -439,7 +439,7 @@ class MainActivity : Activity() {
         val trustedCard = tonalCard(surface, radiusDp = 28, padH = 20, padV = 18, bottomMargin = 14)
         trustedCard.addView(sectionHeading("Trusted WhatsApp contacts", cream))
         val trustedHelp = TextView(this).apply {
-            text = "Maya speaks each message aloud before sending hands-free; say no to cancel. Payments and deletes always ask."
+            text = "Maya reads each WhatsApp message aloud and asks you to say send or cancel (or tap below). Silence never sends. Payments and deletes always ask."
             textSize = 13f
             typeface = fontBody
             setLineSpacing(dp(2).toFloat(), 1f)

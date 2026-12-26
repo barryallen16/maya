@@ -75,6 +75,11 @@ class SafetyGateTest {
         assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(4), pay, prismRiskScore = 0.1))
         assertEquals(false, SafetyGate.needsPrismScore(Action.Tap(4), pay))
         assertEquals(true, SafetyGate.needsPrismScore(Action.Tap(5), TargetInfo("com.example.app", "Next")))
+        for (label in listOf("Buy now", "Place your order", "Subscribe", "Remove")) {
+            val target = TargetInfo("com.example.app", label)
+            assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(6), target, prismRiskScore = 0.1))
+            assertFalse(SafetyGate.needsPrismScore(Action.Tap(6), target))
+        }
     }
 
     @Test

@@ -894,7 +894,7 @@ class MayaService : AccessibilityService() {
     companion object {
         private const val TAG = "Maya"
         private const val RISK_QUESTION = "risky"
-        private const val ACTION_MAX_TOKENS = 64
+        private const val ACTION_MAX_TOKENS = 256
         private const val VISION_MAX_WIDTH = 720
         private const val VISION_JPEG_QUALITY = 75
         private val STT_KEYTERMS = listOf(

@@ -244,6 +244,7 @@ class SarvamClient(
             message.optString("reasoning_content").isNotEmpty()
         val outTok = json.optJSONObject("usage")?.optInt("completion_tokens", -1) ?: -1
         onChatMeta?.invoke("chat_meta finish=$finish outTok=$outTok hasReason=$hasReasoning contentNull=$contentNull")
+        if (finish == "length") throw SarvamException(502, "truncated reply")
         if (contentNull) return ""
         return message!!.optString("content").trim()
     }
