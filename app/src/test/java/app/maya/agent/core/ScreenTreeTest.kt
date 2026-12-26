@@ -142,4 +142,22 @@ class ScreenTreeTest {
         )
         assertEquals("On my way", withDraft.findDraftMessage())
     }
+
+    @Test
+    fun keepsChannelNamePastFiftyCharsInFormattedLabels() {
+        val longTitle = "London-la Hidden Spot-aa? | London Series | Ep 3 | Vj Siddhu Vlogs - 21 minutes, 35 seconds - play video"
+        val video = ScreenNode(
+            id = 17,
+            packageName = "app.morphe.android.youtube",
+            label = longTitle,
+            role = "Button",
+            viewId = null,
+            bounds = Bounds(0, 400, 1000, 700),
+            clickable = true,
+            editable = false,
+            scrollable = false,
+        )
+        val formatted = ScreenTree("app.morphe.android.youtube", listOf(video)).format()
+        assertTrue(formatted.contains("Vj Siddhu Vlogs"))
+    }
 }

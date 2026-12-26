@@ -107,7 +107,7 @@ data class ScreenTree(
                 if (!node.enabled) add("disabled")
             }
             val rolePart = if (node.role.isNotBlank()) " ${node.role}" else ""
-            val labelPart = if (node.label.isNotBlank()) " \"${node.label.replace("\n", " ").take(50)}\"" else ""
+            val labelPart = if (node.label.isNotBlank()) " \"${node.label.replace("\n", " ").take(110)}\"" else ""
             val idSuffix = node.viewId?.substringAfter(":id/", "")?.takeIf { it.isNotEmpty() }
             val idPart = if (idSuffix != null && (node.clickable || node.editable)) " #$idSuffix" else ""
             val flagPart = if (flags.isNotEmpty()) " (${flags.joinToString(",")})" else ""

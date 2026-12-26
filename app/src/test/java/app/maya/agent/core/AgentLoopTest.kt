@@ -516,7 +516,21 @@ class AgentLoopTest {
     }
 
     @Test
-    fun systemPromptDraftsMessagesInTanglish() {
+    fun injectsYouTubeSearchRuleForStockAndMorphePackages() {
+        for (pkg in listOf("com.google.android.youtube", "app.morphe.android.youtube")) {
+            val runtime = FakeRuntime(
+                trees = ArrayDeque(listOf(sampleTree(pkg = pkg, label = "Search"))),
+                modelReplies = ArrayDeque(listOf("done Opened")),
+            )
+            val result = AgentLoop(runtime, maxSteps = 2).run("play vj siddhu vlogs")
+            assertEquals("done", result.status)
+            assertTrue(runtime.lastUserPrompt.contains("tap Search by its plain numeric id"))
+            assertTrue(runtime.lastUserPrompt.contains("Never tap unrelated Home videos"))
+        }
+    }
+
+    @Test
+    fun systemPromptDefaultsMessageToWhatsApp() {
         assertTrue(AgentLoop.SYSTEM_PROMPT.contains("treat 'message' as WhatsApp"))
         assertTrue(AgentLoop.SYSTEM_PROMPT.contains("natural Tanglish"))
     }
@@ -681,5 +695,34 @@ class AgentLoopTest {
         val result = AgentLoop(runtime, maxSteps = 4, settleMs = 1L).run("search dj in play store")
         assertEquals("done", result.status)
         assertTrue(runtime.lastUserPrompt.contains("Text is already in field 3"))
+    }
+
+    @Test
+    fun doesNotInjectYouTubeRuleForPersonMessageTaskAndPromotesVideoOverSearchQuery() {
+        val seekBar = ScreenNode(1, "app.morphe.android.youtube", "0 minutes", "SeekBar", null, Bounds(0, 0, 900, 100), true, false, false)
+        val ytRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(ScreenTree("app.morphe.android.youtube", listOf(seekBar)))),
+            modelReplies = ArrayDeque(listOf("done Opened")),
+        )
+        AgentLoop(ytRuntime, trustedContacts = setOf("Vikram"), maxSteps = 2).run("Vikram, what work is there now?")
+        assertFalse(ytRuntime.lastUserPrompt.contains("On YouTube home/tabs"))
+        assertTrue(ytRuntime.lastUserPrompt.contains("Emit open whatsapp immediately"))
+
+        val backBtn = ScreenNode(1, "app.morphe.android.youtube", "Navigate up", "ImageButton", null, Bounds(0, 0, 100, 100), true, false, false)
+        val queryBtn = ScreenNode(2, "app.morphe.android.youtube", "Sidhu Vlogs", "TextView", "app.morphe.android.youtube:id/search_query", Bounds(100, 0, 800, 100), true, false, false)
+        val searchBox = ScreenNode(2, "app.morphe.android.youtube", "Search YouTube", "EditText", "app.morphe.android.youtube:id/search_edit_text", Bounds(100, 0, 800, 100), true, true, false)
+        val fillers = (3..15).map { id ->
+            ScreenNode(id, "app.morphe.android.youtube", "Channel $id", "TextView", null, Bounds(0, id * 20, 500, id * 20 + 20), false, false, false)
+        }
+        val videoBtn = ScreenNode(17, "app.morphe.android.youtube", "London Series | Vj Siddhu Vlogs", "Button", null, Bounds(0, 500, 900, 700), true, false, false)
+        val searchTree = ScreenTree("app.morphe.android.youtube", listOf(backBtn, searchBox))
+        val resultsTree = ScreenTree("app.morphe.android.youtube", listOf(backBtn, queryBtn) + fillers + listOf(videoBtn))
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(searchTree, resultsTree)),
+            modelReplies = ArrayDeque(listOf("type 2 Sidhu Vlogs", "tap 2\ntype 2 Sidhu Vlogs\ntap 17", "done Done")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 4).run("play sidhu vlogs video")
+        assertEquals("done", result.status)
+        assertEquals(Action.Tap(17), runtime.executed[1])
     }
 }

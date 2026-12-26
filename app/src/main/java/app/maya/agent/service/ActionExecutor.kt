@@ -160,10 +160,11 @@ class ActionExecutor(
     private fun extractLabel(node: AccessibilityNodeInfo): String {
         val direct = node.text?.toString()?.trim().orEmpty()
             .ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }
+            .ifEmpty { node.hintText?.toString()?.trim().orEmpty() }
         if (direct.isNotEmpty() || !node.isClickable || node.isEditable) return direct
         val parts = ArrayList<String>(2)
         collectChildLabels(node, depth = 0, out = parts)
-        return parts.joinToString(" · ").take(50)
+        return parts.joinToString(" · ").take(100)
     }
 
     private fun collectChildLabels(node: AccessibilityNodeInfo, depth: Int, out: MutableList<String>) {
@@ -267,7 +268,21 @@ class ActionExecutor(
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        return target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        val ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (ok && isSearchInput(snapshot, target) && sleepInterruptible(120L)) {
+            target.refresh()
+            target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+        }
+        return ok
+    }
+
+    private fun isSearchInput(snapshot: ScreenNode?, target: AccessibilityNodeInfo): Boolean {
+        val viewId = snapshot?.viewId ?: target.viewIdResourceName.orEmpty()
+        val label = snapshot?.label ?: target.text?.toString().orEmpty()
+        val hint = target.hintText?.toString().orEmpty()
+        return viewId.contains("search", ignoreCase = true) ||
+            label.contains("search", ignoreCase = true) ||
+            hint.contains("search", ignoreCase = true)
     }
 
     private fun scroll(

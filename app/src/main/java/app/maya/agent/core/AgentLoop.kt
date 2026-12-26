@@ -84,7 +84,7 @@ class AgentLoop(
                     LoopResult("api_error", step, e.message?.take(60) ?: "Request failed")
                 }
             }
-            var action = parseFirstAction(raw, tree)?.let { normalizeAction(raw, it, tree) }
+            var action = parseFirstAction(raw, tree)?.let { normalizeAction(raw, it, tree, history) }
             if (action is Action.Look) {
                 onEvent("step=$step vision_fallback=look")
                 val visionRaw = try {
@@ -105,7 +105,7 @@ class AgentLoop(
                         LoopResult("api_error", step, e.message?.take(60) ?: "Request failed")
                     }
                 }
-                action = parseFirstAction(visionRaw, tree)?.let { normalizeAction(visionRaw, it, tree) }
+                action = parseFirstAction(visionRaw, tree)?.let { normalizeAction(visionRaw, it, tree, history) }
                 if (action is Action.Look) {
                     return LoopResult("parse_error", step, "Repeated look")
                 }
@@ -201,8 +201,10 @@ class AgentLoop(
             if (action is Action.Tap && SafetyGate.isMessageSend(snapshot?.toTargetInfo())) {
                 return LoopResult("done", step, "Message sent")
             }
+            val isSearchTransition = (action is Action.Type && isSearchNode(snapshot)) ||
+                (action is Action.Tap && isSuggestionRow(snapshot))
             val settled = if (settleMs > 0L && action !is Action.Wait) {
-                waitUntilSettled(tree, action is Action.Open)
+                waitUntilSettled(tree, action is Action.Open, isSearchTransition)
             } else {
                 null
             }
@@ -233,7 +235,18 @@ class AgentLoop(
         if (tree.packageName == "app.maya.agent") {
             notes.add("Note: You are inside Maya itself. Do not tap Maya buttons; emit open <app> or done.")
         }
-        APP_RULES[tree.packageName]?.let { notes.add(it) }
+        val inYouTube = tree.packageName in YOUTUBE_PACKAGES
+        if (inYouTube && looksLikePersonMessageGoal(goal)) {
+            notes.add("Note: This task is to ask or message someone, not to use YouTube. Emit open whatsapp immediately - do not tap videos or items on YouTube.")
+        } else {
+            APP_RULES[tree.packageName]?.let { notes.add(it) }
+            if (inYouTube && tree.nodes.size >= 10) {
+                val queryNode = tree.nodes.firstOrNull { it.viewId?.endsWith(":id/search_query") == true }
+                if (queryNode != null) {
+                    notes.add("Note: Search results are already shown below. Tap the matching video or channel button directly - do NOT tap element ${queryNode.id} (${queryNode.label}).")
+                }
+            }
+        }
         if (last == "PARSE_ERROR") {
             notes.add("Note: Reply with ONE plain line starting with tap <number>, type <number> <text>, scroll down, open <app>, back, home, or done <summary>. Use ONLY numbers like tap 5 (never [5] or #ids).")
         } else if (last?.startsWith("Type(") == true && last.endsWith("(FAILED)")) {
@@ -311,12 +324,22 @@ class AgentLoop(
             .trim()
     }
 
-    private fun normalizeAction(raw: String, parsed: Action, tree: ScreenTree): Action {
+    private fun normalizeAction(
+        raw: String,
+        parsed: Action,
+        tree: ScreenTree,
+        history: Collection<String> = emptyList(),
+    ): Action {
         var resolved: Action = parsed
         if (resolved is Action.Tap) {
             val snap = tree.findById(resolved.elementId)
             if (snap?.editable == true) {
                 resolved = promoteTapOnEditable(raw, resolved, snap)
+            } else if (snap?.viewId?.endsWith(":id/search_query") == true &&
+                tree.nodes.size >= 10 &&
+                history.isNotEmpty()
+            ) {
+                resolved = promoteResultTapAfterSearchQuery(raw, resolved, tree)
             }
         }
         if (resolved is Action.Type) {
@@ -327,6 +350,25 @@ class AgentLoop(
             }
         }
         return resolved
+    }
+
+    private fun promoteResultTapAfterSearchQuery(raw: String, queryTap: Action.Tap, tree: ScreenTree): Action {
+        val ignoredLabels = setOf("navigate up", "clear", "voice search", "more options")
+        for (rawLine in raw.lineSequence()) {
+            val cleaned = cleanActionLine(rawLine)
+            if (cleaned.isEmpty()) continue
+            val next = Action.parse(cleaned) ?: continue
+            if (next is Action.Tap && next.elementId != queryTap.elementId) {
+                val target = tree.findById(next.elementId) ?: continue
+                if (target.clickable &&
+                    !target.label.trim().lowercase().let { it in ignoredLabels } &&
+                    target.viewId?.endsWith(":id/search_clear") != true
+                ) {
+                    return next
+                }
+            }
+        }
+        return queryTap
     }
 
     private fun promoteTapOnEditable(raw: String, tap: Action.Tap, snap: ScreenNode): Action {
@@ -415,8 +457,44 @@ class AgentLoop(
         return "[$app] Send to $to:\n\"$body\""
     }
 
-    private fun waitUntilSettled(previous: ScreenTree, isOpen: Boolean): ScreenTree? {
-        val stepWait = if (isOpen) OPEN_SETTLE_MS / 3 else minOf(settleMs, SETTLE_POLL_MS)
+    private fun looksLikePersonMessageGoal(goal: String): Boolean {
+        val g = goal.trim().lowercase()
+        val videoWords = listOf("youtube", "video", "videos", "song", "songs", "music", "watch", "channel", "vlog", "vlogs", "shorts")
+        if (videoWords.any { g.contains(it) }) return false
+        val personCues = listOf("message", "whatsapp", "tell ", "ask ", "reply", "ping")
+        if (personCues.any { g.contains(it) }) return true
+        return trustedContacts.any { contact ->
+            val clean = contact.trim().lowercase()
+            clean.length >= 3 && g.contains(clean)
+        }
+    }
+
+    private fun isSearchNode(node: ScreenNode?): Boolean {
+        if (node == null) return false
+        return node.viewId?.contains("search", ignoreCase = true) == true ||
+            node.label.contains("search", ignoreCase = true)
+    }
+
+    private fun isSuggestionRow(node: ScreenNode?): Boolean {
+        if (node == null) return false
+        val lbl = node.label
+        if (lbl.contains("Edit suggestion", ignoreCase = true) || lbl.startsWith("Search for '", ignoreCase = true)) {
+            return true
+        }
+        return node.packageName in YOUTUBE_PACKAGES &&
+            (node.viewId?.endsWith(":id/linearLayout") == true || node.viewId?.endsWith(":id/text") == true)
+    }
+
+    private fun waitUntilSettled(
+        previous: ScreenTree,
+        isOpen: Boolean,
+        isSearchType: Boolean = false,
+    ): ScreenTree? {
+        val stepWait = when {
+            isOpen -> OPEN_SETTLE_MS / 3
+            isSearchType -> settleMs
+            else -> minOf(settleMs, SETTLE_POLL_MS)
+        }
         var last = previous
         var latest: ScreenTree? = null
         repeat(SETTLE_MAX_POLLS) { idx ->
@@ -427,7 +505,8 @@ class AgentLoop(
             if (current.sensitiveMasked && current.packageName.isNotEmpty()) return current
             val changedFromPrev = !current.matchesContent(previous)
             val stable = current.matchesContent(last)
-            if (current.nodes.size >= 3 && (changedFromPrev && stable || (idx > 0 && stable))) {
+            val searchLoadingOnly = isSearchType && current.nodes.size <= 8 && current.nodes.none { it.scrollable }
+            if (!searchLoadingOnly && current.nodes.size >= 3 && (changedFromPrev && stable || (idx > 0 && stable))) {
                 return current
             }
             last = current
@@ -436,16 +515,26 @@ class AgentLoop(
     }
 
     companion object {
-        const val DEFAULT_MAX_STEPS = 8
+        const val DEFAULT_MAX_STEPS = 10
         const val OPEN_SETTLE_MS = 1_200L
         private const val SETTLE_POLL_MS = 150L
         private const val SETTLE_MAX_POLLS = 3
+
+        private val YOUTUBE_PACKAGES = setOf(
+            "com.google.android.youtube",
+            "app.morphe.android.youtube",
+        )
+
+        private const val YOUTUBE_RULE =
+            "App tip: On YouTube home/tabs, tap Search by its plain numeric id (example: tap 5), then type <id> <query> into Search YouTube. Once results appear (including 'Did you mean' corrections and channel videos), tap a matching suggestion row or the first matching video right away. Never tap Clear, Navigate up, or re-tap the search bar once results exist. Never tap unrelated Home videos. Reply done once a video opens."
 
         private val APP_RULES = mapOf(
             "android" to "App tip: This is a system app chooser. Tap the matching app row (avoid Clone unless asked); never emit open here.",
             "com.android.settings" to "App tip: If the goal screen is already open, reply done immediately; otherwise scroll down once or tap Search.",
             "com.whatsapp" to "App tip: Tap the chat row or Search by plain numeric id to open a chat (never the profile photo). Inside the chat, use type <id> <message> directly on the Message field (do not tap it first), then tap Send, and reply done.",
             "com.instagram.android" to "App tip: If Messages, Requests, or a DM chat list is already visible and the goal is to view messages, reply done immediately. Otherwise tap Search or Direct Messages once; never repeat the same tab tap or scroll.",
+            "com.google.android.youtube" to YOUTUBE_RULE,
+            "app.morphe.android.youtube" to YOUTUBE_RULE,
         )
 
         const val SYSTEM_PROMPT = "You are Maya, an Android screen agent. " +
@@ -457,6 +546,7 @@ class AgentLoop(
             "Never tap buttons inside app.maya.agent; use open <single app name> (example: open settings) or home first. " +
             "Only on com.android.launcher, if the named app is missing from the screen, emit open <app name> instead of tapping a different app. " +
             "Never call open for the app already shown in package:, and never repeat open on an app chooser. " +
+            "If the user wants to message, ask, or contact a person and you are currently inside an unrelated app (like YouTube, Chrome, Settings, or Play Store), immediately emit open whatsapp. " +
             "Unless SMS, the Messages app, or another app (such as Instagram or Telegram) is named, treat 'message' as WhatsApp (open whatsapp if needed). " +
             "Write casual chat message replies and bodies you type in natural Tanglish (conversational Tamil in English letters, like 'Eppo ezhundha?' or 'Saaptiya?'), unless an exact English word or phrase (like 'Hi') is requested. " +
             "Treat phrasing like 'posted' or 'put' a video on YouTube as a search-and-play request, and never reply done on an app home screen without actually performing the requested search, message, or action. " +
