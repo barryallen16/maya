@@ -116,4 +116,40 @@ class QuickIntentsTest {
         assertTrue(QuickIntents.needsIndicTranslation("अलार्म लगाओ"))
         assertTrue(QuickIntents.needsIndicTranslation("టైమర్ పెట్టు"))
     }
+
+    @Test
+    fun excludesEmailIntentsAndPrefersPrepositionOrLongerAppLabel() {
+        val apps = listOf(
+            AppEntry("WhatsApp", "com.whatsapp", "Main"),
+            AppEntry("Gmail", "com.google.android.gm", "MainActivity"),
+            AppEntry("Spotify", "com.spotify.music", "MainActivity"),
+            AppEntry("YouTube", "com.google.android.youtube", "MainActivity"),
+            AppEntry("YouTube Music", "com.google.android.apps.youtube.music", "MainActivity"),
+        )
+        assertNull(AppMatcher.findTargetApp("mail amma", apps, setOf("Amma")))
+        assertEquals(
+            "com.google.android.gm",
+            AppMatcher.findTargetApp("send an email to amma using gmail", apps, setOf("Amma"))?.packageName,
+        )
+        assertEquals(
+            "com.google.android.youtube",
+            AppMatcher.findTargetApp("search spotify on youtube", apps)?.packageName,
+        )
+        assertEquals(
+            "com.spotify.music",
+            AppMatcher.findTargetApp("watch youtube using spotify", apps)?.packageName,
+        )
+        assertEquals(
+            "com.spotify.music",
+            AppMatcher.findTargetApp("spotify and youtube", apps)?.packageName,
+        )
+        assertEquals(
+            "com.google.android.apps.youtube.music",
+            AppMatcher.findTargetApp("open youtube music", apps)?.packageName,
+        )
+        assertEquals(
+            "com.google.android.youtube",
+            AppMatcher.findTargetApp("open youtube", apps)?.packageName,
+        )
+    }
 }

@@ -83,15 +83,11 @@ object AppMatcher {
     ): AppEntry? {
         val text = goal.trim().lowercase()
         if (text.isEmpty() || apps.isEmpty()) return null
-        val sorted = apps
-            .filter { it.label.trim().length >= 3 && !it.label.trim().equals("maya", ignoreCase = true) }
-            .sortedByDescending { it.label.trim().length }
-
-        for (app in sorted) {
+        val usable = apps.filter { it.label.trim().length >= 3 && !it.label.trim().equals("maya", ignoreCase = true) }
+        pickMentionedApp(text, usable.filter { app ->
             val label = app.label.trim().lowercase()
-            if (label in GENERIC_LABELS || label == "messages") continue
-            if (containsWholeWord(text, label)) return app
-        }
+            label !in GENERIC_LABELS && label != "messages"
+        })?.let { return it }
         if (containsWholeWord(text, "sms") || text.contains("open messages") || text.contains("messages app")) {
             return apps.firstOrNull {
                 it.label.trim().equals("messages", ignoreCase = true) || it.packageName == "com.android.mms"
@@ -100,16 +96,15 @@ object AppMatcher {
         val mentionsTrustedContact = trustedContacts.any { contact ->
             val clean = contact.trim().lowercase()
             clean.length >= 3 && containsWholeWord(text, clean)
-        } && !containsWholeWord(text, "call") && !containsWholeWord(text, "dial")
+        } && !containsWholeWord(text, "call") && !containsWholeWord(text, "dial") &&
+            !containsWholeWord(text, "email") && !containsWholeWord(text, "mail") &&
+            !containsWholeWord(text, "gmail")
         if (WHATSAPP_TRIGGERS.any { containsWholeWord(text, it) } || mentionsTrustedContact) {
             return apps.firstOrNull {
                 it.packageName == "com.whatsapp" || it.label.trim().equals("whatsapp", ignoreCase = true)
             }
         }
-        for (app in sorted) {
-            val label = app.label.trim().lowercase()
-            if (label in GENERIC_LABELS && containsWholeWord(text, label)) return app
-        }
+        pickMentionedApp(text, usable.filter { it.label.trim().lowercase() in GENERIC_LABELS })?.let { return it }
         return null
     }
 
@@ -121,6 +116,24 @@ object AppMatcher {
         val words = clean.split(Regex("\\s+")).count { word -> word.any { it.isLetter() } }
         return letters >= 4 && (words >= 2 || letters >= 5)
     }
+
+    private fun pickMentionedApp(text: String, apps: List<AppEntry>): AppEntry? {
+        val mentions = apps.mapNotNull { app ->
+            val label = app.label.trim().lowercase()
+            val mention = Regex("(^|[^\\p{L}\\p{N}])${Regex.escape(label)}(?=[^\\p{L}\\p{N}]|$)", RegexOption.IGNORE_CASE)
+                .find(text) ?: return@mapNotNull null
+            val preferred = Regex("\\b(open|on|in|using)\\s+${Regex.escape(label)}(?=[^\\p{L}\\p{N}]|$)", RegexOption.IGNORE_CASE)
+                .containsMatchIn(text)
+            AppMention(app, preferred, mention.range.first)
+        }
+        return mentions.minWithOrNull(
+            compareByDescending<AppMention> { it.preferred }
+                .thenBy { it.mentionIndex }
+                .thenByDescending { it.app.label.trim().length },
+        )?.app
+    }
+
+    private data class AppMention(val app: AppEntry, val preferred: Boolean, val mentionIndex: Int)
 
     private fun containsWholeWord(haystack: String, word: String): Boolean {
         val pattern = "(^|[^\\p{L}\\p{N}])${Regex.escape(word)}([^\\p{L}\\p{N}]|\$)"
