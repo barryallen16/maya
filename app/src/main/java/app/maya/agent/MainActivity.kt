@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
 import android.text.Layout
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -345,6 +346,8 @@ class MainActivity : Activity() {
             typeface = fontBodyMedium
             setLineSpacing(0f, 1.3f)
             breakStrategy = Layout.BREAK_STRATEGY_BALANCED
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             setTextColor(muted)
             setPadding(0, 0, 0, dp(MayaTokens.SPACE_3))
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
