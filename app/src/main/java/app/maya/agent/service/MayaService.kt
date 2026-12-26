@@ -24,6 +24,7 @@ import app.maya.agent.core.AppMatcher
 import app.maya.agent.core.GraceCapture
 import app.maya.agent.core.GraceDecision
 import app.maya.agent.core.LoopResult
+import app.maya.agent.core.MessageGoal
 import app.maya.agent.core.Phrases
 import app.maya.agent.core.QuickCommand
 import app.maya.agent.core.QuickIntents
@@ -243,13 +244,31 @@ class MayaService : AccessibilityService() {
                 return@Thread
             }
             Log.d(TAG, "stt_ok chars=${transcript.length}")
+            activeClient = sttClient
+            val originalWords = try {
+                if (MessageGoal.isMessageGoal(transcript, readTrustedContacts())) {
+                    val cmStart = System.currentTimeMillis()
+                    sttClient.transcribe(wav, mode = "codemix", keyterms = sttKeyterms)
+                        .takeIf { it.isNotBlank() }
+                        .also {
+                            RawLog.log("stt", "ok mode=codemix ms=${System.currentTimeMillis() - cmStart} chars=${it?.length ?: 0} text=\"${it.orEmpty()}\"")
+                        }
+                } else {
+                    null
+                }
+            } catch (e: Exception) {
+                RawLog.log("stt", "codemix error type=${e.javaClass.simpleName} msg=${e.message.orEmpty().take(160)}")
+                null
+            } finally {
+                if (activeClient === sttClient) activeClient = null
+            }
             mainHandler.post {
                 if (stopped.get()) {
                     resumeWakeWordIfIdle()
                     return@post
                 }
                 Toast.makeText(this, transcript.take(60), Toast.LENGTH_SHORT).show()
-                runTask(transcript, speakOutcome = true)
+                runTask(transcript, speakOutcome = true, originalWords = originalWords)
             }
         }, "maya-voice-in").start()
     }
@@ -298,6 +317,7 @@ class MayaService : AccessibilityService() {
     fun runTask(
         goal: String,
         speakOutcome: Boolean = false,
+        originalWords: String? = null,
         onFinished: ((LoopResult) -> Unit)? = null,
     ) {
         if (!running.compareAndSet(false, true)) {
@@ -489,7 +509,7 @@ class MayaService : AccessibilityService() {
                     settleMs = 350L,
                     onEvent = { RawLog.log("agent", it) },
                     replyLanguage = lang,
-                ).run(effectiveGoal)
+                ).run(effectiveGoal, originalWords = originalWords)
             } finally {
                 if (activeClient === client) activeClient = null
                 running.set(false)

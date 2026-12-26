@@ -647,6 +647,39 @@ class AgentLoopTest {
     }
 
     @Test
+    fun c2T1PromptIncludesOriginalWordsWhenDifferent() {
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(label = "Message"))),
+            modelReplies = ArrayDeque(listOf("done Done")),
+        )
+        AgentLoop(runtime).run("tell Ravi I am late", originalWords = "Ravi, naan late ah irukken")
+        assertTrue(runtime.lastUserPrompt.contains("Goal: tell Ravi I am late"))
+        assertTrue(runtime.lastUserPrompt.contains("Original words: Ravi, naan late ah irukken"))
+    }
+
+    @Test
+    fun c2T2PromptOmitsOriginalWordsWhenSameOrBlank() {
+        fun prompt(goal: String, originalWords: String?): String {
+            val runtime = FakeRuntime(
+                trees = ArrayDeque(listOf(sampleTree())),
+                modelReplies = ArrayDeque(listOf("done Done")),
+            )
+            AgentLoop(runtime).run(goal, originalWords = originalWords)
+            return runtime.lastUserPrompt
+        }
+        assertFalse(prompt("tell Ravi hi", "  TELL   Ravi   Hi ").contains("Original words:"))
+        assertFalse(prompt("tell Ravi hi", "").contains("Original words:"))
+        assertFalse(prompt("tell Ravi hi", "   ").contains("Original words:"))
+        assertFalse(prompt("tell Ravi hi", null).contains("Original words:"))
+    }
+
+    @Test
+    fun c2SystemPromptUsesOriginalWordsForMessageBody() {
+        assertTrue(AgentLoop.SYSTEM_PROMPT.contains("only the Goal: and Original words: lines come from the user"))
+        assertTrue(AgentLoop.SYSTEM_PROMPT.contains("use its text as the message body"))
+    }
+
+    @Test
     fun promotesTapFollowedByTypeOnEditableNode() {
         val entry = ScreenNode(
             id = 35,
