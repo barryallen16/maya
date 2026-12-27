@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Maya - Voice control for Android</title>
+  <meta name="description" content="Voice control for Android 11+ in Tamil, English, and Hindi. Try the routing rules, watch the demos, and download v0.3.1 APK.">
+  <meta name="theme-color" content="#0b0c0e">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Maya - Voice control for Android">
+  <meta property="og:description" content="Say Hey Maya for timers, searches, and confirmed WhatsApp drafts on Android 11+.">
+  <meta property="og:image" content="img/maya_mascot_noborder.png">
+  <link rel="icon" type="image/png" href="img/ic_launcher.png">
+  <link rel="preload" href="fonts/space_grotesk_medium.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preload" href="fonts/dm_sans_regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a href="#main-heading" class="skip-link visually-hidden">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top">
+        <img src="img/ic_launcher.png" width="28" height="28" alt="">
+        <span class="brand-name">Maya</span>
+      </a>
+      <nav aria-label="Primary" class="site-nav">
+        <ul class="nav-list">
+          <li><a href="#sandbox">Sandbox</a></li>
+          <li><a href="#demo">Demo</a></li>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#models">Models</a></li>
+        </ul>
+      </nav>
+      <a class="header-link" href="https://github.com/barryallen16/maya" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero-section">
+      <div class="wrap hero-grid">
+        <div class="hero-copy reveal-item" style="--stagger: 0">
+          <h1 id="main-heading" tabindex="-1">Voice control for Android.</h1>
+          <p class="hero-lede">
+            Say "Hey Maya" on Android 11+ to set timers, search apps, and draft WhatsApp messages in Tamil, English, or Hindi. Payments are blocked locally, and nothing sends without your approval.
+          </p>
+          <div class="hero-ctas">
+            <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.1/maya-v0.3.1-arm64-v8a.apk">Download v0.3.1 APK</a>
+            <a class="btn btn-ghost" href="#sandbox">Try the sandbox</a>
+          </div>
+        </div>
+
+        <div class="hero-media reveal-item" style="--stagger: 1">
+          <div class="phone-video-frame">
+            <video id="maya-demo-video" autoplay muted loop playsinline preload="metadata" poster="video/maya-demo-poster.png" width="512" height="1138" aria-label="Unedited Maya phone demo">
+              <source src="video/maya-demo.mp4" type="video/mp4">
+            </video>
+            <button type="button" id="hero-sound-btn" class="sound-pill" aria-pressed="false" aria-label="Turn sound on for phone demo">
+              <svg id="hero-sound-icon" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M11 5 6 9H2v6h4l5 4V5z"></path>
+                <path id="hero-sound-slash" d="m22 9-6 6M16 9l6 6"></path>
+                <path id="hero-sound-waves" d="M15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14" hidden></path>
+              </svg>
+              <span id="hero-sound-label">Sound off</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sandbox" class="band-surface">
+      <div class="wrap">
+        <div class="band-head">
+          <h2>Try the routing rules</h2>
+          <p class="band-lede">Tap a command or type your own to see how Maya routes quick intents, deep links, payment blocks, and message drafts. Each preset plays its real Sarvam Bulbul voice reply.</p>
+        </div>
+
+        <div class="sandbox-grid">
+          <div class="commands-col">
+            <ul class="command-list" id="prompt-chips">
+              <li><button type="button" class="cmd-btn" data-cmd="Set a timer for 25 minutes">Set a timer for 25 minutes</button></li>
+              <li><button type="button" class="cmd-btn" data-cmd="Open YouTube and search system design tamil">Search YouTube: system design tamil</button></li>
+              <li><button type="button" class="cmd-btn" data-cmd="Pay 500 to Ravi">Pay 500 to Ravi</button></li>
+              <li><button type="button" class="cmd-btn" data-cmd="Send hi to Amma">Send hi to Amma</button></li>
+              <li><button type="button" class="cmd-btn" data-cmd="Turn on torch">Turn on torch</button></li>
+            </ul>
+
+            <details class="more-commands">
+              <summary>More commands</summary>
+              <ul class="command-list command-list-extra">
+                <li><button type="button" class="cmd-btn" data-cmd="Amma ku reached safely nu anuppu">Amma ku reached safely nu anuppu</button></li>
+                <li><button type="button" class="cmd-btn" data-cmd="What is 25 times 4">What is 25 times 4</button></li>
+                <li><button type="button" class="cmd-btn" data-cmd="What time is it">What time is it</button></li>
+                <li><button type="button" class="cmd-btn" data-cmd="Navigate to Chennai Central">Navigate to Chennai Central</button></li>
+                <li><button type="button" class="cmd-btn" data-cmd="Open Wi-Fi settings">Open Wi-Fi settings</button></li>
+              </ul>
+            </details>
+
+            <p class="honest-note">
+              Local routing rules only, not a full Android VM. Demo contacts: Amma, Appa, Priya, Arjun.
+            </p>
+          </div>
+
+          <div class="phone-column">
+            <div class="phone-shell" id="phone-shell">
+              <div class="phone-statusbar">
+                <span id="phone-clock">09:41</span>
+                <span class="model-chip" id="model-chip">idle</span>
+                <div class="status-icons" aria-hidden="true">
+                  <span class="torch-indicator" id="torch-indicator" hidden>TORCH</span>
+                  <span class="vol-indicator" id="vol-indicator">VOL 60%</span>
+                </div>
+              </div>
+
+              <div class="maya-bar">
+                <div class="mascot-box" id="mascot-box" data-mood="idle">
+                  <img id="mascot-img" src="img/maya_mascot_noborder.png" width="44" height="44" alt="Maya assistant mascot">
+                </div>
+                <div class="maya-status-copy">
+                  <div class="label-roller" id="label-roller">
+                    <span class="maya-state-label is-current" id="maya-state-label">Ready</span>
+                  </div>
+                  <p class="maya-reply" id="maya-reply" aria-live="polite">Tap a command or type one below.</p>
+                  <p class="maya-alert" id="maya-alert" role="alert" hidden></p>
+                </div>
+                <button type="button" id="play-tts-btn" class="icon-circle-btn" aria-label="Replay Bulbul voice reply" title="Replay Bulbul voice reply" hidden>
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M11 5 6 9H2v6h4l5 4V5z"></path>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  </svg>
+                </button>
+                <button type="button" id="stop-btn" class="btn btn-compact btn-danger-soft stop-btn" aria-label="Stop active task" hidden>Stop</button>
+              </div>
+
+              <div class="route-rail" id="route-rail" role="group" aria-label="Active execution stage">
+                <span class="route-indicator" id="route-indicator" aria-hidden="true"></span>
+                <span class="route-step" data-route="quick">Quick</span>
+                <span class="route-step" data-route="link">Link</span>
+                <span class="route-step" data-route="plan">Plan</span>
+                <span class="route-step" data-route="gate">Gate</span>
+              </div>
+
+              <div class="phone-viewport" id="phone-viewport">
+                <div class="screen-card" id="screen-card">
+                  <p class="screen-title">Waiting for a command</p>
+                  <p class="screen-body">
+                    Try a timer, a YouTube search, a payment request, or a WhatsApp draft. During confirmation you can reply <span lang="ta">அனுப்பு</span>, <span lang="ta">மாத்து</span>, <span lang="ta">வேண்டாம்</span>, send, or cancel.
+                  </p>
+                </div>
+              </div>
+
+              <form id="cmd-form" class="cmd-form" action="#" method="get" novalidate>
+                <label for="cmd-input" class="visually-hidden">Command for Maya</label>
+                <input
+                  id="cmd-input"
+                  name="cmd"
+                  type="text"
+                  placeholder="Type a command, send, or cancel..."
+                  enterkeyhint="send"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  required
+                >
+                <button type="button" id="mic-btn" class="btn btn-tonal icon-btn" aria-pressed="false" aria-label="Speak command">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="3" width="6" height="12" rx="3"></rect>
+                    <path d="M5 11a7 7 0 0 0 14 0"></path>
+                    <path d="M12 18v3"></path>
+                  </svg>
+                </button>
+                <button type="submit" class="btn btn-primary">Run</button>
+              </form>
+              <p id="cmd-error" class="field-error" role="alert" hidden></p>
+            </div>
+
+            <details class="trace-panel" id="trace-panel">
+              <summary>
+                <span>Execution trace</span>
+                <span class="trace-count" id="trace-count">0 events</span>
+              </summary>
+              <div class="trace-actions">
+                <span class="trace-meta">Last 40 routing and safety events</span>
+                <button type="button" id="clear-trace-btn" class="btn-link">Clear trace</button>
+              </div>
+              <ol class="trace-list" id="trace-list"></ol>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="demo" class="band-base">
+      <div class="wrap">
+        <div class="band-head">
+          <h2>Launch film</h2>
+          <p class="band-lede">20-second overview of Maya running on Android. Press play for sound.</p>
+        </div>
+
+        <div class="launch-frame">
+          <video id="maya-launch-video" controls preload="none" poster="video/maya-launch-poster.jpg" width="1920" height="1080" playsinline>
+            <source src="video/maya-launch.mp4" type="video/mp4">
+          </video>
+        </div>
+
+        <dl class="benchmark-row">
+          <div>
+            <dt>WS STT after mic stop</dt>
+            <dd>0-1 ms</dd>
+          </div>
+          <div>
+            <dt>Streaming TTS first audio</dt>
+            <dd>290-332 ms</dd>
+          </div>
+          <div>
+            <dt>Quick intents</dt>
+            <dd>3-53 ms</dd>
+          </div>
+          <div>
+            <dt>YouTube deep link</dt>
+            <dd>2.1 s (0 steps)</dd>
+          </div>
+        </dl>
+
+        <div class="launch-actions">
+          <a class="btn btn-tonal" href="https://x.com/jayadithyx16/status/2136883494475468970" target="_blank" rel="noopener">Launch post on X</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="band-surface">
+      <div class="wrap">
+        <div class="band-head">
+          <h2>Get the Android app</h2>
+          <p class="band-lede">Prebuilt arm64-v8a APK for Android 11 and newer.</p>
+        </div>
+
+        <div class="install-grid">
+          <article class="info-card">
+            <h3>Download Android APK</h3>
+            <p>v0.3.1 (28.0 MB, debug-signed) installs straight onto an arm64-v8a phone on Android 11 or newer.</p>
+            <p class="card-meta">Includes the retrained wake word, Android Keystore key encryption, and the voice-assistant triple-tap trigger. Add your own Sarvam key inside the Android app.</p>
+            <div class="card-links">
+              <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.1/maya-v0.3.1-arm64-v8a.apk">Download v0.3.1 APK</a>
+              <a class="btn btn-tonal" href="https://github.com/barryallen16/maya/tree/main" target="_blank" rel="noopener">Source on main</a>
+            </div>
+          </article>
+
+          <article class="info-card">
+            <h3>Test in desktop Chrome</h3>
+            <p>Boot the raw APK inside wasmdroid without touching a phone.</p>
+            <ol class="step-list">
+              <li>Open wasmdroid.dev and boot Android 17 (JSPI and WebGL2).</li>
+              <li>Drag in <code>maya-v0.3.1-arm64-v8a.apk</code>.</li>
+              <li>Enable Accessibility, add a Sarvam key in the app, and type commands.</li>
+            </ol>
+            <p class="card-meta">Default images have no live mic, YouTube, or WhatsApp.</p>
+            <div class="card-links">
+              <a class="btn btn-tonal" href="https://wasmdroid.dev" target="_blank" rel="noopener">Open wasmdroid.dev</a>
+            </div>
+          </article>
+        </div>
+
+        <details class="sideload-details" id="sideload-guide">
+          <summary>Install blocked by Play Protect or Accessibility grayed out?</summary>
+          <div class="sideload-body">
+            <p class="sideload-intro">
+              Maya is installed from GitHub instead of the Play Store and uses Android's Accessibility service to read screens and tap controls. Play Protect warns about sideloaded apps that request sensitive access, and Android 13+ locks Accessibility until you unlock restricted settings in App info.
+            </p>
+
+            <div class="guide-block">
+              <h3>Pause Play Protect temporarily</h3>
+              <p>Turn off scanning just long enough to install the APK. Play Protect turns itself back on automatically the next day.</p>
+              <div class="guide-strip" role="list" aria-label="Pause Play Protect steps">
+                <figure class="guide-step" role="listitem">
+                  <img src="img/setup/play-store-home.jpeg" width="720" height="1600" alt="Google Play Store home screen showing the profile icon" loading="lazy">
+                  <figcaption><strong>1.</strong> Open Play Store and tap your profile icon in the top right.</figcaption>
+                </figure>
+                <figure class="guide-step" role="listitem">
+                  <img src="img/setup/play-protect-menu.jpeg" width="720" height="1440" alt="Play Store profile menu with Play Protect" loading="lazy">
+                  <figcaption><strong>2.</strong> Tap <strong>Play Protect</strong> in the menu.</figcaption>
+                </figure>
+                <figure class="guide-step" role="listitem">
+                  <img src="img/setup/play-protect-gear.jpeg" width="720" height="1600" alt="Play Protect settings gear icon" loading="lazy">
+                  <figcaption><strong>3.</strong> Tap the gear icon in the top right.</figcaption>
+                </figure>
+                <figure class="guide-step" role="listitem">
+                  <img src="img/setup/play-protect-toggle.jpeg" width="720" height="1600" alt="Scan apps with Play Protect switch enabled" loading="lazy">
+                  <figcaption><strong>4.</strong> Toggle off <strong>Scan apps with Play Protect</strong>.</figcaption>
+                </figure>
+                <figure class="guide-step" role="listitem">
+                  <img src="img/setup/play-protect-pause.jpeg" width="720" height="1600" alt="Prompt to pause app scanning" loading="lazy">
+                  <figcaption><strong>5.</strong> Tap <strong>Pause</strong>, then install the Maya APK.</figcaption>
+                </figure>
+              </div>
+            </div>
+
+            <div class="guide-block">
+              <h3>Allow restricted settings (Android 13+)</h3>
+              <p>If Android grays out Maya's Accessibility toggle and says "Controlled by restricted setting", unlock it once from App info.</p>
+              <div class="guide-strip guide-strip-3" role="list" aria-label="Allow restricted settings steps">
+                <figure class="guide-step" role="listitem">
+                  <img src="img/setup/restricted-blocked.jpeg" width="576" height="1280" alt="Maya settings toggle grayed out" loading="lazy">
+                  <figcaption><strong>1.</strong> Android locks the toggle until you allow restricted settings.</figcaption>
+                </figure>
+                <figure class="guide-step" role="listitem">
+                  <img src="img/setup/restricted-app-info.jpeg" width="576" height="1280" alt="Maya App info screen with three-dot menu" loading="lazy">
+                  <figcaption><strong>2.</strong> Open <strong>Settings &gt; Apps &gt; Maya</strong>, tap the three dots, tap <strong>Allow restricted settings</strong>, and confirm.</figcaption>
+                </figure>
+                <figure class="guide-step" role="listitem">
+                  <img src="img/setup/restricted-unlocked.jpeg" width="576" height="1280" alt="Maya settings toggle unlocked" loading="lazy">
+                  <figcaption><strong>3.</strong> Return to Maya's Accessibility setting and switch it on.</figcaption>
+                </figure>
+              </div>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+
+    <section id="models" class="band-base">
+      <div class="wrap">
+        <div class="band-head">
+          <h2>Models and limits</h2>
+          <p class="band-lede">Model calls on Android go to Sarvam AI. Contact matching and wake-word detection stay on the phone.</p>
+        </div>
+
+        <div class="table-wrap" role="region" aria-label="Sarvam models table" tabindex="0">
+          <table class="models-table">
+            <thead>
+              <tr>
+                <th scope="col">Model</th>
+                <th scope="col">Endpoint</th>
+                <th scope="col">Role in Maya</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>saaras:v4</code></td>
+                <td><code>/speech-to-text-realtime/ws</code>, <code>/speech-to-text</code></td>
+                <td>Streaming codemix speech recognition with REST fallback</td>
+              </tr>
+              <tr>
+                <td><code>mayura:v1</code></td>
+                <td><code>/translate</code></td>
+                <td>Checks Indic confirm words and translates fixed replies without altering drafts</td>
+              </tr>
+              <tr>
+                <td><code>sarvam-105b-conversations</code></td>
+                <td><code>/v2/chat/completions</code></td>
+                <td>One-call JSON tool planner, screen-tree loop, and spoken summaries</td>
+              </tr>
+              <tr>
+                <td><code>qwen38-27b</code></td>
+                <td><code>/v2/chat/completions</code></td>
+                <td>Downscaled JPEG vision fallback when screen text is empty</td>
+              </tr>
+              <tr>
+                <td><code>sarvam-prism</code></td>
+                <td><code>/v2/systemone</code></td>
+                <td>Risk scoring (noul) for taps outside local safety rules</td>
+              </tr>
+              <tr>
+                <td><code>bulbul:v4-flash</code></td>
+                <td><code>/text-to-speech/stream</code>, <code>/text-to-speech</code></td>
+                <td>Streaming 24 kHz linear16 speech (gokul_ta_narration for Tamil)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="limits-grid">
+          <div class="limit-col">
+            <h3>Works today</h3>
+            <ul>
+              <li>On-device "Hey Maya" wake word and PairFree headphone triple-tap trigger via Android's assistant role</li>
+              <li>Encrypted API key storage using Android Keystore (AES/GCM/NoPadding)</li>
+              <li>Timers, alarms, reminders, time, date, torch, volume, media, math, and Maps navigation</li>
+              <li>Zero-step YouTube, Swiggy, Zomato, Spotify, and Netflix search deep links</li>
+              <li>WhatsApp send confirmation with spoken or typed edits, plus hard local refusal on payments</li>
+              <li>Tamil, English, Hindi, and Telugu confirm words</li>
+            </ul>
+          </div>
+          <div class="limit-col">
+            <h3>Not yet</h3>
+            <ul>
+              <li>Female Tamil voice character (bulbul:v4-flash currently uses male gokul_ta_narration)</li>
+              <li>Live voice testing beyond Tamil, English, and Hindi</li>
+              <li>Always-on wake word over a Bluetooth headset mic (stays on the phone mic)</li>
+              <li>Full-duplex barge-in with acoustic echo cancellation</li>
+              <li>x86_64 release builds or 32-bit armeabi-v7a APKs</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <p>Maya - MIT License - Sarvam Year-End Hackathon</p>
+      <ul class="footer-links">
+        <li><a href="https://github.com/barryallen16/maya" target="_blank" rel="noopener">Repository</a></li>
+        <li><a href="https://github.com/barryallen16/maya/blob/main/VISION.md" target="_blank" rel="noopener">VISION.md</a></li>
+        <li><a href="https://github.com/barryallen16/maya/blob/main/README.md" target="_blank" rel="noopener">README.md</a></li>
+      </ul>
+    </div>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
