@@ -43,7 +43,11 @@ enum class MascotMood(val drawableRes: Int, val borderlessRes: Int) {
     PUFF(R.drawable.maya_puff, R.drawable.maya_puff_noborder),
     REST(R.drawable.maya_rest, R.drawable.maya_rest_noborder),
     DEADPAN(R.drawable.maya_deadpan, R.drawable.maya_deadpan_noborder),
-    WINK(R.drawable.maya_wink, R.drawable.maya_wink_noborder);
+    WINK(R.drawable.maya_wink, R.drawable.maya_wink_noborder),
+    BLINK(R.drawable.maya_blink, R.drawable.maya_blink_noborder),
+    EXCITED(R.drawable.maya_excited, R.drawable.maya_excited_noborder),
+    CURIOUS(R.drawable.maya_curious, R.drawable.maya_curious_noborder),
+    SLEEPY(R.drawable.maya_sleepy, R.drawable.maya_sleepy_noborder);
 
     fun res(borderless: Boolean): Int = if (borderless) borderlessRes else drawableRes
 }

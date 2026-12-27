@@ -1,20 +1,30 @@
 package app.maya.agent
 
 import android.Manifest
+import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.graphics.text.LineBreaker
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
-import android.graphics.text.LineBreaker
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -27,737 +37,147 @@ import android.view.WindowInsetsController
 import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import app.maya.agent.core.ReplyLanguages
-import app.maya.agent.service.SecretStore
+import app.maya.agent.service.MascotMood
 import app.maya.agent.service.MayaService
 import app.maya.agent.service.MessageListener
 import app.maya.agent.service.RawLog
+import app.maya.agent.service.SecretStore
 import app.maya.agent.ui.MayaTokens
 import java.lang.ref.WeakReference
+import kotlin.math.cos
+import kotlin.math.sin
 
 class MainActivity : Activity() {
-    private lateinit var readinessText: TextView
-    private lateinit var readinessPill: LinearLayout
-    private lateinit var readinessDot: View
-    private lateinit var setupTitleText: TextView
-    private lateinit var setupToggleBtn: Button
-    private lateinit var setupDetailsView: LinearLayout
-    private lateinit var keyStateText: TextView
-    private lateinit var a11yStateText: TextView
-    private lateinit var micStateText: TextView
-    private lateinit var contactsStateText: TextView
-    private lateinit var messagesStateText: TextView
-    private lateinit var statusText: TextView
-    private lateinit var keyInput: EditText
-    private lateinit var trustedInput: EditText
-    private lateinit var taskInput: EditText
-    private var userToggledSetup = false
-    private var pendingWakeEnable = false
-    private var wakeToggleBtn: Button? = null
-
-    private val springBack = OvershootInterpolator(1.25f)
     private lateinit var fontDisplay: Typeface
     private lateinit var fontLabel: Typeface
     private lateinit var fontBody: Typeface
     private lateinit var fontBodyMedium: Typeface
 
+    private var colorBg = 0
+    private var colorSurface = 0
+    private var colorSurfaceHi = 0
+    private var colorPrimaryContainer = 0
+    private var colorPinkContainer = 0
+    private var colorCream = 0
+    private var colorAccent = 0
+    private var colorPink = 0
+    private var colorMuted = 0
+    private var colorInk = 0
+    private var colorFocus = 0
+    private var colorDivider = 0
+
+    private lateinit var rootStack: FrameLayout
+    private lateinit var homeView: LinearLayout
+    private lateinit var settingsScroll: ScrollView
+
+    private lateinit var mascotWrap: FrameLayout
+    private lateinit var mascotImg: ImageView
+    private lateinit var statePill: LinearLayout
+    private lateinit var dotMatrix: DotMatrixLoaderView
+    private lateinit var stateTitle: TextView
+    private lateinit var stateSubtitle: TextView
+    private lateinit var setupTimelineCard: LinearLayout
+    private lateinit var setupSegRow: LinearLayout
+    private lateinit var setupStepsHost: LinearLayout
+    private lateinit var setupMetaText: TextView
+    private lateinit var readySummaryRow: LinearLayout
+    private lateinit var wakePillText: TextView
+    private lateinit var langPillText: TextView
+    private lateinit var safetyPillText: TextView
+    private lateinit var taskResultText: TextView
+    private lateinit var taskInput: EditText
+    private lateinit var actionPill: Button
+
+    private lateinit var keyInput: EditText
+    private lateinit var trustedInput: EditText
+    private lateinit var extraSensitiveInput: EditText
+    private lateinit var settingsKeyChip: TextView
+    private lateinit var settingsA11yChip: TextView
+    private lateinit var settingsMicChip: TextView
+    private lateinit var settingsContactsChip: TextView
+    private lateinit var settingsMessagesChip: TextView
+    private lateinit var settingsLangButton: Button
+    private var wakeToggleBtn: Button? = null
+    private var borderToggleBtn: Button? = null
+
+    private var showingSettings = false
+    private var isTaskRunning = false
+    private var pendingWakeEnable = false
+    private var forceSetupOpen = false
+    private var activeMood: MascotMood = MascotMood.IDLE
+    private var idleCycleIdx = 0
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val springBack = OvershootInterpolator(1.22f)
+    private var breatheAnimator: ObjectAnimator? = null
+    private var idleExpressionRunnable: Runnable? = null
+    private var moodResetRunnable: Runnable? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        fontDisplay = resources.getFont(R.font.comico_regular)
-        fontLabel = resources.getFont(R.font.space_grotesk_medium)
-        fontBody = resources.getFont(R.font.dm_sans_regular)
-        fontBodyMedium = resources.getFont(R.font.dm_sans_medium)
+        loadTheme()
+        applySystemBars(colorBg)
 
-        val bg = getColor(R.color.maya_bg)
-        val surface = getColor(R.color.maya_surface)
-        val surfaceHi = getColor(R.color.maya_surface_hi)
-        val primaryContainer = getColor(R.color.maya_primary_container)
-        val pinkContainer = getColor(R.color.maya_pink_container)
-        val cream = getColor(R.color.maya_cream)
-        val accent = getColor(R.color.maya_cream_btn)
-        val pink = getColor(R.color.maya_pink)
-        val muted = getColor(R.color.maya_muted)
-        val ink = getColor(R.color.maya_ink)
-        val focusBorder = getColor(R.color.maya_focus_border)
-        val divider = getColor(R.color.maya_divider)
-
-        applySystemBars(bg)
-
-        val widthDp = resources.configuration.screenWidthDp
-        val isExpanded = widthDp >= MayaTokens.BREAKPOINT_EXPANDED_DP
-        val isMedium = widthDp >= MayaTokens.BREAKPOINT_MEDIUM_DP
-        val outerMargin = when {
-            isExpanded -> MayaTokens.SPACE_8
-            isMedium -> MayaTokens.SPACE_6
-            else -> MayaTokens.SPACE_4
+        rootStack = FrameLayout(this).apply {
+            setBackgroundColor(colorBg)
         }
-        val cardGap = if (isExpanded) MayaTokens.SPACE_6 else MayaTokens.SPACE_4
-        val maxContainerWidth = when {
-            isExpanded -> dp(MayaTokens.MAX_WIDTH_EXPANDED_DP)
-            isMedium -> dp(MayaTokens.MAX_WIDTH_MEDIUM_DP)
-            else -> ViewGroup.LayoutParams.MATCH_PARENT
+        homeView = buildHomeScreen()
+        settingsScroll = buildSettingsScreen().apply {
+            visibility = View.GONE
         }
+        rootStack.addView(homeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rootStack.addView(settingsScroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        val isReadyNow = SecretStore.hasApiKey(this) &&
-            MayaService.instance != null &&
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(bg)
-            isFillViewport = true
-            clipToPadding = false
-            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-        }
-        val outerFrame = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(outerMargin), dp(MayaTokens.SPACE_4), dp(outerMargin), dp(MayaTokens.SPACE_8))
-        }
-        scroll.setOnApplyWindowInsetsListener { _, insets ->
+        rootStack.setOnApplyWindowInsetsListener { _, insets ->
             val bars = insets.getInsets(
                 WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime(),
             )
-            outerFrame.setPadding(
-                dp(outerMargin) + bars.left,
-                dp(MayaTokens.SPACE_4) + bars.top,
-                dp(outerMargin) + bars.right,
-                dp(MayaTokens.SPACE_8) + bars.bottom,
+            homeView.setPadding(
+                dp(MayaTokens.SPACE_4) + bars.left,
+                dp(MayaTokens.SPACE_3) + bars.top,
+                dp(MayaTokens.SPACE_4) + bars.right,
+                dp(MayaTokens.SPACE_4) + bars.bottom,
+            )
+            settingsScroll.setPadding(
+                bars.left,
+                bars.top,
+                bars.right,
+                bars.bottom,
             )
             insets
         }
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                maxContainerWidth,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-        }
 
-        val heroCard = tonalCard(surface, bottomMargin = cardGap)
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val borderlessNow = prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
-        val logoWrap = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                setColor(primaryContainer)
-                cornerRadius = dp(MayaTokens.RADIUS_LG).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                dp(MayaTokens.LOGO_BOX_SIZE),
-                dp(MayaTokens.LOGO_BOX_SIZE),
-            ).apply {
-                marginEnd = dp(MayaTokens.SPACE_4)
-            }
-        }
-        val logo = ImageView(this).apply {
-            setImageResource(if (borderlessNow) R.drawable.maya_mascot_noborder else R.drawable.maya_mascot)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            contentDescription = "Maya mascot"
-            layoutParams = LinearLayout.LayoutParams(
-                dp(MayaTokens.LOGO_IMG_SIZE),
-                dp(MayaTokens.LOGO_IMG_SIZE),
-            )
-        }
-        logoWrap.addView(logo)
-
-        val titleCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val title = TextView(this).apply {
-            text = "Maya"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_DISPLAY)
-            letterSpacing = 0.01f
-            typeface = fontDisplay
-            setTextColor(cream)
-            setLineSpacing(0f, 1.1f)
-            isAccessibilityHeading = true
-        }
-        val tagline = TextView(this).apply {
-            text = "Voice agent for everyday tasks."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
-            typeface = fontBody
-            setLineSpacing(0f, 1.25f)
-            setTextColor(muted)
-        }
-        titleCol.addView(title)
-        titleCol.addView(tagline)
-        header.addView(logoWrap)
-        header.addView(titleCol)
-
-        readinessDot = View(this).apply {
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(if (isReadyNow) accent else pink)
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                dp(MayaTokens.DOT_SIZE),
-                dp(MayaTokens.DOT_SIZE),
-            ).apply {
-                marginEnd = dp(MayaTokens.SPACE_2)
-            }
-        }
-        readinessText = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_LABEL)
-            typeface = fontLabel
-            setTextColor(cream)
-            setLineSpacing(0f, 1.2f)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        readinessPill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(MayaTokens.MIN_TOUCH)
-            setPadding(dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_2), dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_2))
-            background = GradientDrawable().apply {
-                setColor(if (isReadyNow) primaryContainer else pinkContainer)
-                cornerRadius = dp(MayaTokens.RADIUS_PILL).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                topMargin = dp(MayaTokens.SPACE_4)
-            }
-            addView(readinessDot)
-            addView(readinessText)
-        }
-
-        val languages = TextView(this).apply {
-            text = "Speak Tamil, English, Hindi or another Indian language; Maya replies in the same language."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_CAPTION)
-            typeface = fontBody
-            setLineSpacing(0f, 1.25f)
-            setTextColor(muted)
-            setPadding(dp(MayaTokens.SPACE_1), dp(MayaTokens.SPACE_3), 0, 0)
-        }
-
-        heroCard.addView(header)
-        heroCard.addView(readinessPill)
-        heroCard.addView(languages)
-        root.addView(heroCard)
-
-        val setupCard = tonalCard(surface, bottomMargin = cardGap)
-        setupDetailsView = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = if (isReadyNow) View.GONE else View.VISIBLE
-        }
-        val setupDetails = setupDetailsView
-        setupToggleBtn = styledPillButton(
-            label = if (isReadyNow) "Edit" else "Hide",
-            bgColor = surfaceHi,
-            textColor = cream,
-            rippleColor = cream,
-            topMargin = MayaTokens.SPACE_0,
-            fullWidth = false,
-            minWidthDp = 80,
-            hapticKind = HapticFeedbackConstants.CLOCK_TICK,
-        ) {
-            userToggledSetup = true
-            val show = setupDetails.visibility != View.VISIBLE
-            setupDetails.visibility = if (show) View.VISIBLE else View.GONE
-            setupToggleBtn.text = if (show) "Hide" else "Edit"
-            setupToggleBtn.contentDescription = if (show) "Hide setup steps" else "Edit setup steps"
-        }.apply {
-            contentDescription = if (isReadyNow) "Edit setup steps" else "Hide setup steps"
-        }
-        setupTitleText = TextView(this@MainActivity).apply {
-            text = if (isReadyNow) "Setup (3/3 ready)" else "Setup (3 steps)"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_HEADLINE)
-            letterSpacing = 0.01f
-            typeface = fontDisplay
-            setTextColor(cream)
-            setLineSpacing(0f, 1.2f)
-            isAccessibilityHeading = true
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(MayaTokens.SPACE_2)
-            }
-        }
-        val setupHeader = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(setupTitleText)
-            addView(setupToggleBtn)
-        }
-
-        keyStateText = stateChip(muted, surfaceHi)
-        val keyLabelId = View.generateViewId()
-        setupDetails.addView(labeledStateRow("1. Sarvam API key", keyStateText, cream, topMargin = MayaTokens.SPACE_4, labelId = keyLabelId))
-        keyInput = styledInput(
-            hintText = "Paste key from indus.sarvam.ai",
-            initial = SecretStore.readApiKey(this),
-            bgColor = surfaceHi,
-            textColor = cream,
-            hintColor = muted,
-            idleStroke = divider,
-            focusStroke = focusBorder,
-            password = true,
-            labelId = keyLabelId,
-        )
-        setupDetails.addView(keyInput)
-        setupDetails.addView(
-            styledPillButton(
-                label = "Save key",
-                bgColor = if (isReadyNow) surfaceHi else accent,
-                textColor = if (isReadyNow) cream else ink,
-                rippleColor = if (isReadyNow) cream else bg,
-                topMargin = MayaTokens.SPACE_3,
-                hapticKind = HapticFeedbackConstants.VIRTUAL_KEY,
-            ) {
-                val saved = SecretStore.saveApiKey(this@MainActivity, keyInput.text.toString())
-                refreshStatus()
-                val msg = if (saved) "Key saved securely on device" else "Could not save key securely"
-                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
-            },
-        )
-
-        a11yStateText = stateChip(muted, surfaceHi)
-        setupDetails.addView(labeledStateRow("2. Accessibility service", a11yStateText, cream, topMargin = MayaTokens.SPACE_6))
-        setupDetails.addView(
-            styledPillButton("Open Accessibility settings", surfaceHi, cream, rippleColor = cream, topMargin = MayaTokens.SPACE_1) {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            },
-        )
-
-        micStateText = stateChip(muted, surfaceHi)
-        setupDetails.addView(labeledStateRow("3. Microphone access", micStateText, cream, topMargin = MayaTokens.SPACE_6))
-        setupDetails.addView(
-            styledPillButton("Allow microphone", surfaceHi, cream, rippleColor = cream, topMargin = MayaTokens.SPACE_1) {
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(SetupPermissions.MICROPHONE.toTypedArray(), REQ_MIC)
-                } else {
-                    Toast.makeText(this@MainActivity, "Microphone already allowed", Toast.LENGTH_SHORT).show()
-                }
-            },
-        )
-        setupCard.addView(setupHeader)
-        setupCard.addView(setupDetails)
-
-        val runCard = tonalCard(surface, bottomMargin = cardGap)
-        val runHeading = sectionHeading("Try a task", cream)
-        runCard.addView(runHeading)
-        statusText = TextView(this).apply {
-            text = "Tap the floating mascot to speak, or type below."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
-            typeface = fontBodyMedium
-            setLineSpacing(0f, 1.3f)
-            breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            setTextColor(muted)
-            setPadding(0, 0, 0, dp(MayaTokens.SPACE_3))
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }
-        taskInput = styledInput(
-            hintText = "Example: set timer for 2 minutes",
-            initial = "",
-            bgColor = surfaceHi,
-            textColor = cream,
-            hintColor = muted,
-            idleStroke = divider,
-            focusStroke = focusBorder,
-            password = false,
-            contentDesc = "Task to run",
-        )
-        val actionRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                topMargin = dp(MayaTokens.SPACE_3)
-            }
-        }
-        val runButton = styledPillButton(
-            label = "Run",
-            bgColor = if (isReadyNow) accent else surfaceHi,
-            textColor = if (isReadyNow) ink else cream,
-            rippleColor = if (isReadyNow) bg else cream,
-            topMargin = MayaTokens.SPACE_0,
-            fullWidth = false,
-            hapticKind = HapticFeedbackConstants.VIRTUAL_KEY,
-        ) {
-            val service = MayaService.instance
-            if (service == null) {
-                statusText.text = "Turn on Maya in Accessibility settings first."
-                refreshStatus()
-                return@styledPillButton
-            }
-            val goal = taskInput.text.toString().trim()
-            if (goal.isEmpty()) {
-                statusText.text = "Enter a task first."
-                return@styledPillButton
-            }
-            statusText.text = "Running task..."
-            val statusRef = WeakReference(statusText)
-            val started = service.runTask(goal, onFinished = { result ->
-                statusRef.get()?.text = "${result.status} (${result.steps} steps): ${result.summary}"
-            })
-            if (!started) {
-                statusText.text = "Maya is already running."
-            }
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(MayaTokens.SPACE_2)
-            }
-        }
-        val stopButton = styledPillButton(
-            label = "Stop",
-            bgColor = surfaceHi,
-            textColor = pink,
-            rippleColor = pink,
-            topMargin = MayaTokens.SPACE_0,
-            fullWidth = false,
-            minWidthDp = 96,
-            hapticKind = HapticFeedbackConstants.CLOCK_TICK,
-        ) {
-            MayaService.instance?.stopTask()
-            statusText.text = "Stopped."
-        }
-        actionRow.addView(runButton)
-        actionRow.addView(stopButton)
-        runCard.addView(statusText)
-        runCard.addView(taskInput)
-        runCard.addView(actionRow)
-
-        val prefsCard = tonalCard(surface, bottomMargin = cardGap)
-        prefsCard.addView(sectionHeading("Controls", cream))
-
-        val mascotRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(MayaTokens.SPACE_2), 0, dp(MayaTokens.SPACE_2))
-        }
-        val mascotLabel = TextView(this).apply {
-            text = "Mascot white border"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
-            typeface = fontBodyMedium
-            setLineSpacing(0f, 1.25f)
-            setTextColor(cream)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(MayaTokens.SPACE_3)
-            }
-        }
-        var borderToggle: Button? = null
-        borderToggle = styledPillButton(
-            label = if (borderlessNow) "Off" else "On",
-            bgColor = if (borderlessNow) surfaceHi else primaryContainer,
-            textColor = if (borderlessNow) muted else accent,
-            rippleColor = accent,
-            topMargin = MayaTokens.SPACE_0,
-            fullWidth = false,
-            minWidthDp = 88,
-            hapticKind = HapticFeedbackConstants.CLOCK_TICK,
-        ) {
-            val nextBorderless = !prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
-            prefs.edit().putBoolean(KEY_MASCOT_BORDERLESS, nextBorderless).apply()
-            logo.setImageResource(if (nextBorderless) R.drawable.maya_mascot_noborder else R.drawable.maya_mascot)
-            borderToggle?.let { btn ->
-                applyToggleAppearance(btn, "Mascot white border", !nextBorderless, primaryContainer, accent, surfaceHi, muted)
-            }
-            MayaService.instance?.setMascotBorderless(nextBorderless)
-        }
-        applyToggleAppearance(borderToggle, "Mascot white border", !borderlessNow, primaryContainer, accent, surfaceHi, muted)
-        mascotRow.addView(mascotLabel)
-        mascotRow.addView(borderToggle)
-
-        val wakeNow = prefs.getBoolean(KEY_WAKE_WORD, false)
-        val wakeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(MayaTokens.SPACE_2), 0, 0)
-        }
-        val wakeLabelCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = dp(MayaTokens.SPACE_3)
-            }
-        }
-        val wakeLabel = TextView(this).apply {
-            text = "Hey Maya wake word"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
-            typeface = fontBodyMedium
-            setLineSpacing(0f, 1.25f)
-            setTextColor(cream)
-        }
-        val wakeHint = TextView(this).apply {
-            text = "Runs on device using the phone mic."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_CAPTION)
-            typeface = fontBody
-            setLineSpacing(0f, 1.25f)
-            setTextColor(muted)
-            setPadding(0, dp(MayaTokens.SPACE_1), 0, 0)
-        }
-        wakeLabelCol.addView(wakeLabel)
-        wakeLabelCol.addView(wakeHint)
-
-        wakeToggleBtn = styledPillButton(
-            label = if (wakeNow) "On" else "Off",
-            bgColor = if (wakeNow) primaryContainer else surfaceHi,
-            textColor = if (wakeNow) accent else muted,
-            rippleColor = accent,
-            topMargin = MayaTokens.SPACE_0,
-            fullWidth = false,
-            minWidthDp = 88,
-            hapticKind = HapticFeedbackConstants.CLOCK_TICK,
-        ) {
-            val nextWake = !prefs.getBoolean(KEY_WAKE_WORD, false)
-            if (nextWake && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                pendingWakeEnable = true
-                requestPermissions(SetupPermissions.MICROPHONE.toTypedArray(), REQ_MIC)
-                return@styledPillButton
-            }
-            pendingWakeEnable = false
-            prefs.edit().putBoolean(KEY_WAKE_WORD, nextWake).apply()
-            wakeToggleBtn?.let { btn ->
-                applyToggleAppearance(btn, "Hey Maya wake word", nextWake, primaryContainer, accent, surfaceHi, muted)
-            }
-            MayaService.instance?.setWakeWordEnabled(nextWake)
-        }
-        wakeToggleBtn?.let {
-            applyToggleAppearance(it, "Hey Maya wake word", wakeNow, primaryContainer, accent, surfaceHi, muted)
-        }
-        wakeRow.addView(wakeLabelCol)
-        wakeRow.addView(wakeToggleBtn)
-
-        prefsCard.addView(mascotRow)
-        prefsCard.addView(wakeRow)
-
-        val trustedCard = tonalCard(surface, bottomMargin = cardGap)
-        trustedCard.addView(sectionHeading("Trusted WhatsApp contacts", cream))
-        val trustedHelp = TextView(this).apply {
-            text = "Maya reads each WhatsApp message aloud and asks you to say send or cancel (or tap below). Silence never sends. Saved names also help voice recognition."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
-            typeface = fontBody
-            setLineSpacing(0f, 1.35f)
-            setTextColor(muted)
-            setPadding(0, 0, 0, dp(MayaTokens.SPACE_3))
-        }
-        trustedInput = styledInput(
-            hintText = "Names separated by commas",
-            initial = prefs.getString(KEY_TRUSTED_CONTACTS, "").orEmpty(),
-            bgColor = surfaceHi,
-            textColor = cream,
-            hintColor = muted,
-            idleStroke = divider,
-            focusStroke = focusBorder,
-            password = false,
-            contentDesc = "Trusted WhatsApp contacts",
-        )
-        trustedCard.addView(trustedHelp)
-        trustedCard.addView(trustedInput)
-        trustedCard.addView(
-            styledPillButton("Save contacts", surfaceHi, cream, rippleColor = cream, topMargin = MayaTokens.SPACE_3) {
-                prefs.edit().putString(KEY_TRUSTED_CONTACTS, trustedInput.text.toString().trim()).apply()
-                Toast.makeText(this@MainActivity, "Trusted contacts saved", Toast.LENGTH_SHORT).show()
-            },
-        )
-        contactsStateText = stateChip(accent, primaryContainer)
-        trustedCard.addView(labeledStateRow("Phonebook matching (on-device)", contactsStateText, cream, topMargin = MayaTokens.SPACE_4))
-        trustedCard.addView(
-            styledPillButton("Allow contacts & calls", surfaceHi, cream, rippleColor = cream, topMargin = MayaTokens.SPACE_1) {
-                val missing = SetupPermissions.missing(SetupPermissions.CONTACTS_AND_CALLS) {
-                    checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
-                }
-                if (missing.isNotEmpty()) {
-                    requestPermissions(missing.toTypedArray(), REQ_CONTACTS)
-                } else {
-                    Toast.makeText(this@MainActivity, "Contacts and calls already allowed", Toast.LENGTH_SHORT).show()
-                }
-            },
-        )
-        // Notification access is a system switch, not a runtime prompt, so the button opens Maya's
-        // own row in that settings screen; a caregiver can turn it on before it is first needed.
-        messagesStateText = stateChip(muted, surfaceHi)
-        trustedCard.addView(labeledStateRow("Read and reply to messages", messagesStateText, cream, topMargin = MayaTokens.SPACE_4))
-        trustedCard.addView(
-            styledPillButton("Allow message access", surfaceHi, cream, rippleColor = cream, topMargin = MayaTokens.SPACE_1) {
-                if (MessageListener.isGranted(this@MainActivity)) {
-                    Toast.makeText(this@MainActivity, "Message access already allowed", Toast.LENGTH_SHORT).show()
-                } else {
-                    MessageListener.openAccessSettings(this@MainActivity)
-                }
-            },
-        )
-        // Reminders are spoken aloud by the accessibility service; the notification needs this permission.
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            trustedCard.addView(
-                styledPillButton("Allow reminder notifications", surfaceHi, cream, rippleColor = cream, topMargin = MayaTokens.SPACE_1) {
-                    val missing = SetupPermissions.missing(SetupPermissions.NOTIFICATIONS) {
-                        checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
-                    }
-                    if (missing.isEmpty()) {
-                        Toast.makeText(this@MainActivity, "Reminder notifications already allowed", Toast.LENGTH_SHORT).show()
-                    } else {
-                        requestPermissions(missing.toTypedArray(), REQ_NOTIFICATIONS)
-                    }
-                },
-            )
-        }
-        // Exact reminder times are a settings page, not a dialog; without them reminders go to the clock app.
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            trustedCard.addView(
-                styledPillButton("Allow exact reminder times", surfaceHi, cream, rippleColor = cream, topMargin = MayaTokens.SPACE_1) {
-                    val alarms = getSystemService(android.app.AlarmManager::class.java)
-                    if (alarms?.canScheduleExactAlarms() == true) {
-                        Toast.makeText(this@MainActivity, "Exact reminder times already allowed", Toast.LENGTH_SHORT).show()
-                    } else {
-                        runCatching {
-                            startActivity(
-                                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:$packageName")),
-                            )
-                        }
-                    }
-                },
-            )
-        }
-
-        val extraSensitiveCard = tonalCard(surface, bottomMargin = cardGap)
-        extraSensitiveCard.addView(sectionHeading("Extra sensitive apps", cream))
-        val extraSensitiveHelp = TextView(this).apply {
-            text = "Apps Maya must never read or tap. Use exact package names separated by commas."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
-            typeface = fontBody
-            setLineSpacing(0f, 1.35f)
-            setTextColor(muted)
-            setPadding(0, 0, 0, dp(MayaTokens.SPACE_3))
-        }
-        val extraSensitiveInput = styledInput(
-            hintText = "com.example.app, com.example.bank",
-            initial = prefs.getString(KEY_EXTRA_SENSITIVE_APPS, "").orEmpty(),
-            bgColor = surfaceHi,
-            textColor = cream,
-            hintColor = muted,
-            idleStroke = divider,
-            focusStroke = focusBorder,
-            password = false,
-            contentDesc = "Extra sensitive app package names",
-        )
-        extraSensitiveCard.addView(extraSensitiveHelp)
-        extraSensitiveCard.addView(extraSensitiveInput)
-        extraSensitiveCard.addView(
-            styledPillButton("Save extra sensitive apps", surfaceHi, cream, rippleColor = cream, topMargin = MayaTokens.SPACE_3) {
-                prefs.edit().putString(KEY_EXTRA_SENSITIVE_APPS, extraSensitiveInput.text.toString().trim()).apply()
-                Toast.makeText(this@MainActivity, "Extra sensitive apps saved", Toast.LENGTH_SHORT).show()
-            },
-        )
-
-        val languageCard = tonalCard(surface, bottomMargin = cardGap)
-        languageCard.addView(sectionHeading("Reply language", cream))
-        val languageHelp = TextView(this).apply {
-            text = "Maya answers in the language you speak. Pin one language here if you prefer."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
-            typeface = fontBody
-            setLineSpacing(0f, 1.35f)
-            setTextColor(muted)
-            setPadding(0, 0, 0, dp(MayaTokens.SPACE_3))
-        }
-        languageCard.addView(languageHelp)
-        fun languageLabel(pref: String): String =
-            ReplyLanguages.pinned(pref)?.let { "${it.englishName} (${it.nativeName})" } ?: "Auto: the language you speak"
-        lateinit var languageButton: Button
-        languageButton = styledPillButton(
-            "Reply language: " + languageLabel(prefs.getString(KEY_REPLY_LANGUAGE, ReplyLanguages.AUTO).orEmpty()),
-            surfaceHi,
-            cream,
-            rippleColor = cream,
-            topMargin = MayaTokens.SPACE_0,
-        ) {
-            val options = listOf(ReplyLanguages.AUTO) + ReplyLanguages.ALL.map { it.code }
-            val current = prefs.getString(KEY_REPLY_LANGUAGE, ReplyLanguages.AUTO).orEmpty()
-            val checked = options.indexOfFirst { it.equals(current, ignoreCase = true) }.coerceAtLeast(0)
-            android.app.AlertDialog.Builder(this@MainActivity)
-                .setTitle("Reply language")
-                .setSingleChoiceItems(options.map { languageLabel(it) }.toTypedArray(), checked) { dialog, which ->
-                    prefs.edit().putString(KEY_REPLY_LANGUAGE, options[which]).apply()
-                    languageButton.text = "Reply language: " + languageLabel(options[which])
-                    dialog.dismiss()
-                }
-                .setNegativeButton("Close", null)
-                .show()
-        }
-        languageCard.addView(languageButton)
-
-        val logsCard = tonalCard(surface, bottomMargin = cardGap)
-        logsCard.addView(sectionHeading("Logs", cream))
-        val logsHelp = TextView(this).apply {
-            text = "Maya keeps a diagnostic log on this phone for troubleshooting."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
-            typeface = fontBody
-            setLineSpacing(0f, 1.35f)
-            setTextColor(muted)
-            setPadding(0, 0, 0, dp(MayaTokens.SPACE_3))
-        }
-        logsCard.addView(logsHelp)
-        logsCard.addView(
-            styledPillButton("Clear logs", surfaceHi, cream, rippleColor = cream, topMargin = MayaTokens.SPACE_0) {
-                RawLog.clear(this@MainActivity)
-                Toast.makeText(this@MainActivity, "Logs cleared", Toast.LENGTH_SHORT).show()
-            },
-        )
-
-        val orderedCards = if (isReadyNow) {
-            listOf(runCard, prefsCard, languageCard, trustedCard, extraSensitiveCard, logsCard, setupCard)
-        } else {
-            listOf(setupCard, runCard, prefsCard, languageCard, trustedCard, extraSensitiveCard, logsCard)
-        }
-        if (isExpanded) {
-            val leftCol = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(cardGap / 2)
-                }
-            }
-            val rightCol = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = dp(cardGap / 2)
-                }
-            }
-            orderedCards.forEachIndexed { idx, card ->
-                if (idx % 2 == 0) leftCol.addView(card) else rightCol.addView(card)
-            }
-            val gridRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(leftCol)
-                addView(rightCol)
-            }
-            root.addView(gridRow)
-        } else {
-            orderedCards.forEach { root.addView(it) }
-        }
-
-        val footer = TextView(this).apply {
-            text = "Sarvam AI only. Volume Down stops Maya immediately."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_CAPTION)
-            typeface = fontBody
-            gravity = Gravity.CENTER
-            setLineSpacing(0f, 1.25f)
-            setTextColor(muted)
-            setPadding(0, dp(MayaTokens.SPACE_2), 0, 0)
-        }
-        root.addView(footer)
-
-        outerFrame.addView(root)
-        scroll.addView(outerFrame)
-        setContentView(scroll)
+        setContentView(rootStack)
         refreshStatus()
+        startMascotLife()
     }
 
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        startMascotLife()
+    }
+
+    override fun onPause() {
+        stopMascotLife()
+        super.onPause()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (showingSettings) {
+            setSettingsVisible(false)
+            return
+        }
+        super.onBackPressed()
     }
 
     override fun onRequestPermissionsResult(
@@ -767,26 +187,596 @@ class MainActivity : Activity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_MIC) {
-            if (pendingWakeEnable && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                prefs.edit().putBoolean(KEY_WAKE_WORD, true).apply()
-                wakeToggleBtn?.let { btn ->
-                    applyToggleAppearance(
-                        btn,
-                        "Hey Maya wake word",
-                        true,
-                        getColor(R.color.maya_primary_container),
-                        getColor(R.color.maya_cream_btn),
-                        getColor(R.color.maya_surface_hi),
-                        getColor(R.color.maya_muted),
-                    )
-                }
+            val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            if (pendingWakeEnable && granted) {
+                getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_WAKE_WORD, true).apply()
                 MayaService.instance?.setWakeWordEnabled(true)
+            }
+            if (granted) {
+                showTemporaryMood(MascotMood.DONE, 1800L)
             }
             pendingWakeEnable = false
             refreshStatus()
-        } else if (requestCode == REQ_CONTACTS) {
+        } else if (requestCode == REQ_CONTACTS || requestCode == REQ_NOTIFICATIONS) {
             refreshStatus()
+        }
+    }
+
+    private fun loadTheme() {
+        fontDisplay = resources.getFont(R.font.comico_regular)
+        fontLabel = resources.getFont(R.font.space_grotesk_medium)
+        fontBody = resources.getFont(R.font.dm_sans_regular)
+        fontBodyMedium = resources.getFont(R.font.dm_sans_medium)
+
+        colorBg = getColor(R.color.maya_bg)
+        colorSurface = getColor(R.color.maya_surface)
+        colorSurfaceHi = getColor(R.color.maya_surface_hi)
+        colorPrimaryContainer = getColor(R.color.maya_primary_container)
+        colorPinkContainer = getColor(R.color.maya_pink_container)
+        colorCream = getColor(R.color.maya_cream)
+        colorAccent = getColor(R.color.maya_cream_btn)
+        colorPink = getColor(R.color.maya_pink)
+        colorMuted = getColor(R.color.maya_muted)
+        colorInk = getColor(R.color.maya_ink)
+        colorFocus = getColor(R.color.maya_focus_border)
+        colorDivider = getColor(R.color.maya_divider)
+    }
+
+    private fun buildHomeScreen(): LinearLayout {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_3), dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_4))
+        }
+
+        val maxW = if (resources.configuration.screenWidthDp >= MayaTokens.BREAKPOINT_MEDIUM_DP) {
+            dp(MayaTokens.MAX_WIDTH_MEDIUM_DP)
+        } else {
+            ViewGroup.LayoutParams.MATCH_PARENT
+        }
+
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        val brand = TextView(this).apply {
+            text = "Maya"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            typeface = fontDisplay
+            setTextColor(colorCream)
+            isAccessibilityHeading = true
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val gearBtn = ImageButton(this).apply {
+            contentDescription = "Open settings"
+            setImageDrawable(GearIconDrawable(colorCream))
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            background = circleRipple(colorSurface, colorCream)
+            layoutParams = LinearLayout.LayoutParams(dp(MayaTokens.MIN_TOUCH), dp(MayaTokens.MIN_TOUCH))
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                setSettingsVisible(true)
+            }
+        }
+        topBar.addView(brand)
+        topBar.addView(gearBtn)
+        container.addView(topBar)
+
+        val middleScroll = ScrollView(this).apply {
+            isFillViewport = true
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            layoutParams = LinearLayout.LayoutParams(maxW, 0, 1f)
+        }
+        val middle = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(MayaTokens.SPACE_4), 0, dp(MayaTokens.SPACE_4))
+        }
+
+        val borderless = prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
+        mascotWrap = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(colorSurface)
+                setStroke(dp(1), colorDivider)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(164), dp(164)).apply {
+                topMargin = dp(MayaTokens.SPACE_2)
+                bottomMargin = dp(MayaTokens.SPACE_4)
+            }
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Maya mascot. Tap for a reaction."
+            setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                val reactions = listOf(MascotMood.EXCITED, MascotMood.WINK, MascotMood.CURIOUS, MascotMood.PUFF, MascotMood.BLINK)
+                val reaction = reactions[idleCycleIdx % reactions.size]
+                idleCycleIdx += 1
+                popMascot()
+                showTemporaryMood(reaction, 1500L)
+            }
+        }
+        mascotImg = ImageView(this).apply {
+            setImageResource(MascotMood.IDLE.res(borderless))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = FrameLayout.LayoutParams(dp(132), dp(132), Gravity.CENTER)
+        }
+        mascotWrap.addView(mascotImg)
+        middle.addView(mascotWrap)
+
+        dotMatrix = DotMatrixLoaderView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22)).apply {
+                marginEnd = dp(MayaTokens.SPACE_2)
+            }
+        }
+        stateTitle = TextView(this).apply {
+            text = "Ready"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_HEADLINE)
+            typeface = fontLabel
+            setTextColor(colorCream)
+            gravity = Gravity.CENTER
+            setLineSpacing(0f, 1.15f)
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        statePill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(colorSurface)
+                cornerRadius = dp(MayaTokens.RADIUS_PILL).toFloat()
+                setStroke(dp(1), colorDivider)
+            }
+            setPadding(dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_2), dp(MayaTokens.SPACE_5), dp(MayaTokens.SPACE_2))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(MayaTokens.SPACE_2)
+            }
+            addView(dotMatrix)
+            addView(stateTitle)
+        }
+        stateSubtitle = TextView(this).apply {
+            text = "Say Hey Maya or type a task below."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
+            typeface = fontBody
+            setTextColor(colorMuted)
+            gravity = Gravity.CENTER
+            setLineSpacing(0f, 1.3f)
+            setPadding(dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_1), dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_5))
+        }
+        middle.addView(statePill)
+        middle.addView(stateSubtitle)
+
+        setupTimelineCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(colorSurface)
+                cornerRadius = dp(MayaTokens.RADIUS_LG).toFloat()
+                setStroke(dp(1), colorDivider)
+            }
+            setPadding(dp(MayaTokens.SPACE_5), dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_5), dp(MayaTokens.SPACE_4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        setupMetaText = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_CAPTION)
+            typeface = fontLabel
+            setTextColor(colorAccent)
+            setPadding(0, 0, 0, dp(MayaTokens.SPACE_2))
+        }
+        setupSegRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(4)).apply {
+                bottomMargin = dp(MayaTokens.SPACE_4)
+            }
+        }
+        setupStepsHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        setupTimelineCard.addView(setupMetaText)
+        setupTimelineCard.addView(setupSegRow)
+        setupTimelineCard.addView(setupStepsHost)
+        middle.addView(setupTimelineCard)
+
+        readySummaryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(MayaTokens.SPACE_1)
+            }
+        }
+        wakePillText = compactStatusPill("Wake off")
+        langPillText = compactStatusPill("Auto")
+        safetyPillText = compactStatusPill("Pay blocked")
+        readySummaryRow.addView(wakePillText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(MayaTokens.SPACE_2) })
+        readySummaryRow.addView(langPillText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(MayaTokens.SPACE_2) })
+        readySummaryRow.addView(safetyPillText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        middle.addView(readySummaryRow)
+
+        taskResultText = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
+            typeface = fontBodyMedium
+            setTextColor(colorCream)
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            breakStrategy = LineBreaker.BREAK_STRATEGY_BALANCED
+            setPadding(dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_3), dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_3))
+            background = GradientDrawable().apply {
+                setColor(colorSurface)
+                cornerRadius = dp(MayaTokens.RADIUS_MD).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(MayaTokens.SPACE_4)
+            }
+            visibility = View.GONE
+        }
+        middle.addView(taskResultText)
+
+        middleScroll.addView(middle)
+        container.addView(middleScroll)
+
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply {
+                setColor(colorSurface)
+                cornerRadius = dp(MayaTokens.RADIUS_PILL).toFloat()
+                setStroke(dp(1), colorDivider)
+            }
+            setPadding(dp(MayaTokens.SPACE_2), dp(MayaTokens.SPACE_1), dp(MayaTokens.SPACE_1), dp(MayaTokens.SPACE_1))
+            layoutParams = LinearLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(MayaTokens.SPACE_2)
+            }
+        }
+        taskInput = EditText(this).apply {
+            hint = "Ask Maya..."
+            setTextColor(colorCream)
+            setHintTextColor(colorMuted)
+            typeface = fontBody
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
+            isSingleLine = true
+            background = null
+            minHeight = dp(MayaTokens.MIN_TOUCH)
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            contentDescription = "Task to run"
+            setPadding(dp(MayaTokens.SPACE_3), dp(MayaTokens.SPACE_2), dp(MayaTokens.SPACE_2), dp(MayaTokens.SPACE_2))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        actionPill = styledPillButton(
+            label = "Run",
+            bgColor = colorAccent,
+            textColor = colorInk,
+            rippleColor = colorBg,
+            topMargin = 0,
+            fullWidth = false,
+            minWidthDp = 88,
+        ) {
+            onActionPillClick()
+        }
+        dock.addView(taskInput)
+        dock.addView(actionPill)
+        container.addView(dock)
+
+        return container
+    }
+
+    private fun buildSettingsScreen(): ScrollView {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(colorBg)
+            isFillViewport = true
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+        }
+        val frame = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_3), dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_8))
+        }
+        val maxW = if (resources.configuration.screenWidthDp >= MayaTokens.BREAKPOINT_MEDIUM_DP) {
+            dp(MayaTokens.MAX_WIDTH_MEDIUM_DP)
+        } else {
+            ViewGroup.LayoutParams.MATCH_PARENT
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(MayaTokens.SPACE_4)
+            }
+        }
+        val backBtn = styledPillButton("Back", colorSurfaceHi, colorCream, colorCream, 0, fullWidth = false, minWidthDp = 76) {
+            setSettingsVisible(false)
+        }
+        val title = TextView(this).apply {
+            text = "Settings"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+            typeface = fontDisplay
+            setTextColor(colorCream)
+            isAccessibilityHeading = true
+            setPadding(dp(MayaTokens.SPACE_3), 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        header.addView(backBtn)
+        header.addView(title)
+        col.addView(header)
+
+        val setupCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
+        setupCard.addView(sectionHeading("Setup", colorCream))
+        settingsKeyChip = stateChip(colorMuted, colorSurfaceHi)
+        val keyLabelId = View.generateViewId()
+        setupCard.addView(labeledStateRow("Sarvam API key", settingsKeyChip, colorCream, MayaTokens.SPACE_2, keyLabelId))
+        keyInput = styledInput("Paste key from indus.sarvam.ai", SecretStore.readApiKey(this), password = true, labelId = keyLabelId)
+        setupCard.addView(keyInput)
+        setupCard.addView(styledPillButton("Save key", colorAccent, colorInk, colorBg, MayaTokens.SPACE_3) {
+            val saved = SecretStore.saveApiKey(this@MainActivity, keyInput.text.toString())
+            refreshStatus()
+            Toast.makeText(this@MainActivity, if (saved) "Key saved" else "Could not save key", Toast.LENGTH_SHORT).show()
+        })
+        settingsA11yChip = stateChip(colorMuted, colorSurfaceHi)
+        setupCard.addView(labeledStateRow("Accessibility service", settingsA11yChip, colorCream, MayaTokens.SPACE_4))
+        setupCard.addView(styledPillButton("Open Accessibility settings", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        })
+        settingsMicChip = stateChip(colorMuted, colorSurfaceHi)
+        setupCard.addView(labeledStateRow("Microphone access", settingsMicChip, colorCream, MayaTokens.SPACE_4))
+        setupCard.addView(styledPillButton("Allow microphone", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(SetupPermissions.MICROPHONE.toTypedArray(), REQ_MIC)
+            } else {
+                Toast.makeText(this@MainActivity, "Microphone already allowed", Toast.LENGTH_SHORT).show()
+            }
+        })
+        col.addView(setupCard)
+
+        val voiceCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
+        voiceCard.addView(sectionHeading("Voice and look", colorCream))
+        val wakeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(MayaTokens.SPACE_2), 0, dp(MayaTokens.SPACE_2))
+        }
+        val wakeCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(MayaTokens.SPACE_3)
+            }
+        }
+        wakeCol.addView(bodyText("Hey Maya wake word", colorCream, true))
+        wakeCol.addView(captionText("Runs on device using the phone mic.", colorMuted))
+        val wakeNow = prefs.getBoolean(KEY_WAKE_WORD, false)
+        wakeToggleBtn = styledPillButton("Off", colorSurfaceHi, colorMuted, colorAccent, 0, fullWidth = false, minWidthDp = 80) {
+            val next = !prefs.getBoolean(KEY_WAKE_WORD, false)
+            if (next && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                pendingWakeEnable = true
+                requestPermissions(SetupPermissions.MICROPHONE.toTypedArray(), REQ_MIC)
+                return@styledPillButton
+            }
+            pendingWakeEnable = false
+            prefs.edit().putBoolean(KEY_WAKE_WORD, next).apply()
+            MayaService.instance?.setWakeWordEnabled(next)
+            refreshStatus()
+        }
+        applyToggleAppearance(wakeToggleBtn!!, "Hey Maya wake word", wakeNow)
+        wakeRow.addView(wakeCol)
+        wakeRow.addView(wakeToggleBtn)
+        voiceCard.addView(wakeRow)
+
+        val borderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(MayaTokens.SPACE_2), 0, dp(MayaTokens.SPACE_3))
+        }
+        borderRow.addView(bodyText("Mascot white border", colorCream, true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(MayaTokens.SPACE_3)
+            }
+        })
+        val borderlessNow = prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
+        borderToggleBtn = styledPillButton("Off", colorSurfaceHi, colorMuted, colorAccent, 0, fullWidth = false, minWidthDp = 80) {
+            val nextBorderless = !prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
+            prefs.edit().putBoolean(KEY_MASCOT_BORDERLESS, nextBorderless).apply()
+            applyMascotDrawable()
+            MayaService.instance?.setMascotBorderless(nextBorderless)
+            refreshStatus()
+        }
+        applyToggleAppearance(borderToggleBtn!!, "Mascot white border", !borderlessNow)
+        borderRow.addView(borderToggleBtn)
+        voiceCard.addView(borderRow)
+
+        settingsLangButton = styledPillButton(
+            "Reply language: " + languageLabel(prefs.getString(KEY_REPLY_LANGUAGE, ReplyLanguages.AUTO).orEmpty()),
+            colorSurfaceHi,
+            colorCream,
+            colorCream,
+            MayaTokens.SPACE_1,
+        ) {
+            val options = listOf(ReplyLanguages.AUTO) + ReplyLanguages.ALL.map { it.code }
+            val current = prefs.getString(KEY_REPLY_LANGUAGE, ReplyLanguages.AUTO).orEmpty()
+            val checked = options.indexOfFirst { it.equals(current, ignoreCase = true) }.coerceAtLeast(0)
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Reply language")
+                .setSingleChoiceItems(options.map { languageLabel(it) }.toTypedArray(), checked) { dialog, which ->
+                    prefs.edit().putString(KEY_REPLY_LANGUAGE, options[which]).apply()
+                    refreshStatus()
+                    dialog.dismiss()
+                }
+                .setNegativeButton("Close", null)
+                .show()
+        }
+        voiceCard.addView(settingsLangButton)
+        col.addView(voiceCard)
+
+        val safetyCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
+        safetyCard.addView(sectionHeading("Safety and contacts", colorCream))
+        safetyCard.addView(captionText("Maya asks before sending WhatsApp messages. Silence never sends.", colorMuted))
+        trustedInput = styledInput("Trusted contact names (comma separated)", prefs.getString(KEY_TRUSTED_CONTACTS, "").orEmpty(), password = false, contentDesc = "Trusted WhatsApp contacts").apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(MayaTokens.SPACE_2)
+            }
+        }
+        safetyCard.addView(trustedInput)
+        safetyCard.addView(styledPillButton("Save contacts", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+            prefs.edit().putString(KEY_TRUSTED_CONTACTS, trustedInput.text.toString().trim()).apply()
+            Toast.makeText(this@MainActivity, "Trusted contacts saved", Toast.LENGTH_SHORT).show()
+        })
+        safetyCard.addView(captionText("Extra apps Maya must never read or tap (package names).", colorMuted).apply {
+            setPadding(0, dp(MayaTokens.SPACE_4), 0, 0)
+        })
+        extraSensitiveInput = styledInput("com.example.app, com.example.bank", prefs.getString(KEY_EXTRA_SENSITIVE_APPS, "").orEmpty(), password = false, contentDesc = "Extra sensitive app package names").apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(MayaTokens.SPACE_2)
+            }
+        }
+        safetyCard.addView(extraSensitiveInput)
+        safetyCard.addView(styledPillButton("Save extra sensitive apps", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+            prefs.edit().putString(KEY_EXTRA_SENSITIVE_APPS, extraSensitiveInput.text.toString().trim()).apply()
+            Toast.makeText(this@MainActivity, "Extra sensitive apps saved", Toast.LENGTH_SHORT).show()
+        })
+        col.addView(safetyCard)
+
+        val permCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
+        permCard.addView(sectionHeading("Optional permissions", colorCream))
+        settingsContactsChip = stateChip(colorMuted, colorSurfaceHi)
+        permCard.addView(labeledStateRow("Phonebook matching", settingsContactsChip, colorCream, MayaTokens.SPACE_2))
+        permCard.addView(styledPillButton("Allow contacts & calls", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
+            val missing = SetupPermissions.missing(SetupPermissions.CONTACTS_AND_CALLS) {
+                checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+            }
+            if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), REQ_CONTACTS)
+            else Toast.makeText(this@MainActivity, "Already allowed", Toast.LENGTH_SHORT).show()
+        })
+        settingsMessagesChip = stateChip(colorMuted, colorSurfaceHi)
+        permCard.addView(labeledStateRow("Read and reply to messages", settingsMessagesChip, colorCream, MayaTokens.SPACE_4))
+        permCard.addView(styledPillButton("Allow message access", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
+            if (MessageListener.isGranted(this@MainActivity)) {
+                Toast.makeText(this@MainActivity, "Already allowed", Toast.LENGTH_SHORT).show()
+            } else {
+                MessageListener.openAccessSettings(this@MainActivity)
+            }
+        })
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            permCard.addView(styledPillButton("Allow reminder notifications", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_3) {
+                val missing = SetupPermissions.missing(SetupPermissions.NOTIFICATIONS) {
+                    checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+                }
+                if (missing.isEmpty()) Toast.makeText(this@MainActivity, "Already allowed", Toast.LENGTH_SHORT).show()
+                else requestPermissions(missing.toTypedArray(), REQ_NOTIFICATIONS)
+            })
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            permCard.addView(styledPillButton("Allow exact reminder times", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+                val alarms = getSystemService(android.app.AlarmManager::class.java)
+                if (alarms?.canScheduleExactAlarms() == true) {
+                    Toast.makeText(this@MainActivity, "Already allowed", Toast.LENGTH_SHORT).show()
+                } else {
+                    runCatching {
+                        startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+                    }
+                }
+            })
+        }
+        col.addView(permCard)
+
+        val logsCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
+        logsCard.addView(sectionHeading("Troubleshooting", colorCream))
+        logsCard.addView(styledPillButton("Clear diagnostic logs", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
+            RawLog.clear(this@MainActivity)
+            Toast.makeText(this@MainActivity, "Logs cleared", Toast.LENGTH_SHORT).show()
+        })
+        col.addView(logsCard)
+
+        col.addView(captionText("Sarvam AI only. Volume Down stops Maya immediately.", colorMuted).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(MayaTokens.SPACE_2), 0, 0)
+        })
+
+        frame.addView(col)
+        scroll.addView(frame)
+        return scroll
+    }
+
+    private fun setSettingsVisible(show: Boolean) {
+        showingSettings = show
+        homeView.visibility = if (show) View.GONE else View.VISIBLE
+        settingsScroll.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show) refreshStatus()
+    }
+
+    private fun onActionPillClick() {
+        if (isTaskRunning) {
+            MayaService.instance?.stopTask()
+            isTaskRunning = false
+            updateActionPill()
+            dotMatrix.setMode(DotMatrixLoaderView.Mode.IDLE)
+            stateTitle.text = "Stopped"
+            stateSubtitle.text = "Volume Down also stops Maya anytime."
+            showTemporaryMood(MascotMood.DEADPAN, 1500L)
+            return
+        }
+        val service = MayaService.instance
+        if (service == null) {
+            stateTitle.text = "Accessibility off"
+            stateSubtitle.text = "Finish step 2 above to run tasks."
+            showTemporaryMood(MascotMood.CONFUSED, 1800L)
+            refreshStatus()
+            return
+        }
+        val goal = taskInput.text.toString().trim()
+        if (goal.isEmpty()) {
+            stateSubtitle.text = "Type a task first, or say Hey Maya."
+            showTemporaryMood(MascotMood.PUFF, 1400L)
+            return
+        }
+        isTaskRunning = true
+        updateActionPill()
+        stateTitle.text = "Working..."
+        stateSubtitle.text = goal
+        taskResultText.visibility = View.GONE
+        setMood(MascotMood.THINKING)
+        dotMatrix.setMode(DotMatrixLoaderView.Mode.THINKING)
+        popMascot()
+
+        val activityRef = WeakReference(this)
+        val started = service.runTask(goal, onFinished = { result ->
+            activityRef.get()?.runOnUiThread {
+                val act = activityRef.get() ?: return@runOnUiThread
+                act.isTaskRunning = false
+                act.updateActionPill()
+                act.taskResultText.text = "${result.status} (${result.steps} steps): ${result.summary}"
+                act.taskResultText.visibility = View.VISIBLE
+                act.stateTitle.text = if (result.status.equals("done", ignoreCase = true)) "Done" else result.status
+                act.dotMatrix.setMode(if (result.status.equals("done", ignoreCase = true)) DotMatrixLoaderView.Mode.DONE else DotMatrixLoaderView.Mode.IDLE)
+                act.stateSubtitle.text = "Tap the mascot or ask another task."
+                act.showTemporaryMood(
+                    if (result.status.equals("done", ignoreCase = true)) MascotMood.DONE else MascotMood.ERROR,
+                    2200L,
+                )
+            }
+        })
+        if (!started) {
+            isTaskRunning = false
+            updateActionPill()
+            stateTitle.text = "Busy"
+            stateSubtitle.text = "Maya is already running a task."
+            showTemporaryMood(MascotMood.LISTENING, 1600L)
+        }
+    }
+
+    private fun updateActionPill() {
+        if (isTaskRunning) {
+            actionPill.text = "Stop"
+            actionPill.setTextColor(colorPink)
+            setPillColor(actionPill, colorPinkContainer)
+        } else {
+            actionPill.text = "Run"
+            actionPill.setTextColor(colorInk)
+            setPillColor(actionPill, colorAccent)
         }
     }
 
@@ -797,39 +787,311 @@ class MainActivity : Activity() {
         val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val hasContacts = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
         val hasMessages = MessageListener.isGranted(this)
+        val wakeOn = prefs.getBoolean(KEY_WAKE_WORD, false)
+        val borderless = prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
+        val langPref = prefs.getString(KEY_REPLY_LANGUAGE, ReplyLanguages.AUTO).orEmpty()
 
-        val accent = getColor(R.color.maya_cream_btn)
-        val pink = getColor(R.color.maya_pink)
-        val primaryContainer = getColor(R.color.maya_primary_container)
-        val pinkContainer = getColor(R.color.maya_pink_container)
+        val doneCount = listOf(hasKey, hasA11y, hasMic).count { it }
+        val allReady = doneCount == 3
 
-        updateChip(keyStateText, if (hasKey) "Saved" else "Needed", hasKey, accent, pink, primaryContainer, pinkContainer)
-        updateChip(a11yStateText, if (hasA11y) "On" else "Off", hasA11y, accent, pink, primaryContainer, pinkContainer)
-        updateChip(micStateText, if (hasMic) "Allowed" else "Needed", hasMic, accent, pink, primaryContainer, pinkContainer)
-        updateChip(contactsStateText, if (hasContacts) "On-device" else "Optional", hasContacts, accent, mutedColor(), primaryContainer, getColor(R.color.maya_surface_hi))
-        updateChip(messagesStateText, if (hasMessages) "On" else "Optional", hasMessages, accent, mutedColor(), primaryContainer, getColor(R.color.maya_surface_hi))
+        updateChip(settingsKeyChip, if (hasKey) "Saved" else "Needed", hasKey, colorAccent, colorPink, colorPrimaryContainer, colorPinkContainer)
+        updateChip(settingsA11yChip, if (hasA11y) "On" else "Off", hasA11y, colorAccent, colorPink, colorPrimaryContainer, colorPinkContainer)
+        updateChip(settingsMicChip, if (hasMic) "Allowed" else "Needed", hasMic, colorAccent, colorPink, colorPrimaryContainer, colorPinkContainer)
+        updateChip(settingsContactsChip, if (hasContacts) "On-device" else "Optional", hasContacts, colorAccent, colorMuted, colorPrimaryContainer, colorSurfaceHi)
+        updateChip(settingsMessagesChip, if (hasMessages) "On" else "Optional", hasMessages, colorAccent, colorMuted, colorPrimaryContainer, colorSurfaceHi)
 
-        val allReady = hasKey && hasA11y && hasMic
-        setupTitleText.text = if (allReady) "Setup (3/3 ready)" else "Setup (3 steps)"
-        if (!userToggledSetup && allReady) {
-            setupDetailsView.visibility = View.GONE
-            setupToggleBtn.text = "Edit"
-            setupToggleBtn.contentDescription = "Edit setup steps"
+        wakeToggleBtn?.let { applyToggleAppearance(it, "Hey Maya wake word", wakeOn) }
+        borderToggleBtn?.let { applyToggleAppearance(it, "Mascot white border", !borderless) }
+        settingsLangButton.text = "Reply language: " + languageLabel(langPref)
+
+        wakePillText.text = if (wakeOn) "Wake on" else "Wake off"
+        langPillText.text = ReplyLanguages.pinned(langPref)?.englishName ?: "Auto lang"
+
+        if (!isTaskRunning) {
+            if (allReady) {
+                stateTitle.text = "Ready"
+                stateSubtitle.text = "Say Hey Maya or type a task below."
+            } else {
+                stateTitle.text = "Setup ($doneCount/3)"
+                stateSubtitle.text = when {
+                    !hasKey -> "Add your Sarvam key to wake Maya."
+                    !hasA11y -> "Turn on Accessibility so Maya can act."
+                    else -> "Allow microphone access for voice."
+                }
+            }
         }
 
-        readinessText.text = when {
-            !hasKey -> "Add your Sarvam API key to start"
-            !hasA11y -> "Turn on Accessibility for Maya"
-            !hasMic -> "Allow microphone access"
-            else -> "Ready - tap mascot or say Hey Maya"
+        val showTimeline = !allReady || forceSetupOpen
+        setupTimelineCard.visibility = if (showTimeline) View.VISIBLE else View.GONE
+        readySummaryRow.visibility = if (allReady) View.VISIBLE else View.GONE
+        if (showTimeline) {
+            renderSetupTimeline(hasKey, hasA11y, hasMic)
         }
-        (readinessPill.background as? GradientDrawable)?.setColor(
-            if (allReady) primaryContainer else pinkContainer,
-        )
-        (readinessDot.background as? GradientDrawable)?.setColor(
-            if (allReady) accent else pink,
-        )
+        applyMascotDrawable()
     }
+
+    private fun renderSetupTimeline(hasKey: Boolean, hasA11y: Boolean, hasMic: Boolean) {
+        val doneCount = listOf(hasKey, hasA11y, hasMic).count { it }
+        setupMetaText.text = "Step ${minOf(doneCount + 1, 3)} of 3 - $doneCount complete"
+
+        setupSegRow.removeAllViews()
+        listOf(hasKey, hasA11y, hasMic).forEachIndexed { idx, done ->
+            val seg = View(this).apply {
+                background = GradientDrawable().apply {
+                    setColor(if (done) colorAccent else colorSurfaceHi)
+                    cornerRadius = dp(4).toFloat()
+                }
+                layoutParams = LinearLayout.LayoutParams(0, dp(4), 1f).apply {
+                    if (idx < 2) marginEnd = dp(MayaTokens.SPACE_1)
+                }
+            }
+            setupSegRow.addView(seg)
+        }
+
+        setupStepsHost.removeAllViews()
+        val firstMissing = when {
+            !hasKey -> 0
+            !hasA11y -> 1
+            !hasMic -> 2
+            else -> -1
+        }
+
+        addTimelineStep(
+            index = 0,
+            title = "Sarvam API key",
+            done = hasKey,
+            statusLabel = if (hasKey) "Saved" else "Needed",
+            isExpanded = firstMissing == 0,
+            isLast = false,
+        ) { host ->
+            val inlineKey = styledInput("Paste key from indus.sarvam.ai", SecretStore.readApiKey(this), password = true, contentDesc = "Sarvam API key")
+            host.addView(inlineKey)
+            host.addView(styledPillButton("Save key", colorAccent, colorInk, colorBg, MayaTokens.SPACE_2) {
+                val saved = SecretStore.saveApiKey(this@MainActivity, inlineKey.text.toString())
+                if (saved) {
+                    keyInput.setText(inlineKey.text.toString())
+                    showTemporaryMood(MascotMood.WINK, 1400L)
+                }
+                refreshStatus()
+                Toast.makeText(this@MainActivity, if (saved) "Key saved" else "Could not save key", Toast.LENGTH_SHORT).show()
+            })
+        }
+
+        addTimelineStep(
+            index = 1,
+            title = "Accessibility service",
+            done = hasA11y,
+            statusLabel = if (hasA11y) "On" else "Needs you",
+            isExpanded = firstMissing == 1,
+            isLast = false,
+        ) { host ->
+            host.addView(captionText("Lets Maya read screens and tap controls safely.", colorMuted))
+            host.addView(styledPillButton("Open Accessibility settings", colorAccent, colorInk, colorBg, MayaTokens.SPACE_2) {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            })
+        }
+
+        addTimelineStep(
+            index = 2,
+            title = "Microphone access",
+            done = hasMic,
+            statusLabel = if (hasMic) "Allowed" else "Needs you",
+            isExpanded = firstMissing == 2,
+            isLast = true,
+        ) { host ->
+            host.addView(captionText("Needed for voice commands and Hey Maya.", colorMuted))
+            host.addView(styledPillButton("Allow microphone", colorAccent, colorInk, colorBg, MayaTokens.SPACE_2) {
+                requestPermissions(SetupPermissions.MICROPHONE.toTypedArray(), REQ_MIC)
+            })
+        }
+    }
+
+    private fun addTimelineStep(
+        index: Int,
+        title: String,
+        done: Boolean,
+        statusLabel: String,
+        isExpanded: Boolean,
+        isLast: Boolean,
+        buildBody: (LinearLayout) -> Unit,
+    ) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
+        val rail = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(dp(24), ViewGroup.LayoutParams.MATCH_PARENT).apply {
+                marginEnd = dp(MayaTokens.SPACE_3)
+            }
+        }
+        val node = TextView(this).apply {
+            gravity = Gravity.CENTER
+            text = if (done) "✓" else "${index + 1}"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = fontLabel
+            setTextColor(if (done) colorInk else if (isExpanded) colorInk else colorMuted)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(if (done || isExpanded) colorAccent else colorSurfaceHi)
+                if (!done && !isExpanded) setStroke(dp(1), colorDivider)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
+        }
+        rail.addView(node)
+        if (!isLast) {
+            val line = View(this).apply {
+                setBackgroundColor(if (done) colorAccent else colorDivider)
+                layoutParams = LinearLayout.LayoutParams(dp(2), 0, 1f).apply {
+                    topMargin = dp(2)
+                    bottomMargin = dp(2)
+                }
+            }
+            rail.addView(line)
+        }
+        row.addView(rail)
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                bottomMargin = if (isLast) 0 else dp(MayaTokens.SPACE_3)
+            }
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(24)
+        }
+        head.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
+            typeface = if (isExpanded) fontBodyMedium else fontBody
+            setTextColor(if (done) colorMuted else colorCream)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        head.addView(TextView(this).apply {
+            text = statusLabel
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_CAPTION)
+            typeface = fontLabel
+            setTextColor(if (done) colorAccent else if (isExpanded) colorPink else colorMuted)
+        })
+        content.addView(head)
+
+        if (isExpanded) {
+            val body = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(MayaTokens.SPACE_2), 0, dp(MayaTokens.SPACE_1))
+            }
+            buildBody(body)
+            content.addView(body)
+        }
+        row.addView(content)
+        setupStepsHost.addView(row)
+    }
+
+    private fun startMascotLife() {
+        stopMascotLife()
+        if (reducedMotion()) {
+            dotMatrix.setAnimated(false)
+            return
+        }
+        dotMatrix.setAnimated(true)
+        dotMatrix.setMode(if (isTaskRunning) DotMatrixLoaderView.Mode.THINKING else DotMatrixLoaderView.Mode.IDLE)
+        breatheAnimator = ObjectAnimator.ofFloat(mascotImg, View.TRANSLATION_Y, 0f, -dp(4).toFloat(), 0f).apply {
+            duration = 2800L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = MayaTokens.EASE_OUT
+            start()
+        }
+        val cycle = object : Runnable {
+            override fun run() {
+                if (!isTaskRunning && !showingSettings) {
+                    val moods = listOf(
+                        MascotMood.BLINK,
+                        MascotMood.IDLE,
+                        MascotMood.CURIOUS,
+                        MascotMood.IDLE,
+                        MascotMood.WINK,
+                        MascotMood.IDLE,
+                        MascotMood.SLEEPY,
+                        MascotMood.EXCITED,
+                    )
+                    idleCycleIdx = (idleCycleIdx + 1) % moods.size
+                    val next = moods[idleCycleIdx]
+                    setMood(next)
+                    if (next != MascotMood.IDLE) {
+                        val holdMs = if (next == MascotMood.BLINK) 260L else 1700L
+                        mainHandler.postDelayed({
+                            if (!isTaskRunning && activeMood == next) setMood(MascotMood.IDLE)
+                        }, holdMs)
+                    }
+                }
+                mainHandler.postDelayed(this, 3600L)
+            }
+        }
+        idleExpressionRunnable = cycle
+        mainHandler.postDelayed(cycle, 3200L)
+    }
+
+    private fun stopMascotLife() {
+        dotMatrix.setAnimated(false)
+        breatheAnimator?.cancel()
+        breatheAnimator = null
+        idleExpressionRunnable?.let { mainHandler.removeCallbacks(it) }
+        idleExpressionRunnable = null
+        moodResetRunnable?.let { mainHandler.removeCallbacks(it) }
+        moodResetRunnable = null
+    }
+
+    private fun setMood(mood: MascotMood) {
+        activeMood = mood
+        applyMascotDrawable()
+    }
+
+    private fun showTemporaryMood(mood: MascotMood, durationMs: Long) {
+        moodResetRunnable?.let { mainHandler.removeCallbacks(it) }
+        setMood(mood)
+        val reset = Runnable {
+            if (!isTaskRunning) setMood(MascotMood.IDLE)
+        }
+        moodResetRunnable = reset
+        mainHandler.postDelayed(reset, durationMs)
+    }
+
+    private fun applyMascotDrawable() {
+        val borderless = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_MASCOT_BORDERLESS, false)
+        mascotImg.setImageResource(activeMood.res(borderless))
+    }
+
+    private fun popMascot() {
+        if (reducedMotion()) return
+        mascotImg.scaleX = 0.9f
+        mascotImg.scaleY = 0.9f
+        mascotImg.animate().scaleX(1f).scaleY(1f).setDuration(240L).setInterpolator(springBack).start()
+    }
+
+    private fun compactStatusPill(label: String): TextView {
+        return TextView(this).apply {
+            text = label
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_CAPTION)
+            typeface = fontLabel
+            setTextColor(colorMuted)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(MayaTokens.SPACE_2), dp(MayaTokens.SPACE_2), dp(MayaTokens.SPACE_2), dp(MayaTokens.SPACE_2))
+            background = GradientDrawable().apply {
+                setColor(colorSurface)
+                cornerRadius = dp(MayaTokens.RADIUS_PILL).toFloat()
+                setStroke(dp(1), colorDivider)
+            }
+        }
+    }
+
+    private fun languageLabel(pref: String): String =
+        ReplyLanguages.pinned(pref)?.let { "${it.englishName} (${it.nativeName})" } ?: "Auto"
 
     @Suppress("DEPRECATION")
     private fun applySystemBars(color: Int) {
@@ -844,20 +1106,13 @@ class MainActivity : Activity() {
     private fun tonalCard(bgColor: Int, bottomMargin: Int): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(
-                dp(MayaTokens.SPACE_5),
-                dp(MayaTokens.SPACE_4),
-                dp(MayaTokens.SPACE_5),
-                dp(MayaTokens.SPACE_4),
-            )
+            setPadding(dp(MayaTokens.SPACE_5), dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_5), dp(MayaTokens.SPACE_4))
             background = GradientDrawable().apply {
                 setColor(bgColor)
                 cornerRadius = dp(MayaTokens.RADIUS_LG).toFloat()
+                setStroke(dp(1), colorDivider)
             }
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 this.bottomMargin = dp(bottomMargin)
             }
         }
@@ -867,19 +1122,36 @@ class MainActivity : Activity() {
         return TextView(this).apply {
             text = label
             setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_HEADLINE)
-            letterSpacing = 0.01f
             typeface = fontDisplay
             setTextColor(textColor)
-            setLineSpacing(0f, 1.2f)
             isAccessibilityHeading = true
             setPadding(0, 0, 0, dp(MayaTokens.SPACE_2))
+        }
+    }
+
+    private fun bodyText(label: String, textColor: Int, medium: Boolean): TextView {
+        return TextView(this).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
+            typeface = if (medium) fontBodyMedium else fontBody
+            setTextColor(textColor)
+            setLineSpacing(0f, 1.25f)
+        }
+    }
+
+    private fun captionText(label: String, textColor: Int): TextView {
+        return TextView(this).apply {
+            text = label
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_CAPTION)
+            typeface = fontBody
+            setTextColor(textColor)
+            setLineSpacing(0f, 1.25f)
         }
     }
 
     private fun stateChip(color: Int, bgColor: Int): TextView {
         return TextView(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_CAPTION)
-            letterSpacing = 0.03f
             typeface = fontLabel
             setTextColor(color)
             setPadding(dp(MayaTokens.SPACE_3), dp(MayaTokens.SPACE_1), dp(MayaTokens.SPACE_3), dp(MayaTokens.SPACE_1))
@@ -904,55 +1176,45 @@ class MainActivity : Activity() {
         (chip.background as? GradientDrawable)?.setColor(if (ok) okBg else badBg)
     }
 
-    private fun applyToggleAppearance(
-        button: Button,
-        settingLabel: String,
-        active: Boolean,
-        activeBg: Int,
-        activeFg: Int,
-        idleBg: Int,
-        idleFg: Int,
-    ) {
+    private fun applyToggleAppearance(button: Button, settingLabel: String, active: Boolean) {
         val state = if (active) "On" else "Off"
         button.text = state
         button.contentDescription = "$settingLabel, $state"
         button.stateDescription = state
-        button.setTextColor(if (active) activeFg else idleFg)
+        button.setTextColor(if (active) colorAccent else colorMuted)
+        setPillColor(button, if (active) colorPrimaryContainer else colorSurfaceHi)
+    }
+
+    private fun setPillColor(button: Button, color: Int) {
         val ripple = button.background as? RippleDrawable
         val shape = ripple?.getDrawable(0) as? GradientDrawable
-        shape?.setColor(if (active) activeBg else idleBg)
+        shape?.setColor(color)
     }
 
     private fun labeledStateRow(
         label: String,
         badge: TextView,
         textColor: Int,
-        topMargin: Int = MayaTokens.SPACE_0,
+        topMargin: Int = 0,
         labelId: Int = View.NO_ID,
     ): LinearLayout {
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 this.topMargin = dp(topMargin)
                 bottomMargin = dp(MayaTokens.SPACE_2)
             }
-            addView(
-                TextView(this@MainActivity).apply {
-                    if (labelId != View.NO_ID) id = labelId
-                    text = label
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
-                    typeface = fontBodyMedium
-                    setLineSpacing(0f, 1.25f)
-                    setTextColor(textColor)
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        marginEnd = dp(MayaTokens.SPACE_2)
-                    }
-                },
-            )
+            addView(TextView(this@MainActivity).apply {
+                if (labelId != View.NO_ID) id = labelId
+                text = label
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
+                typeface = fontBodyMedium
+                setTextColor(textColor)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(MayaTokens.SPACE_2)
+                }
+            })
             addView(badge)
         }
     }
@@ -960,25 +1222,20 @@ class MainActivity : Activity() {
     private fun styledInput(
         hintText: String,
         initial: String,
-        bgColor: Int,
-        textColor: Int,
-        hintColor: Int,
-        idleStroke: Int,
-        focusStroke: Int,
         password: Boolean,
         labelId: Int = View.NO_ID,
         contentDesc: String? = null,
     ): EditText {
         val bgShape = GradientDrawable().apply {
-            setColor(bgColor)
+            setColor(colorSurfaceHi)
             cornerRadius = dp(MayaTokens.RADIUS_MD).toFloat()
-            setStroke(dp(1), idleStroke)
+            setStroke(dp(1), colorDivider)
         }
         return EditText(this).apply {
             hint = hintText
             setText(initial)
-            setTextColor(textColor)
-            setHintTextColor(hintColor)
+            setTextColor(colorCream)
+            setHintTextColor(colorMuted)
             typeface = fontBody
             setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
             isSingleLine = true
@@ -989,12 +1246,21 @@ class MainActivity : Activity() {
             setPadding(dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_3), dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_3))
             background = bgShape
             setOnFocusChangeListener { _, hasFocus ->
-                bgShape.setStroke(dp(if (hasFocus) 2 else 1), if (hasFocus) focusStroke else idleStroke)
+                bgShape.setStroke(dp(if (hasFocus) 2 else 1), if (hasFocus) colorFocus else colorDivider)
             }
             if (password) {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             }
         }
+    }
+
+    private fun circleRipple(bgColor: Int, rippleColor: Int): Drawable {
+        val shape = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(bgColor)
+            setStroke(dp(1), colorDivider)
+        }
+        return RippleDrawable(ColorStateList.valueOf((rippleColor and 0x00FFFFFF) or 0x26000000), shape, shape)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -1006,7 +1272,6 @@ class MainActivity : Activity() {
         topMargin: Int,
         fullWidth: Boolean = true,
         minWidthDp: Int = 0,
-        hapticKind: Int = HapticFeedbackConstants.VIRTUAL_KEY,
         onClick: () -> Unit,
     ): Button {
         val restRadius = dp(MayaTokens.RADIUS_PILL).toFloat()
@@ -1015,18 +1280,13 @@ class MainActivity : Activity() {
             setColor(bgColor)
             cornerRadius = restRadius
         }
-        val ripple = RippleDrawable(
-            ColorStateList.valueOf((rippleColor and 0x00FFFFFF) or 0x26000000),
-            shape,
-            shape,
-        )
+        val ripple = RippleDrawable(ColorStateList.valueOf((rippleColor and 0x00FFFFFF) or 0x26000000), shape, shape)
         return Button(this).apply {
             text = label
             isAllCaps = false
             setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_LABEL)
             stateListAnimator = null
             typeface = fontLabel
-            letterSpacing = 0.01f
             setTextColor(textColor)
             minHeight = dp(MayaTokens.MIN_TOUCH)
             minimumHeight = dp(MayaTokens.MIN_TOUCH)
@@ -1068,19 +1328,132 @@ class MainActivity : Activity() {
                 false
             }
             setOnClickListener {
-                it.performHapticFeedback(hapticKind)
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 onClick()
             }
         }
     }
 
-    private fun reducedMotion(): Boolean {
-        return Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
-    }
+    private fun reducedMotion(): Boolean =
+        Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
     private fun dp(value: Int): Int = MayaTokens.dp(this, value)
 
-    private fun mutedColor(): Int = getColor(R.color.maya_muted)
+    private class DotMatrixLoaderView(context: Context) : View(context) {
+        enum class Mode { IDLE, THINKING, DONE }
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val dotHandler = Handler(Looper.getMainLooper())
+        private var mode: Mode = Mode.IDLE
+        private var frame = 0
+        private var animating = false
+        private val dimColor = 0x26C8BFF2
+        private val calmColor = 0xFFC8BFF2.toInt()
+        private val activeColor = 0xFFFFD166.toInt()
+        private val doneColor = 0xFF4ADE80.toInt()
+
+        private val tick = object : Runnable {
+            override fun run() {
+                if (!animating) return
+                frame = (frame + 1) % 12
+                invalidate()
+                dotHandler.postDelayed(this, if (mode == Mode.THINKING) 110L else 280L)
+            }
+        }
+
+        fun setMode(next: Mode) {
+            mode = next
+            frame = 0
+            invalidate()
+        }
+
+        fun setAnimated(enable: Boolean) {
+            animating = enable
+            dotHandler.removeCallbacks(tick)
+            if (enable) dotHandler.post(tick)
+        }
+
+        override fun onDetachedFromWindow() {
+            dotHandler.removeCallbacks(tick)
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val cols = 5
+            val rows = 5
+            val cellW = width.toFloat() / cols
+            val cellH = height.toFloat() / rows
+            val radius = minOf(cellW, cellH) * 0.30f
+
+            for (r in 0 until rows) {
+                for (c in 0 until cols) {
+                    val lit = when (mode) {
+                        Mode.IDLE -> {
+                            val dist = kotlin.math.abs(r - 2) + kotlin.math.abs(c - 2)
+                            val pulse = if ((frame % 6) < 3) 1 else 0
+                            dist <= pulse
+                        }
+                        Mode.THINKING -> {
+                            val wave = (r + c + frame) % 5
+                            wave == 0 || wave == 1
+                        }
+                        Mode.DONE -> {
+                            (r == 2 && c == 0) || (r == 3 && c == 1) || (r == 2 && c == 2) || (r == 1 && c == 3) || (r == 0 && c == 4)
+                        }
+                    }
+                    paint.color = when {
+                        !lit -> dimColor
+                        mode == Mode.THINKING -> activeColor
+                        mode == Mode.DONE -> doneColor
+                        else -> calmColor
+                    }
+                    canvas.drawCircle(
+                        c * cellW + cellW * 0.5f,
+                        r * cellH + cellH * 0.5f,
+                        radius,
+                        paint,
+                    )
+                }
+            }
+        }
+    }
+
+    private class GearIconDrawable(private val color: Int) : Drawable() {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3.2f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+            this.color = this@GearIconDrawable.color
+        }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            val cx = b.exactCenterX()
+            val cy = b.exactCenterY()
+            val rOuter = minOf(b.width(), b.height()) * 0.24f
+            val rInner = rOuter * 0.45f
+            paint.strokeWidth = maxOf(2.5f, minOf(b.width(), b.height()) * 0.045f)
+            canvas.drawCircle(cx, cy, rInner, paint)
+            val path = Path()
+            for (i in 0 until 8) {
+                val angle = i * Math.PI / 4.0
+                val x1 = cx + (rOuter * 0.85f * cos(angle)).toFloat()
+                val y1 = cy + (rOuter * 0.85f * sin(angle)).toFloat()
+                val x2 = cx + (rOuter * 1.18f * cos(angle)).toFloat()
+                val y2 = cy + (rOuter * 1.18f * sin(angle)).toFloat()
+                path.moveTo(x1, y1)
+                path.lineTo(x2, y2)
+            }
+            canvas.drawCircle(cx, cy, rOuter * 0.85f, paint)
+            canvas.drawPath(path, paint)
+        }
+
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) { paint.colorFilter = cf }
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity(): Int = android.graphics.PixelFormat.TRANSLUCENT
+    }
 
     companion object {
         private const val REQ_MIC = 1001
@@ -1092,7 +1465,6 @@ class MainActivity : Activity() {
         const val KEY_MASCOT_BORDERLESS = "mascot_borderless"
         const val KEY_WAKE_WORD = "wake_word_enabled"
         const val KEY_EXTRA_SENSITIVE_APPS = "extra_sensitive_apps"
-        /** "auto" (the language the user speaks) or a pinned language code such as "hi-IN". */
         const val KEY_REPLY_LANGUAGE = "reply_language"
     }
 }
