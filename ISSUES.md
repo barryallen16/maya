@@ -93,6 +93,62 @@ When the user is not looking at the phone screen, they have no way to know Maya 
 - **`home_label` fallback on dropped destination:** Dropping `"Forum Mall"` led Planner to call `navigate("prajwal vaigai")` without any home word.
 - **`StreamingTts` stalls:** First audio took `10922 ms` (`"சரி, வழி காட்டுறேன்."`) and `4470 ms` (`"சரி, பாத்து சொல்றேன்."`) with no first-byte timeout or cache entries.
 
+## 11. Assessment of live test run (`maya_raw_7.log`, `20:29 - 20:42`, 2026-12-27)
+
+- Status: Open (diagnosed from `maya_raw_7.log` and all 6 WAV clips in `voice_logs_7/`; no code edits made yet)
+- Build note: Runs at `20:38 - 20:42` ran on `b565f39` (`OnePlus Nord Buds 3 Pro`, `bt_a2dp`).
+Runs at `20:29 - 20:31` ran before `b565f39`.
+
+### Turn-by-turn evidence (`20:38 - 20:42`)
+
+- `20:38:28` (no WAV): `wake_cue` chime finished in `520 ms` over A2DP, then `recordWav()` waited `596 ms` for BT SCO.
+Captured `audioMs=0` (`reason=no_speech`, `elapsedMs=4040`), then spoke `"கேக்கல, திரும்ப சொல்லுங்க."`.
+- `20:39:49` (`7.2s` WAV): User asked `"YouTube open பண்ணி Imajo Romance Ophelia பாட்டு play பண்ணு"`.
+STT wrote `"Imago Romance Okayya"`, matching the spoken pronunciation.
+Planner emitted `open_app(app.morphe.android.youtube)` and `youtube_search` with no `ui_task`, spoke `"சரி, play பண்ணிட்டேன்."`, cached the incomplete plan (`plan_cache learned=true`), and skipped follow-up (`reason=music_active`).
+- `20:40:10` (`6.3s` WAV): User said `"Play-வே பண்ணல. எனக்கு எதுவுமே கேக்கல. ஒழுங்கா பாட்டு play பண்ணு. YouTube Music app-ல போய் play பண்ணு."`.
+Planner dropped the song name and sent `ui_task(goal="play a song")`.
+YouTube Music opened on `"Cinderella Gana"` with `#player_control_play_pause_replay_button` visible.
+The agent ran `scroll up` (failed), then tapped `#title`, which opened the `Related` sheet.
+After that, `PostTapRules.isBlockedMusicChromeTap` blocked `#mini_player_metadata` and `#mini_player_play_pause_replay_button` three times, ending in `status=stuck` (`"Screen மாறல."`).
+- `20:40:39` (`10.1s` WAV): User asked to go back to the home screen, search Google, and play `"Imajo Romance Ophelia"`.
+Planner issued `global(home)`, `open_app(googlequicksearchbox)`, `app_search`, and `ui_task`.
+The agent received the YouTube Music playbook while on Google Search, tapped `Predictions` (`NO_CHANGE`), tapped `"imagino romance philia meaning"`, emitted `open youtube music | done ...`, reopened YouTube Music onto the stale `Related` sheet, and hit `max_steps` after two more `music_chrome_blocked` rejections.
+- `20:41:29` (`14.8s` WAV): User was speaking to the coding assistant (`"நீ raw log-ஐ pull பண்ணி பார்த்தா..."`), hitting the 15s cap.
+STT turned `"raw log"` into `"Rapido"`, and translation turned `"pull பண்ணி பாரு"` into `"try to pull my leg again"`.
+Planner returned `Ask`, which reopened the mic at `20:41:41`.
+- `20:41:58` (`14.8s` WAV): User continued speaking to the coding assistant (`"நீயா இருந்தா என்ன பண்ணுவ... அந்த log-க்குள்ள..."`), hitting the 15s cap.
+STT turned `"log-க்குள்ள"` into `"law-க்குள்ள"`, and translation turned `"நீயா இருந்தா"` into `"If you were a child"`.
+Maya unlocked the screen (`locked=true` -> `ok=true`) and returned `Ask`, reopening the mic at `20:42:07`.
+- `20:42:09` (`0.76s` WAV): Room noise (`rms=101`, `gain=16.00`) returned empty STT and spoke `"புரியல, திரும்ப சொல்லுங்க."`.
+
+### Root causes to fix
+
+1. Start-of-listening cue timing (`MayaSpeech.kt:221-232`, `AudioIO.kt:340-405`): `playWakeCue()` plays on A2DP (`508-568 ms`) before `acquireBtForRecord()` opens SCO (`577-748 ms`).
+`onReady` only vibrates (`20 ms`) with no audio cue in the earbuds when SCO capture is ready.
+Users speaking right after wake or waiting on slow BT wake-up miss the cue and hit `NoSpeech`.
+2. Incomplete `youtube_search` play plans (`Planner.kt:717`, `MayaPlannerRunner.kt:584`): `Planner.parse()` does not require a trailing `ui_task` when a play command uses `youtube_search`, nor does it clear premature `"play பண்ணிட்டேன்"` speech.
+`PlanCache` then stores the broken search-only plan as `learned=true`.
+3. Over-broad mini-player block (`Action.kt:140-145`, `MayaScreenBridge.kt:238`): `isBlockedMusicChromeTap` blocks `#mini_player_play_pause_replay_button` and `#mini_player_metadata` even for generic goals like `"play a song"`, and `TRANSPORT_GOAL` only allows `pause|resume|next|previous|skip|stop|shuffle|repeat`.
+When YouTube Music sits on the `Related` sheet, the agent has no allowed play target and `youtube_music.txt` does not mention dismissing `#close_button` or opening Search.
+4. Cross-app playbook leak (`Playbooks.kt:33`, `AgentLoop.kt:470`): `Playbooks.pick()` ranks goal mentions ahead of `foregroundPackage`.
+In `20:40:46`, Google Search received the YouTube Music playbook; in `20:31:11`, Google Search received the Instagram playbook.
+5. Premature YouTube search-results hint (`AgentLoop.kt:475-478`, `20:30:03`): Checking only `tree.nodes.size >= 10` plus `:id/search_query` injects `"Search results are already shown below... do NOT tap element 4"` before any video rows have loaded.
+6. False wake triggers and accidental `Ask` loops (`20:41:12`, `20:42:16`): Background speech to the coding assistant passed wake scoring (`20:42:16` triggered with `vad=0.08` on `streak=2`), and `Ask` responses auto-reopened the mic into another 15s capture.
+7. STT, translation, and contact-candidate noise: Sarvam turned `"raw log"` into `"Rapido"` and `"log-க்குள்ள"` into `"law-க்குள்ள"`.
+Translation distorted Tamil idioms.
+`Planner.contactCandidates` matched `"2 side back"` to `Sid` and `"Okay-வா?"` to 6 unrelated contacts (`Sir`, `Ahmed Sir`, `Anthony Sir Dr Mgr Clg`, `Arun Sir`, `Don't Know`, `Cnp Whatsapp`).
+8. Follow-up skipped after failed play (`MayaService.kt:798`, `20:39:56`): `isMusicActive == true` suppressed the follow-up window right after Maya stopped on YouTube search results without playing the requested song.
+9. LLM pipe-chain outputs (`20:40:19-21`, `20:40:53`, `20:40:56`): `Action.parse()` already strips everything from `|` onward, so pipe tails did not break parsing.
+The model still emitted `open youtube music | done ...` from Google Search and repeated `tap 26 | done ...` after blocked taps.
+
+### Notes on earlier `b565f39` fixes
+
+- Pre-`b565f39` `20:29:32` hit a false `PAYMENT_REQUEST` refusal on `"YouTube open பண்ணி imagine targets pay பண்ணு."` (patched by `isBarePayWithMedia` in `b565f39`).
+- Pre-`b565f39` `20:31:11` opened a non-WhatsApp confirmation card with `voiceGrace=false` (patched in `b565f39`).
+- Neither fix ran during `20:38 - 20:42`, so both still need a live check.
+- Screen unlock (`20:42:00`, `locked=true` -> `ok=true`) worked as designed, though it fired on a false wake turn.
+
 
 
 
