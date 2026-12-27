@@ -22,7 +22,11 @@ logcheck.py) over maya_raw.log and every logcat line from Maya's process since t
 """
 import argparse
 import datetime as dt
-import fcntl
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+    import msvcrt
 import json
 import os
 import re
@@ -909,7 +913,10 @@ def main() -> int:
     # The same per-device lock as testing/e2e/run.py, so the two never drive one device at once.
     lock = open(os.path.join(tempfile.gettempdir(), f"maya-e2e-{Session.serial}.lock"), "w")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if fcntl is not None:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
     except OSError:
         print("[ui] another E2E run holds this device", file=sys.stderr)
         return 2

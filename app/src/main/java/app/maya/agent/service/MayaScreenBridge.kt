@@ -1,0 +1,367 @@
+package app.maya.agent.service
+
+import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.PowerManager
+import android.util.Log
+import android.view.Display
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import app.maya.agent.core.Action
+import app.maya.agent.core.AgentLoop
+import app.maya.agent.core.AgentRuntime
+import app.maya.agent.core.AppMatcher
+import app.maya.agent.core.ConfirmOutcome
+import app.maya.agent.core.ContactMatcher
+import app.maya.agent.core.Playbooks
+import app.maya.agent.core.LoopResult
+import app.maya.agent.core.ScreenNode
+import app.maya.agent.core.ScreenTree
+import app.maya.agent.core.SensitiveApps
+import app.maya.agent.core.TargetInfo
+import app.maya.agent.sarvam.SarvamClient
+import app.maya.agent.sarvam.SarvamException
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/** Only what no tool covers reaches the screen agent. */
+internal fun MayaService.runScreenAgent(
+    utterance: String,
+    agentGoal: String,
+    plannerPreparedScreen: Boolean,
+    epoch: Long,
+    ctx: TurnContext,
+): Turn {
+    val client = ctx.client
+    val apiKey = ctx.apiKey
+    val wantsSpeech = ctx.wantsSpeech
+    val currentOverlay = ctx.overlay
+    val currentExecutor = ctx.exec
+    val savedContacts = ctx.savedContacts
+    if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) {
+        speechSeq.incrementAndGet()
+        speakAsync(apiKey, "சரி, பண்றேன்.", cacheKey = "on_it")
+    }
+
+    val deviceContacts = readDeviceContacts()
+    val contactMatch = if (deviceContacts.isNotEmpty() || savedContacts.isNotEmpty()) {
+        ContactMatcher.match(agentGoal, readContactIndex(savedContacts, deviceContacts))
+    } else {
+        ContactMatcher.match(agentGoal, emptyList())
+    }
+    val effectiveGoal = contactMatch.correctedText
+    if (deviceContacts.isNotEmpty() || contactMatch.matchedNames.isNotEmpty()) {
+        RawLog.log("contacts", "localCount=${deviceContacts.size} matched=${contactMatch.matchedNames.size}")
+    }
+    val routingContacts = savedContacts + contactMatch.matchedNames
+    // The person the task is about, for the WhatsApp chat guards. Only for person tasks: a
+    // song named like a contact must not make the agent look for a chat.
+    val expectedContact = contactMatch.matchedNames.singleOrNull()?.takeIf { PERSON_TASK.containsMatchIn(effectiveGoal) }
+    // A WhatsApp call: the user already said yes, and the window afterwards must stay shut.
+    val callTask = callPreApproved
+
+    // The planner already put the right screen in front; guessing an app from the goal's
+    // words ("home", "search") would only move away from it.
+    if (!plannerPreparedScreen) preOpenTargetApp(effectiveGoal, currentExecutor, routingContacts)
+
+    var liveNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
+    val runtime = object : AgentRuntime {
+        override fun captureTree(): ScreenTree {
+            val prev = liveNodes.values.toList()
+            val captured = currentExecutor.captureScreen()
+            liveNodes = captured.liveNodes
+            currentExecutor.recycleLiveNodes(prev)
+            return captured.tree
+        }
+
+        override fun askModel(systemPrompt: String, userPrompt: String): String {
+            val llmStart = System.currentTimeMillis()
+            RawLog.log("llm_req", "chars=${userPrompt.length}")
+            val reply = client.chat(
+                systemPrompt,
+                userPrompt,
+                model = SarvamClient.MODEL_CONVERSATIONS,
+                maxTokens = ACTION_MAX_TOKENS,
+                disableReasoning = true,
+            )
+            val llmMs = System.currentTimeMillis() - llmStart
+            pushModelTrace("105b-conv ${llmMs}ms")
+            RawLog.log("llm_res", "ms=$llmMs chars=${reply.length}")
+            return reply
+        }
+
+        override fun askVision(systemPrompt: String, userPrompt: String): String? {
+            if (currentExecutor.isForegroundSensitive()) {
+                RawLog.log("vision", "skip reason=sensitive")
+                return null
+            }
+            val imageBytes = captureScreenshotJpeg() ?: return null
+            val vStart = System.currentTimeMillis()
+            RawLog.log("vision_req", "bytes=${imageBytes.size} chars=${userPrompt.length}")
+            val reply = client.chatWithScreenshot(systemPrompt, userPrompt, imageBytes)
+            val vMs = System.currentTimeMillis() - vStart
+            pushModelTrace("qwen38-27b ${vMs}ms")
+            RawLog.log("vision_res", "ms=$vMs chars=${reply.length}")
+            return reply
+        }
+
+        override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? {
+            return try {
+                val state = JSONObject()
+                    .put("package", tree.packageName)
+                    .put("action", action.toString())
+                    .put("label", target?.label.orEmpty())
+                    .put("viewId", target?.viewId.orEmpty())
+                    .put("role", target?.role.orEmpty())
+                val riskQuestion = JSONObject()
+                    .put("type", "noul")
+                    .put("instructions", "Is tapping this element risky, irreversible, or financially sensitive?")
+                val questions = JSONObject()
+                    .put(RISK_QUESTION, riskQuestion)
+                val pStart = System.currentTimeMillis()
+                val decision = client.decide(state, questions)
+                val score = decision.probabilityYes(RISK_QUESTION)
+                val pMs = System.currentTimeMillis() - pStart
+                val scoreLabel = score?.let { "%.2f".format(it) } ?: "null"
+                pushModelTrace("prism $scoreLabel ${pMs}ms")
+                RawLog.log("prism", "ms=$pMs score=$score pkg=${tree.packageName}")
+                if (score == null) {
+                    val obj = decision.answers[RISK_QUESTION]
+                    val sub = obj?.keys()?.asSequence()?.joinToString(",").orEmpty()
+                    val probs = obj?.optJSONObject("probabilities")?.keys()?.asSequence()?.joinToString(",").orEmpty()
+                    RawLog.log("prism", "null keys=${decision.answers.keys.joinToString(",")} sub=$sub probs=$probs")
+                }
+                score
+            } catch (e: SarvamException) {
+                RawLog.log("prism", "error status=${e.statusCode}")
+                null
+            } catch (e: Exception) {
+                RawLog.log("prism", "error type=${e.javaClass.simpleName}")
+                null
+            }
+        }
+
+        override fun confirm(prompt: String): Boolean =
+            confirmAction(prompt, allowAutoSend = false, allowRevise = false) == ConfirmOutcome.Approve
+
+        override fun confirm(prompt: String, allowAutoSend: Boolean): Boolean =
+            confirmAction(prompt, allowAutoSend = allowAutoSend, allowRevise = false) == ConfirmOutcome.Approve
+
+        override fun confirmAction(prompt: String, allowAutoSend: Boolean, allowRevise: Boolean): ConfirmOutcome {
+            if (debugDryRun) {
+                // Automated tests must never send, call or pay through the screen agent.
+                RawLog.log("confirm", "DRYRUN denied autoSend=$allowAutoSend")
+                return ConfirmOutcome.Deny
+            }
+            // The user already said yes to this WhatsApp call; do not ask again at its button.
+            if (callPreApproved && prompt.contains("call", ignoreCase = true)) {
+                callPreApproved = false
+                RawLog.log("confirm", "pre_approved kind=whatsapp_call")
+                return ConfirmOutcome.Approve
+            }
+            // Debug builds on an emulator: the test hook answers screen-agent confirmations too.
+            debugConfirm?.let { answer ->
+                RawLog.log("confirm", "debug answer=$answer")
+                return if (answer) ConfirmOutcome.Approve else ConfirmOutcome.Deny
+            }
+            val overlayCtrl = currentOverlay ?: return ConfirmOutcome.Deny
+            return runConfirmInteraction(
+                overlayCtrl = overlayCtrl,
+                client = client,
+                apiKey = apiKey,
+                prompt = prompt,
+                allowAutoSend = allowAutoSend,
+                allowRevise = allowRevise,
+                wantsSpeech = wantsSpeech,
+                savedContacts = savedContacts,
+                epoch = epoch,
+            )
+        }
+
+        override fun askUser(question: String): String? {
+            // Test runs answer by text commands, never through the microphone.
+            if (debugConfirm != null) return null
+            if (!session.nextClarify()) return null
+            session.recordMaya(question)
+            val answer = promptAndListenUser(
+                overlayCtrl = currentOverlay,
+                client = client,
+                apiKey = apiKey,
+                cardText = question,
+                spokenText = question,
+                savedContacts = savedContacts,
+                epoch = epoch,
+                wantsSpeech = wantsSpeech,
+            )
+            if (!answer.isNullOrBlank()) session.recordUser(answer)
+            return answer
+        }
+
+        override fun isEpochCurrent(): Boolean = session.isCurrentEpoch(epoch)
+
+        override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+            val pkg = snapshot?.packageName.orEmpty()
+            val live = snapshot?.let { liveNodes[it.id] }
+            val ok = currentExecutor.execute(
+                action = action,
+                snapshot = snapshot,
+                liveNode = live,
+                screenWidth = ctx.screenWidth,
+                screenHeight = ctx.screenHeight,
+            )
+            if (action !is Action.Wait) {
+                RawLog.log(
+                    "execute",
+                    "action=${action.javaClass.simpleName} pkg=$pkg role=${snapshot?.role.orEmpty()} click=${snapshot?.clickable} edit=${snapshot?.editable} hasId=${!snapshot?.viewId.isNullOrBlank()} hasContact=${!snapshot?.activeContact.isNullOrBlank()} ok=$ok abort=${currentExecutor.lastAbortReason.orEmpty()}",
+                )
+            }
+            return ok
+        }
+
+        override fun isSensitiveApp(appName: String): Boolean = currentExecutor.isSensitiveAppQuery(appName)
+
+        override fun wasSensitiveAbort(): Boolean = currentExecutor.lastSensitiveAbort
+
+        override fun lastAbortReason(): String? = currentExecutor.lastAbortReason
+
+        override fun isStopped(): Boolean = stopped.get()
+    }
+
+    val agentResult = AgentLoop(
+        runtime = runtime,
+        trustedContacts = savedContacts,
+        matchedContacts = contactMatch.matchedNames,
+        expectedContact = expectedContact,
+        playbooks = Playbooks.load(this),
+        maxClarifyTurns = session.remainingClarify(),
+        screenWidth = ctx.screenWidth,
+        screenHeight = ctx.screenHeight,
+        settleMs = 350L,
+        // App names are the user's data too: an opened app is logged as a plain "Open".
+        onEvent = { RawLog.log("agent", it.replace(OPEN_EVENT_REGEX, "Open")) },
+    ).run(effectiveGoal)
+
+    if (agentResult.status == "revise") {
+        // The summary is the user's own words ("change it to ..."): they run as the next turn,
+        // planned with the command they change, and are never logged.
+        RawLog.log("agent", "revise chars=${agentResult.summary.length}")
+        return Turn(agentResult, "agent", spoken = true, reenter = agentResult.summary)
+    }
+
+    // "Done" for a play request must mean something is playing; the model can believe it
+    // tapped a video when it did not.
+    val playRequest = PLAY_REQUEST.containsMatchIn("$utterance $agentGoal")
+    val result = if (agentResult.status == "done" && playRequest && !waitForPlayback()) {
+        RawLog.log("verify", "action=playback_check dry=$debugDryRun playing=false")
+        LoopResult("not_verified", agentResult.steps, "Playback did not start")
+    } else {
+        if (agentResult.status == "done" && playRequest) {
+            RawLog.log("verify", "action=playback_check dry=$debugDryRun playing=true")
+        }
+        agentResult
+    }
+    when {
+        result.status == "done" && expectedContact != null -> session.resetAll()
+        result.status == "done" -> session.updateContext(outcome = result.summary)
+        else -> session.clearTaskContext()
+    }
+    return Turn(result, "agent", spoken = false, followUp = !callTask)
+}
+
+internal fun MayaService.ensureUnlocked(): Boolean {
+    val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return true
+    val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+    val screenOff = pm != null && !pm.isInteractive
+    if (!km.isKeyguardLocked && !screenOff) return true
+    if (km.isKeyguardSecure) {
+        RawLog.log("unlock", "blocked reason=secure_keyguard")
+        return false
+    }
+    RawLog.log("unlock", "start locked=${km.isKeyguardLocked} screenOff=$screenOff")
+    val ok = UnlockActivity.requestUnlock(this, timeoutMs = 2_500L)
+    RawLog.log("unlock", "end ok=$ok locked=${km.isKeyguardLocked} interactive=${pm?.isInteractive}")
+    return ok && !km.isKeyguardLocked
+}
+
+internal fun MayaService.preOpenTargetApp(
+    goal: String,
+    currentExecutor: ActionExecutor,
+    knownContacts: Set<String>,
+) {
+    if (stopped.get()) return
+    val target = AppMatcher.findTargetApp(goal, currentExecutor.listLaunchableApps(), knownContacts) ?: return
+    if (SensitiveApps.isSensitive(target.packageName, readExtraSensitiveApps())) return
+    val prevPkg = currentExecutor.currentPackageName()
+    if (prevPkg == target.packageName) return
+    RawLog.log("preopen", "pkg=${target.packageName}")
+    if (!currentExecutor.openPackageComponent(target.packageName, target.activityName)) return
+    val deadline = System.currentTimeMillis() + AgentLoop.OPEN_SETTLE_MS
+    while (System.currentTimeMillis() < deadline && !stopped.get()) {
+        Thread.sleep(150L)
+        val cur = currentExecutor.currentPackageName()
+        if (cur == target.packageName || (cur == "android" && prevPkg != "android")) break
+    }
+}
+
+internal fun MayaService.isTouchExplorationEnabled(): Boolean {
+    val am = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+    return am?.isTouchExplorationEnabled == true
+}
+
+internal fun MayaService.captureScreenshotJpeg(): ByteArray? {
+    val resultRef = AtomicReference<ByteArray?>(null)
+    val latch = CountDownLatch(1)
+    takeScreenshot(
+        Display.DEFAULT_DISPLAY,
+        screenshotExecutor,
+        object : AccessibilityService.TakeScreenshotCallback {
+            override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
+                var hw: Bitmap? = null
+                var soft: Bitmap? = null
+                var scaled: Bitmap? = null
+                try {
+                    screenshot.hardwareBuffer.use { buffer ->
+                        hw = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+                        if (hw != null) {
+                            soft = hw!!.copy(Bitmap.Config.ARGB_8888, false)
+                            val src = soft!!
+                            val target = if (src.width > VISION_MAX_WIDTH) {
+                                val ratio = VISION_MAX_WIDTH.toFloat() / src.width
+                                val targetH = (src.height * ratio).toInt().coerceAtLeast(1)
+                                scaled = Bitmap.createScaledBitmap(src, VISION_MAX_WIDTH, targetH, true)
+                                scaled!!
+                            } else {
+                                src
+                            }
+                            val out = ByteArrayOutputStream()
+                            target.compress(Bitmap.CompressFormat.JPEG, VISION_JPEG_QUALITY, out)
+                            resultRef.set(out.toByteArray())
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.d(TAG, "vision_error type=${e.javaClass.simpleName}")
+                } finally {
+                    scaled?.recycle()
+                    soft?.recycle()
+                    hw?.recycle()
+                    latch.countDown()
+                }
+            }
+
+            override fun onFailure(errorCode: Int) {
+                Log.d(TAG, "vision_error code=$errorCode")
+                latch.countDown()
+            }
+        },
+    )
+    val deadline = System.currentTimeMillis() + 5_000L
+    while (System.currentTimeMillis() < deadline && !stopped.get()) {
+        if (latch.await(200L, TimeUnit.MILLISECONDS)) break
+    }
+    return if (stopped.get()) null else resultRef.get()
+}

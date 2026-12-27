@@ -168,5 +168,24 @@ class UiSuiteTest(unittest.TestCase):
         self.assertIn("10b_quick_time", ui.OFFLINE_STEPS)
 
 
+class KotlinFileSizeTest(unittest.TestCase):
+    MAX_LINES = 1000
+    ALLOWLIST = {
+        "app/src/main/java/app/maya/agent/MainActivity.kt",
+    }
+
+    def test_kotlin_files_stay_under_line_cap(self):
+        oversized = []
+        for path in kotlin_sources():
+            rel = os.path.relpath(path, REPO).replace(os.sep, "/")
+            if rel in self.ALLOWLIST:
+                continue
+            with open(path, encoding="utf-8") as f:
+                count = sum(1 for _ in f)
+            if count > self.MAX_LINES:
+                oversized.append(f"{rel}: {count} lines (max {self.MAX_LINES})")
+        self.assertEqual([], oversized)
+
+
 if __name__ == "__main__":
     unittest.main()
