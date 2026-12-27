@@ -33,6 +33,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import app.maya.agent.core.ReplyLanguages
+import app.maya.agent.service.SecretStore
 import app.maya.agent.service.MayaService
 import app.maya.agent.service.MessageListener
 import app.maya.agent.service.RawLog
@@ -103,7 +104,7 @@ class MainActivity : Activity() {
             else -> ViewGroup.LayoutParams.MATCH_PARENT
         }
 
-        val isReadyNow = prefs.getString(KEY_API, "").orEmpty().trim().isNotEmpty() &&
+        val isReadyNow = SecretStore.hasApiKey(this) &&
             MayaService.instance != null &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
@@ -294,7 +295,7 @@ class MainActivity : Activity() {
         setupDetails.addView(labeledStateRow("1. Sarvam API key", keyStateText, cream, topMargin = MayaTokens.SPACE_4, labelId = keyLabelId))
         keyInput = styledInput(
             hintText = "Paste key from indus.sarvam.ai",
-            initial = prefs.getString(KEY_API, "").orEmpty(),
+            initial = SecretStore.readApiKey(this),
             bgColor = surfaceHi,
             textColor = cream,
             hintColor = muted,
@@ -313,9 +314,10 @@ class MainActivity : Activity() {
                 topMargin = MayaTokens.SPACE_3,
                 hapticKind = HapticFeedbackConstants.VIRTUAL_KEY,
             ) {
-                prefs.edit().putString(KEY_API, keyInput.text.toString().trim()).apply()
+                val saved = SecretStore.saveApiKey(this@MainActivity, keyInput.text.toString())
                 refreshStatus()
-                Toast.makeText(this@MainActivity, "Key saved on device", Toast.LENGTH_SHORT).show()
+                val msg = if (saved) "Key saved securely on device" else "Could not save key securely"
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
             },
         )
 
@@ -790,7 +792,7 @@ class MainActivity : Activity() {
 
     private fun refreshStatus() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val hasKey = prefs.getString(KEY_API, "").orEmpty().trim().isNotEmpty()
+        val hasKey = SecretStore.hasApiKey(this)
         val hasA11y = MayaService.instance != null
         val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val hasContacts = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED

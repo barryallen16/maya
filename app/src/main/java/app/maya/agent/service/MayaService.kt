@@ -757,11 +757,8 @@ class MayaService : AccessibilityService() {
         }
     }
 
-    private fun readApiKey(): String {
-        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        // A debug build pointed at the Sarvam mock sends a placeholder: the real key never reaches the mock.
-        return SarvamEndpoint.keyFor(prefs.getString(MainActivity.KEY_API, "").orEmpty().trim())
-    }
+    internal fun readApiKey(): String =
+        SarvamEndpoint.keyFor(SecretStore.readApiKey(this))
 
     private fun readTrustedContacts(): Set<String> {
         val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
