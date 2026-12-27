@@ -273,18 +273,24 @@ class AudioIO {
         }
     }
 
-    fun playTone(tone: Tone) {
+    fun playTone(tone: Tone, context: Context? = null) {
         val pcm = when (tone) {
-            Tone.WAKE_CHIME -> buildTonePcm(listOf(587.33, 880.0), noteMs = 55, amplitude = 0.45)
-            Tone.LISTEN_START -> buildTonePcm(listOf(523.25, 783.99), noteMs = 85, amplitude = 0.55)
-            Tone.LISTEN_END -> buildTonePcm(listOf(783.99, 523.25), noteMs = 70, amplitude = 0.45)
-            Tone.CONFIRM -> buildTonePcm(listOf(587.33, 880.0), noteMs = 80, amplitude = 0.50)
-            Tone.ERROR -> buildTonePcm(listOf(329.63, 246.94), noteMs = 100, amplitude = 0.50)
+            Tone.WAKE_CHIME -> buildTonePcm(listOf(587.33, 880.0), noteMs = 70, amplitude = 0.70)
+            Tone.LISTEN_START -> buildTonePcm(listOf(523.25, 783.99), noteMs = 80, amplitude = 0.65)
+            Tone.LISTEN_END -> buildTonePcm(listOf(783.99, 523.25), noteMs = 65, amplitude = 0.65)
+            Tone.CONFIRM -> buildTonePcm(listOf(587.33, 880.0), noteMs = 75, amplitude = 0.60)
+            Tone.ERROR -> buildTonePcm(listOf(329.63, 246.94), noteMs = 110, amplitude = 0.65)
         }
+        val preRoll = if (context != null && isBtOutputActive(context)) {
+            ByteArray((SAMPLE_RATE * 2L * TONE_BT_PRE_ROLL_MS / 1000L).toInt() and -2)
+        } else {
+            ByteArray(0)
+        }
+        val fullPcm = if (preRoll.isNotEmpty()) preRoll + pcm else pcm
         runCatching {
             val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANT)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
             val format = AudioFormat.Builder()
                 .setSampleRate(SAMPLE_RATE)
@@ -292,7 +298,7 @@ class AudioIO {
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                 .build()
             val minBuf = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, ENCODING)
-            val padded = pcm.copyOf(maxOf(minBuf, pcm.size))
+            val padded = fullPcm.copyOf(maxOf(minBuf, fullPcm.size))
             val track = AudioTrack.Builder()
                 .setAudioAttributes(attrs)
                 .setAudioFormat(format)
@@ -302,8 +308,8 @@ class AudioIO {
             try {
                 track.write(padded, 0, padded.size)
                 track.play()
-                val durationMs = (pcm.size / 2L) * 1000L / SAMPLE_RATE
-                Thread.sleep(durationMs + 20L)
+                val durationMs = (fullPcm.size / 2L) * 1000L / SAMPLE_RATE
+                Thread.sleep(durationMs + 25L)
             } finally {
                 runCatching { track.stop() }
                 track.release()
@@ -733,17 +739,24 @@ class AudioIO {
         audioBytes: ByteArray,
         waitForCompletion: Boolean = false,
         isCancelled: () -> Boolean = { false },
+        onComplete: (() -> Unit)? = null,
     ): Boolean {
-        if (audioBytes.isEmpty() || isCancelled()) return false
+        if (audioBytes.isEmpty() || isCancelled()) {
+            onComplete?.invoke()
+            return false
+        }
         stopPlayback()
-        val tempFile = runCatching { File.createTempFile("maya_tts_", ".wav", context.cacheDir) }.getOrNull() ?: return false
+        val tempFile = runCatching { File.createTempFile("maya_tts_", ".wav", context.cacheDir) }.getOrNull() ?: run {
+            onComplete?.invoke()
+            return false
+        }
         val done = CountDownLatch(1)
         val started = try {
             tempFile.writeBytes(audioBytes)
             val player = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build(),
                 )
@@ -765,6 +778,7 @@ class AudioIO {
                 }
                 done.countDown()
                 tempFile.delete()
+                onComplete?.invoke()
             }
             player.setOnErrorListener { mp, _, _ ->
                 synchronized(playerLock) {
@@ -777,6 +791,7 @@ class AudioIO {
                 }
                 done.countDown()
                 tempFile.delete()
+                onComplete?.invoke()
                 true
             }
             player.prepare()
@@ -786,6 +801,7 @@ class AudioIO {
             stopPlayback()
             done.countDown()
             tempFile.delete()
+            onComplete?.invoke()
             false
         }
         if (!started) return false
@@ -832,7 +848,7 @@ class AudioIO {
         fun requestSpeechFocus(context: Context): AudioFocusRequest? {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
             val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
             val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
@@ -857,6 +873,7 @@ class AudioIO {
         }
 
         private const val SAMPLE_RATE = 16_000
+        private const val TONE_BT_PRE_ROLL_MS = 220
         private const val CHANNEL_IN = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
         private const val SPEECH_RMS_THRESHOLD = 350.0

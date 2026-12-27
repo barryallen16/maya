@@ -60,6 +60,17 @@ When the user is not looking at the phone screen, they have no way to know Maya 
 - **Location Accuracy dialog tapped `"No, thanks"` (`19:27:33`, `19:28:07`):** Agent dismissed Google's Location Accuracy prompt on both Maps and Rapido (ignoring Rapido's playbook tip to tap `"Turn on"`), causing Maps ETA and Rapido pickup to fail (`status=stuck`).
 - **False contact matches in `Planner.kt`:** `"paaru"` matched contact `Paaru`, and `"வீட்ல"` -> `"house"` matched contact `Rani Viji New House` (causing Maps to navigate to that contact instead of the user's home).
 
+## 8. Earphones-first audio routing (`OnePlus Nord Buds 3 Pro` / `bt_a2dp`)
+
+- **Status:** Fixed (installed on OnePlus 7T)
+- **Observed:** User sits at desk with phone on bed wearing BT earphones. Vibrations and overlays are unreachable; chimes and TTS must play clearly into BT earphones.
+- **Root causes (`dumpsys audio`):**
+  1. `playTone`, `playAudio`, `StreamingTts`, and `requestSpeechFocus` all used `USAGE_ASSISTANT` (`STREAM_ASSISTANT` at 10/15, `STREAM_TTS` routed to `speaker`!) instead of `USAGE_MEDIA` (`STREAM_MUSIC` at 19/30, `bt_a2dp`).
+  2. `playTone` had no BT A2DP pre-roll silence pad, so 110-140 ms earcons got swallowed while the buds woke up.
+  3. Async `speakAsync` (`wait=false`) abandoned `AudioFocus` in `finally` immediately (~50 ms) after starting playback.
+- **Fix:** Switched all Maya tones, TTS, and focus requests to `USAGE_MEDIA`, added `220 ms` A2DP pre-roll and louder/crisper chimes inside `playTone`, and transferred `AudioFocus` release to `MediaPlayer`'s `onComplete` callback for `wait=false`.
+
+
 
 
 

@@ -467,7 +467,7 @@ internal fun MayaService.playWakeCue() {
         .getBoolean(MainActivity.KEY_VOICE_WAKE_CUE, false)
     if (!useVoiceCue) {
         if (!isSpeechAborted(expectedSeq) { false }) {
-            audioIO.playTone(AudioIO.Tone.WAKE_CHIME)
+            audioIO.playTone(AudioIO.Tone.WAKE_CHIME, this)
         }
         RawLog.log("wake_cue", "chime=true ms=${System.currentTimeMillis() - start}")
         return
@@ -515,12 +515,12 @@ internal fun MayaService.signalMicStopped(reason: String) {
     when (reason) {
         "no_speech", "failed" -> {
             vibratePattern(longArrayOf(0L, 25L, 45L, 25L))
-            audioIO.playTone(AudioIO.Tone.ERROR)
+            audioIO.playTone(AudioIO.Tone.ERROR, this)
         }
         "cancelled" -> vibrateWake(durationMs = 20L, amplitude = 100)
         else -> {
             vibrateWake(durationMs = 35L, amplitude = 160)
-            audioIO.playTone(AudioIO.Tone.LISTEN_END)
+            audioIO.playTone(AudioIO.Tone.LISTEN_END, this)
         }
     }
 }
@@ -669,6 +669,7 @@ internal fun MayaService.speakPhrase(
     }
     RawLog.log("tts_req", "chars=${clean.length} cacheKey=$cacheKey cacheHit=$cacheHit wait=$waitForCompletion lang=${lang.code} speaker=${lang.speaker} pace=$pace btOut=$btOut preRollMs=$preRollMs text=\"$clean\"")
     val focusReq = AudioIO.requestSpeechFocus(this)
+    var focusTransferredToAsync = false
     try {
         if (bytes == null && apiKey.isNotEmpty() && !isSpeechAborted(expectedSeq, stopIf)) {
             val tts = StreamingTts(apiKey = apiKey, onLog = { RawLog.log("tts_stream", it) })
@@ -738,19 +739,26 @@ internal fun MayaService.speakPhrase(
             return false
         }
         val playStart = System.currentTimeMillis()
+        val releaseFocusLater = if (!waitForCompletion && focusReq != null) {
+            focusTransferredToAsync = true
+            { AudioIO.abandonSpeechFocus(this, focusReq) }
+        } else {
+            null
+        }
         val played = audioIO.playAudio(
             context = this,
             audioBytes = bytes,
             waitForCompletion = waitForCompletion,
             isCancelled = { isSpeechAborted(expectedSeq, stopIf) },
+            onComplete = releaseFocusLater,
         )
         RawLog.log("tts_play", "ok=$played ms=${System.currentTimeMillis() - playStart} wait=$waitForCompletion bytes=${bytes.size} chars=${clean.length} btOut=$btOut focus=${focusReq != null}")
         if (!played && !isSpeechAborted(expectedSeq, stopIf) && fallbackTone != null) {
-            audioIO.playTone(fallbackTone)
+            audioIO.playTone(fallbackTone, this)
         }
         return played
     } finally {
-        AudioIO.abandonSpeechFocus(this, focusReq)
+        if (!focusTransferredToAsync) AudioIO.abandonSpeechFocus(this, focusReq)
     }
 }
 
