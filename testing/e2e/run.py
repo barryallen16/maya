@@ -49,15 +49,19 @@ def main():
     scenarios = R.load_scenarios(args.scenarios)
     only = [o for o in args.only.lower().split(",") if o]
     skip = [o for o in args.skip.lower().split(",") if o]
-    picked = [s for s in scenarios
-              if (not only or any(o in (s["id"] + " " + s["category"]).lower() for o in only))
-              and not any(k in s["id"].lower() for k in skip)
-              and not (args.offline and s["model_calls"] > 0)]
+    matched = [s for s in scenarios
+               if (not only or any(o in (s["id"] + " " + s["category"]).lower() for o in only))
+               and not any(k in s["id"].lower() for k in skip)]
+    picked = [s for s in matched if not (args.offline and s["model_calls"] > 0)]
     if args.list:
         for s in picked:
             print(f"{s['id']:<40} {s['category']:<10} calls={s['model_calls']} {s['say']}")
         print(f"{len(picked)} scenario(s)")
         return 0
+    if only and not picked:
+        need = f"; {len(matched)} matched but all need Sarvam (use --sarvam replay, record or live)" if matched else ""
+        print(f"[e2e] nothing ran: no scenario to run for --only {args.only}{need}", file=sys.stderr)
+        return 1
 
     try:
         dev = Device(args.serial)
@@ -75,10 +79,14 @@ def main():
         print("[e2e] another E2E run holds this emulator", file=sys.stderr)
         return 2
 
+    try:
+        caps = setup.probe_capabilities(dev, log=lambda m: print(m, flush=True))
+    except DeviceError as e:
+        print(f"[e2e] not running: {e}", file=sys.stderr)
+        return 2
     run_id = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = os.path.join(args.out, run_id)
     os.makedirs(out_dir, exist_ok=True)
-    caps = setup.capabilities(dev)
     caps["whatsapp_stub"] = dev.stub_available("com.whatsapp")
     caps["youtube_stub"] = dev.stub_available("com.google.android.youtube")
     # The real Google apps that ship in Google APIs images (stand-ins cannot replace them there).
@@ -129,7 +137,19 @@ def main():
     print(f"\n[e2e] {summary['pass']} passed, {summary['fail']} failed, {summary['error']} errors, "
           f"{summary['skip']} skipped; {summary['requests']} Sarvam requests (ledger {ledger.data['total']}). "
           f"Report: {os.path.join(out_dir, 'report.md')}")
-    return 1 if summary["fail"] or summary["error"] else 0
+    code = exit_code(summary, len(picked))
+    if code and not (summary["fail"] or summary["error"]):
+        print("[e2e] nothing ran: every selected scenario was skipped (reasons above)", flush=True)
+    return code
+
+
+def exit_code(summary, selected):
+    """1 when a scenario failed or errored, and also when scenarios were selected but every one
+    was skipped: a run that checked nothing is not a pass."""
+    if summary["fail"] or summary["error"]:
+        return 1
+    ran = summary["pass"] + summary["fail"] + summary["error"]
+    return 1 if selected and not ran else 0
 
 
 if __name__ == "__main__":

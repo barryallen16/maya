@@ -187,5 +187,47 @@ class KotlinFileSizeTest(unittest.TestCase):
         self.assertEqual([], oversized)
 
 
+class RunOutcomeTest(unittest.TestCase):
+    """A device that stops answering mid-probe is probed again, and a run that skipped every
+    selected scenario does not report success."""
+
+    class Waits:
+        def __init__(self):
+            self.count = 0
+
+        def adb(self, *args, **kwargs):
+            self.count += 1
+
+    def probe(self, results):
+        from maya_e2e import setup
+        answers = iter(results)
+        original = setup.capabilities
+        setup.capabilities = lambda dev: next(answers)
+        try:
+            dev = self.Waits()
+            return setup.probe_capabilities(dev, pause=0, log=lambda m: None), dev
+        finally:
+            setup.capabilities = original
+
+    def test_incomplete_probe_is_retried(self):
+        caps, dev = self.probe([{"clock": True, "settings": False}, {"clock": True, "settings": True, "key": True}])
+        self.assertTrue(caps["key"])
+        self.assertEqual(dev.count, 1)
+
+    def test_probe_gives_up_when_the_device_never_answers(self):
+        from maya_e2e.device import DeviceError
+        with self.assertRaises(DeviceError):
+            self.probe([{"settings": False}] * 3)
+
+    def test_exit_code(self):
+        import run
+        summary = lambda p, f, e, s: {"pass": p, "fail": f, "error": e, "skip": s}
+        self.assertEqual(0, run.exit_code(summary(9, 0, 0, 0), 9))
+        self.assertEqual(0, run.exit_code(summary(2, 0, 0, 7), 9))
+        self.assertEqual(1, run.exit_code(summary(0, 0, 0, 9), 9))
+        self.assertEqual(1, run.exit_code(summary(8, 1, 0, 0), 9))
+        self.assertEqual(0, run.exit_code(summary(0, 0, 0, 0), 0))
+
+
 if __name__ == "__main__":
     unittest.main()
