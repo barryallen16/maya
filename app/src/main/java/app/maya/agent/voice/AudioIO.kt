@@ -273,7 +273,7 @@ class AudioIO {
         }
     }
 
-    fun playTone(tone: Tone, context: Context? = null) {
+    fun playTone(tone: Tone, context: Context) {
         val pcm = when (tone) {
             Tone.WAKE_CHIME -> buildTonePcm(listOf(587.33, 880.0), noteMs = 70, amplitude = 0.70)
             Tone.LISTEN_START -> buildTonePcm(listOf(523.25, 783.99), noteMs = 80, amplitude = 0.65)
@@ -281,7 +281,7 @@ class AudioIO {
             Tone.CONFIRM -> buildTonePcm(listOf(587.33, 880.0), noteMs = 75, amplitude = 0.60)
             Tone.ERROR -> buildTonePcm(listOf(329.63, 246.94), noteMs = 110, amplitude = 0.65)
         }
-        val preRoll = if (context != null && isBtOutputActive(context)) {
+        val preRoll = if (isBtOutputActive(context)) {
             ByteArray((SAMPLE_RATE * 2L * TONE_BT_PRE_ROLL_MS / 1000L).toInt() and -2)
         } else {
             ByteArray(0)
@@ -351,10 +351,11 @@ class AudioIO {
         var agc: AutomaticGainControl? = null
         var vad: SileroVad? = null
         var stopNotified = false
+        var pendingStopReason: String? = null
         fun notifyStop(reason: String) {
             if (!stopNotified) {
                 stopNotified = true
-                onStop?.invoke(reason)
+                pendingStopReason = reason
             }
         }
         try {
@@ -516,6 +517,7 @@ class AudioIO {
             recorder?.release()
             runCatching { injected?.close() }
             if (btAttempted && !btFallbackUsed) releaseRecordBtClaim(fallbackUsed = false)
+            pendingStopReason?.let { onStop?.invoke(it) }
         }
     }
 

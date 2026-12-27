@@ -382,6 +382,32 @@ object VoiceConfirm {
         return ConfirmOutcome.Revise(clean)
     }
 
+    fun formatSpeech(prompt: String): String {
+        val rawLines = prompt.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !it.startsWith("(risk") }
+            .toList()
+        val actionLines = rawLines.filterNot { it.startsWith("Task:", ignoreCase = true) }
+        val chosen = actionLines.ifEmpty { rawLines }.take(2)
+        val cleaned = chosen.joinToString(". ")
+            .replace(Regex("^\\[[^\\]]+\\]\\s*"), "")
+            .replace(Regex("https?://\\S+|www\\.\\S+", RegexOption.IGNORE_CASE), "")
+            .replace("\"", "")
+            .replace(Regex("\\b(RecyclerView|LinearLayout|FrameLayout|ViewGroup|TextView|ImageView|ImageButton)\\b"), "item")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trimEnd('.', ',', ':', ';')
+        val clipped = if (cleaned.length <= 110) {
+            cleaned
+        } else {
+            val window = cleaned.substring(0, 110)
+            val space = window.lastIndexOf(' ')
+            (if (space >= 40) window.substring(0, space) else window).trim().trimEnd('.', ',', ':', ';')
+        }
+        if (clipped.isEmpty()) return "Confirm this action."
+        return if (clipped.endsWith("?")) clipped else "$clipped."
+    }
+
     private fun tokenize(raw: String): List<String> {
         return raw.lowercase()
             .replace("'", "")

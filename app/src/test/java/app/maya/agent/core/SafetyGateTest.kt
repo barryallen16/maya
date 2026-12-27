@@ -585,4 +585,15 @@ class SafetyGateTest {
         assertNull(SafetyGate.reasonToConfirm(Action.Tap(22), shutter))
         assertNull(SafetyGate.reasonToConfirm(Action.Tap(21), flip))
     }
+
+    @Test
+    fun formatsConfirmSpeechWithoutPackagePrefixUrlsOrTaskLine() {
+        val raw = "[googlequicksearchbox] Allow tap on \"Google Help https://support.google.com View, delete, or turn off\"?\nTask: Open the user's watch history on Google and find the video\n(risk check unavailable)"
+        val spoken = VoiceConfirm.formatSpeech(raw)
+        assertFalse(spoken, spoken.contains("googlequicksearchbox"))
+        assertFalse(spoken, spoken.contains("https://"))
+        assertFalse(spoken, spoken.contains("Task:"))
+        assertTrue(spoken, spoken.startsWith("Allow tap on Google Help"))
+        assertTrue(spoken, spoken.length <= 112)
+    }
 }

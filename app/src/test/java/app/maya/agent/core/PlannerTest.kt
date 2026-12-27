@@ -617,4 +617,19 @@ class PlannerPlainOpenTest {
         assertTrue(Planner.contactCandidates(listOf("Google Tasks open"), contacts).isEmpty())
         assertEquals(listOf("Vikram"), Planner.contactCandidates(listOf("Vikram-kku call"), contacts).map { it.contact.name })
     }
+
+    @Test
+    fun ignoresMisheardBarePayInMediaCommandsWhileStillBlockingRealPayments() {
+        assertFalse(Planner.isPaymentRequest("YouTube open பண்ணி imagine targets pay பண்ணு."))
+        assertTrue(Planner.isPaymentRequest("YouTube Premium bill pay pannu"))
+        assertTrue(Planner.isPaymentRequest("pay 200 rs to ram"))
+        val raw = """{"say":"சரி, play பண்ணிடுறேன்.","steps":[{"tool":"open_app","app":"app.morphe.android.youtube"}]}"""
+        val plan = Planner.parse(
+            raw,
+            emptyList(),
+            setOf(DeepLinks.YOUTUBE_MORPHE),
+            "YouTube open பண்ணி imagine targets pay பண்ணு.",
+        )!!
+        assertEquals(listOf(PlanStep.OpenApp(DeepLinks.YOUTUBE_MORPHE)), plan.steps)
+    }
 }

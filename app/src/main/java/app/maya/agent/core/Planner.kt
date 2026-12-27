@@ -71,6 +71,17 @@ object Planner {
         RegexOption.IGNORE_CASE,
     )
     private val PAYMENT_APP = Regex("\\b(upi|gpay|g pay|google pay|phonepe|phone pe|paytm|bhim)\\b", RegexOption.IGNORE_CASE)
+    private val MEDIA_APP_CONTEXT = Regex(
+        "\\b(youtube|yt music|ytmusic|spotify|netflix|song|songs|music|video|paatu)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val PAYMENT_STRONG_SIGNAL = Regex(
+        "\\b(payment|recharge|upi|gpay|g pay|google pay|phonepe|phone pe|paytm|bhim|bank balance|balance check" +
+            "|rs|rupees?|rupay|rubai|panam|money|paisa|bucks|transfer|bill)\\b|\u20B9",
+        RegexOption.IGNORE_CASE,
+    )
+    private fun isBarePayWithMedia(text: String): Boolean =
+        MEDIA_APP_CONTEXT.containsMatchIn(text) && !PAYMENT_STRONG_SIGNAL.containsMatchIn(text)
     // A message verb: payment words after it are the message itself ("message pannu GPay la panam anuppitten").
     private val MESSAGE_VERB = Regex("\\b(message|msg|text|sollu|tell|bolo|kelu)\\b|\\bnu\\s+anuppu\\b", RegexOption.IGNORE_CASE)
     private val SEARCH_WORDS = Regex("\\b(search|google|thedu|theduu|look up|find)\\b", RegexOption.IGNORE_CASE)
@@ -97,6 +108,7 @@ object Planner {
     fun isPaymentRequest(transcript: String): Boolean {
         val text = transcript.trim()
         if (text.isEmpty() || !PAYMENT_REQUEST.containsMatchIn(text)) return false
+        if (isBarePayWithMedia(text)) return false
         if (BALANCE_QUERY.containsMatchIn(text) || COMPOUND_PAYMENT.containsMatchIn(text)) return true
         return !MESSAGE_VERB.containsMatchIn(text) && !QUOTED_MESSAGE.containsMatchIn(text)
     }
@@ -356,7 +368,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         }
         // Money never moves through Maya, whatever the model planned. A plain message that only
         // mentions paying ("I'll pay you tomorrow nu anuppu") is still allowed.
-        if (transcript != null && PAYMENT_REQUEST.containsMatchIn(transcript)) {
+        if (transcript != null && PAYMENT_REQUEST.containsMatchIn(transcript) && !isBarePayWithMedia(transcript)) {
             // An "ask" alone ("whose current bill?") is not talking to anyone: still a payment request.
             val talking = setOf(PlanStep.WhatsAppMessage::class, PlanStep.Call::class, PlanStep.WhatsAppCall::class, PlanStep.ReplyMessage::class)
             val onlyTalking = steps.any { it::class in talking } && steps.all {

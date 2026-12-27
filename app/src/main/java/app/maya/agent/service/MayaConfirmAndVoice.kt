@@ -135,11 +135,12 @@ internal fun MayaService.runConfirmInteraction(
 ): ConfirmOutcome {
     val isWhatsAppSend = allowAutoSend || prompt.startsWith("[whatsapp] Send to ")
     val canRevise = allowRevise && isWhatsAppSend
-    val voiceGrace = isWhatsAppSend && wantsSpeech && apiKey.isNotEmpty() &&
+    val voiceGrace = wantsSpeech && apiKey.isNotEmpty() &&
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     val cardPrompt = when {
         voiceGrace && canRevise -> "$prompt\n(Say send, cancel, or a change)"
-        voiceGrace -> "$prompt\n(Say send or cancel, or tap below)"
+        voiceGrace && isWhatsAppSend -> "$prompt\n(Say send or cancel, or tap below)"
+        voiceGrace -> "$prompt\n(Say allow or cancel, or tap below)"
         else -> prompt
     }
     val spokenPrompt = if (isWhatsAppSend) {
@@ -169,7 +170,7 @@ internal fun MayaService.runConfirmInteraction(
         if (voiceGrace) {
             var btHeld = audioIO.holdBtMic(this, isCancelled)
             try {
-                audioIO.playTone(AudioIO.Tone.CONFIRM)
+                audioIO.playTone(AudioIO.Tone.CONFIRM, this)
                 val spokenOk = speakBlocking(
                     apiKey = apiKey,
                     text = spokenPrompt,
@@ -194,7 +195,9 @@ internal fun MayaService.runConfirmInteraction(
                     RawLog.log("confirm", "end source=manual_no_speech choice=$choice")
                     return resolveChoice(choice, client, canRevise, epoch)
                 }
-                waitCancelOrAutoSend(overlayCtrl, client, savedContacts, canRevise, epoch) {
+                audioIO.playTone(AudioIO.Tone.LISTEN_START, this)
+                overlayCtrl.showStatus(MayaUiState.LISTENING, "Listening...", if (isWhatsAppSend) "Say send or cancel" else "Say allow or cancel")
+                waitCancelOrAutoSend(overlayCtrl, client, apiKey, savedContacts, canRevise, epoch) {
                     if (btHeld) {
                         audioIO.releaseBtMic(this)
                         btHeld = false
@@ -204,7 +207,7 @@ internal fun MayaService.runConfirmInteraction(
                 if (btHeld) audioIO.releaseBtMic(this)
             }
         } else {
-            audioIO.playTone(AudioIO.Tone.CONFIRM)
+            audioIO.playTone(AudioIO.Tone.CONFIRM, this)
             if (wantsSpeech && apiKey.isNotEmpty() && !isCancelled()) {
                 speechSeq.incrementAndGet()
                 cancelSpeech()
@@ -239,7 +242,7 @@ internal fun MayaService.resolveChoice(choice: ConfirmChoice, client: SarvamClie
             }
             overlay?.setMood(MascotMood.LISTENING)
             vibrateWake(durationMs = 20L, amplitude = 120)
-            audioIO.playTone(AudioIO.Tone.LISTEN_START)
+            audioIO.playTone(AudioIO.Tone.LISTEN_START, this)
             val text = captureAndTranscribe(
                 client = client,
                 savedContacts = emptySet(),
@@ -269,29 +272,48 @@ internal fun MayaService.resolveChoice(choice: ConfirmChoice, client: SarvamClie
 internal fun MayaService.waitCancelOrAutoSend(
     overlayCtrl: OverlayController,
     client: SarvamClient,
+    apiKey: String,
     savedContacts: Set<String>,
     allowRevise: Boolean,
     epoch: Long,
     onMicDone: () -> Unit = {},
 ): ConfirmOutcome {
     val isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) }
-    RawLog.log("confirm_mic", "start maxMs=5500 noSpeechMs=3500")
-    val result = try {
-        audioIO.recordWav(
-            context = this,
-            maxDurationMs = 5_500L,
-            noSpeechTimeoutMs = 3_500L,
-            silenceStopMs = SHORT_SILENCE_STOP_MS,
-            isCancelled = { isCancelled() || !overlayCtrl.isConfirmPending() },
-            onStats = { RawLog.log("confirm_mic_stats", it) },
-            onStop = { reason -> signalMicStopped(reason) },
-        )
+    var audio: AudioIO.RecordResult.Audio? = null
+    var lastResult: AudioIO.RecordResult = AudioIO.RecordResult.NoSpeech
+    try {
+        for (attempt in 1..2) {
+            if (attempt == 2) {
+                if (isCancelled() || !overlayCtrl.isConfirmPending()) break
+                speakBlocking(
+                    apiKey = apiKey,
+                    text = Phrases.YES_OR_NO,
+                    fallbackTone = AudioIO.Tone.CONFIRM,
+                    stopIf = { !overlayCtrl.isConfirmPending() || isCancelled() },
+                    pace = CONFIRM_TTS_PACE,
+                )
+                if (isCancelled() || !overlayCtrl.isConfirmPending()) break
+                audioIO.playTone(AudioIO.Tone.LISTEN_START, this)
+            }
+            RawLog.log("confirm_mic", "start attempt=$attempt maxMs=5500 noSpeechMs=3500")
+            val result = audioIO.recordWav(
+                context = this,
+                maxDurationMs = 5_500L,
+                noSpeechTimeoutMs = 3_500L,
+                silenceStopMs = SHORT_SILENCE_STOP_MS,
+                isCancelled = { isCancelled() || !overlayCtrl.isConfirmPending() },
+                onStats = { RawLog.log("confirm_mic_stats", it) },
+                onStop = { reason -> signalMicStopped(reason) },
+            )
+            lastResult = result
+            audio = result as? AudioIO.RecordResult.Audio
+            val savedWav = audio?.wav?.let { RawLog.saveVoiceAudio("confirm", it) }
+            RawLog.log("confirm_mic", "end attempt=$attempt bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName} pending=${overlayCtrl.isConfirmPending()} wav=$savedWav")
+            if (audio != null || result != AudioIO.RecordResult.NoSpeech || isCancelled() || !overlayCtrl.isConfirmPending()) break
+        }
     } finally {
         onMicDone()
     }
-    val audio = result as? AudioIO.RecordResult.Audio
-    val savedWav = audio?.wav?.let { RawLog.saveVoiceAudio("confirm", it) }
-    RawLog.log("confirm_mic", "end bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName} pending=${overlayCtrl.isConfirmPending()} wav=$savedWav")
     if (!overlayCtrl.isConfirmPending()) {
         val choice = overlayCtrl.awaitConfirmChoice(isCancelled, timeoutMs = 1L)
         RawLog.log("confirm", "end source=tap_during_mic choice=$choice")
@@ -302,8 +324,9 @@ internal fun MayaService.waitCancelOrAutoSend(
         RawLog.log("confirm", "end source=stopped choice=CANCEL")
         return ConfirmOutcome.Deny
     }
-    if (audio == null) {
-        val reason = when (result) {
+    val capturedAudio = audio
+    if (capturedAudio == null) {
+        val reason = when (lastResult) {
             AudioIO.RecordResult.NoSpeech -> "no_speech"
             AudioIO.RecordResult.Failed -> "mic_failed"
             AudioIO.RecordResult.Cancelled -> "cancelled"
@@ -316,7 +339,7 @@ internal fun MayaService.waitCancelOrAutoSend(
     }
     val outcome = runCatching {
         val keyterms = (CONFIRM_KEYTERMS + savedContacts).distinctBy { it.lowercase() }.take(50)
-        val raw = client.transcribe(audio.wav, mode = STT_MODE, keyterms = keyterms)
+        val raw = client.transcribe(capturedAudio.wav, mode = STT_MODE, keyterms = keyterms)
         val (parsed, translatedChars) = parseVoiceConfirmWithIndicGuard(client, raw, allowRevise)
         RawLog.log("confirm_stt", "raw=\"$raw\" translatedChars=$translatedChars outcome=$parsed")
         parsed
@@ -462,7 +485,7 @@ internal fun MayaService.askYesNo(question: String, client: SarvamClient, apiKey
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     val btHeld = if (canHoldBt) audioIO.holdBtMic(this) { stopped.get() } else false
     return try {
-        audioIO.playTone(AudioIO.Tone.CONFIRM)
+        audioIO.playTone(AudioIO.Tone.CONFIRM, this)
         speakBlocking(apiKey, question, fallbackTone = AudioIO.Tone.CONFIRM, stopIf = { stopped.get() }, pace = CONFIRM_TTS_PACE)
         if (stopped.get()) return false
         debugConfirm?.let { answer ->
@@ -506,7 +529,7 @@ internal fun MayaService.listenForYesNo(client: SarvamClient, apiKey: String): V
         maxDurationMs = 6_000L,
         noSpeechTimeoutMs = 6_000L,
         isCancelled = { stopped.get() },
-        onReady = { audioIO.playTone(AudioIO.Tone.LISTEN_START) },
+        onReady = { audioIO.playTone(AudioIO.Tone.LISTEN_START, this) },
         onStats = { RawLog.log("yesno_mic", it) },
         onPcm = { stream.sendAudio(it) },
         onStop = { reason -> signalMicStopped(reason) },

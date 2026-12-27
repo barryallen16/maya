@@ -18,6 +18,7 @@ import app.maya.agent.core.Phrases
 import app.maya.agent.core.ReplyLanguage
 import app.maya.agent.core.ReplyLanguages
 import app.maya.agent.core.Spoken
+import app.maya.agent.core.VoiceConfirm
 import app.maya.agent.sarvam.SarvamClient
 import app.maya.agent.sarvam.SarvamException
 import app.maya.agent.voice.AudioIO
@@ -153,7 +154,7 @@ internal fun MayaService.precacheWakeCue(lang: ReplyLanguage = currentLanguage()
 /** Records one spoken command and runs it. */
 internal fun MayaService.startListening() {
     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-        audioIO.playTone(AudioIO.Tone.ERROR)
+        audioIO.playTone(AudioIO.Tone.ERROR, this)
         Toast.makeText(this, "Grant mic permission in Maya", Toast.LENGTH_SHORT).show()
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         return
@@ -295,7 +296,7 @@ internal fun MayaService.startListening() {
                     rest
                 }
             } catch (e: SarvamException) {
-                if (streamTruncated && streamed != null && e.statusCode != 499 && !stopped.get()) {
+                if (streamTruncated && e.statusCode != 499 && !stopped.get()) {
                     usedStream = true
                     RawLog.log("stt", "rest_retry_failed status=${e.statusCode} keep_stream=true")
                     streamed.text
@@ -314,7 +315,7 @@ internal fun MayaService.startListening() {
                     return@Thread
                 }
             } catch (e: Exception) {
-                if (streamTruncated && streamed != null && !stopped.get()) {
+                if (streamTruncated && !stopped.get()) {
                     usedStream = true
                     RawLog.log("stt", "rest_retry_failed type=${e.javaClass.simpleName} keep_stream=true")
                     streamed.text
@@ -516,7 +517,7 @@ internal fun MayaService.playWakeCue() {
         false
     }
     if (!playedVoice && !isSpeechAborted(expectedSeq) { false }) {
-        audioIO.playTone(AudioIO.Tone.LISTEN_START)
+        audioIO.playTone(AudioIO.Tone.LISTEN_START, this)
     }
     RawLog.log("wake_cue", "voice=$playedVoice ms=${System.currentTimeMillis() - start}")
 }
@@ -590,19 +591,8 @@ internal fun MayaService.formatMessagePreviewSpeech(prompt: String, allowRevise:
     }
 }
 
-internal fun MayaService.formatConfirmForSpeech(prompt: String): String {
-    val lines = prompt.lineSequence()
-        .filter { it.isNotBlank() && !it.startsWith("(risk") }
-        .map { line ->
-            line.replace("\"", "")
-                .replace(Regex("^\\[([^\\]]+)\\]\\s*")) { "${it.groupValues[1]}: " }
-                .trim()
-        }
-        .toList()
-    val joined = lines.joinToString(". ")
-        .replace(Regex("\\b(RecyclerView|LinearLayout|FrameLayout|ViewGroup|TextView|ImageView|ImageButton)\\b"), "item")
-    return if (joined.endsWith("?") || joined.endsWith(".")) joined else "$joined."
-}
+internal fun MayaService.formatConfirmForSpeech(prompt: String): String =
+    VoiceConfirm.formatSpeech(prompt)
 
 internal fun MayaService.isSpeechAborted(expectedSeq: Long?, stopIf: () -> Boolean): Boolean {
     if (stopped.get() || stopIf()) return true
@@ -760,7 +750,7 @@ internal fun MayaService.speakPhrase(
         }
         if (bytes == null || bytes.isEmpty()) {
             RawLog.log("tts_play", "fallbackTone=$fallbackTone chars=${clean.length}")
-            if (fallbackTone != null) audioIO.playTone(fallbackTone)
+            if (fallbackTone != null) audioIO.playTone(fallbackTone, this)
             return false
         }
         val playStart = System.currentTimeMillis()
