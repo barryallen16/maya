@@ -1,8 +1,11 @@
 title: Rapido
 names: rapido
-words: auto, bike taxi
+words: auto, bike taxi, ride, fare, cab
 packages: com.rapido.passenger
+- Always launch Rapido by package name (com.rapido.passenger), never via rapido.bike web URL.
 - Tap "Turn on" for a Location Accuracy dialog, and "Skip" on ride rating sheets.
 - If a promo popup with "Close" (#dismissButton) ignores a tap, use point coordinates or back.
-- Tap "Where do you want to go?", type at least 4 characters in #drop_text, wait for autocomplete, and pick only a matching suggestion.
-- Stop and confirm with the user before tapping "Double tap to book" (#fe_book_now_btn).
+- If pickup location is blank or generic, use the saved home label from Memory/User facts.
+- Tap "Where do you want to go?" or "Where are you going?", type at least 4 characters in #drop_text, wait for autocomplete, and pick only a matching suggestion.
+- When reading fares, report each visible vehicle category and price (Bike, Auto, Cab).
+- Select Cash when digital payments are blocked, and always stop to confirm before tapping "Double tap to book" (#fe_book_now_btn).

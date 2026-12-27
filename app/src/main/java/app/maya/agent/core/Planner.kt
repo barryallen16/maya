@@ -162,6 +162,7 @@ Rules:
 - youtube_search is only for YouTube. For YouTube Music, Spotify, Swiggy, Zomato, Blinkit, Netflix, Maps, Play Store, Chrome and Google App use app_search; for apps without search links (like Google Tasks, Rapido, JioSaavn) use open_app then ui_task.
 - In hints, quote screen labels with single quotes, never double quotes.
 - "About the user" lists places and people the user taught Maya: "veedu"/"home", "office" and relations such as "en friend" mean those (e.g. "veetukku vazhi kaattu" = navigate to the home place). Use them only when the command refers to them.
+- When the user says "home" / "my home" / "என் வீடு" / "வீட்ல", use the home location from "About the user" / "User facts", never a contact name containing "house" or "home".
 - A photo or selfie = open_app camera, then ui_task "switch to the front camera if it is a selfie, then tap the shutter button".
 
 Examples (contact numbers refer to that example's list):
@@ -699,6 +700,10 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         "appadiye", "apdiye", "appadi", "apdi", "appuram", "apram", "ippo", "ipo", "inniki", "innaikku",
         "naalaikku", "enna", "illa", "seri", "sari", "ok", "okay", "konjam", "romba", "podu", "pannu", "sollu",
         "anuppu", "naan", "nee", "enakku", "unakku", "ellam", "hi", "hello", "whatsappla", "msg", "da", "di",
+        "paaru", "paru", "paaka", "paakka", "paathu", "paarthu",
+        "house", "home", "veedu", "veetla", "veetuku", "veetukku",
+        "new", "dont", "don't", "know", "amount",
+        "notification", "notifications", "rapido", "uber", "cmbt", "metro", "koyambedu",
     )
 
     fun selectAppsForPrompt(

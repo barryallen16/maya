@@ -6,8 +6,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.session.MediaSession
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -99,7 +101,8 @@ internal const val LINK_FOREGROUND_MS = 5_000L
 internal const val LINK_SETTLE_MS = 800L
 internal const val PLANNER_MAX_APPS = 160
 internal const val PLAYBACK_CHECK_MS = 3_000L
-internal val PLAY_REQUEST = Regex("\\b(play|podu|paatu|song|songs|video|music)\\b", RegexOption.IGNORE_CASE)
+internal const val MAX_AUTO_SPEECH_CHARS = 240
+internal val PLAY_REQUEST = Regex("\\b(play|podu|paatu|song|songs|video)\\b|\\bplay\\s+music\\b", RegexOption.IGNORE_CASE)
 internal val EVERYDAY_APPS = setOf(
     "com.whatsapp", "com.google.android.youtube", "com.google.android.apps.maps", "com.android.chrome",
     "com.google.android.gm", "com.google.android.dialer", "com.android.contacts", "com.google.android.apps.messaging",
@@ -252,8 +255,69 @@ class MayaService : AccessibilityService() {
     @Volatile
     internal var lastLanguageAtMs = 0L
 
+    @Volatile
+    internal var lastMicEndedAtMs: Long = 0L
+
+    @Volatile
+    private var activeMediaSession: MediaSession? = null
+
     /** Mayura translations of Maya's own lines, for languages whose phrases are not written out. */
     internal val phraseTranslations by lazy { PhraseTranslations.load(File(filesDir, PHRASE_TRANSLATIONS_FILE)) }
+
+    internal val memoryStore by lazy {
+        app.maya.agent.memory.MayaMemoryStore.openAndroid(
+            this,
+            logger = object : app.maya.agent.memory.MemoryLogger {
+                override fun log(event: String, detail: String) {
+                    RawLog.log("mem_$event", detail)
+                }
+            },
+        )
+    }
+
+    internal fun activateInterruptSession() {
+        if (activeMediaSession != null) return
+        runCatching {
+            val session = MediaSession(this, "MayaInterrupt").apply {
+                setCallback(object : MediaSession.Callback() {
+                    override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
+                        val event = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                            mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT)
+                        }
+                        if (event?.action == KeyEvent.ACTION_DOWN) {
+                            when (event.keyCode) {
+                                KeyEvent.KEYCODE_HEADSETHOOK,
+                                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                                KeyEvent.KEYCODE_MEDIA_STOP,
+                                KeyEvent.KEYCODE_MEDIA_PAUSE,
+                                KeyEvent.KEYCODE_MEDIA_NEXT,
+                                -> {
+                                    RawLog.log("interrupt", "source=media_button code=${event.keyCode}")
+                                    stopTask()
+                                    return true
+                                }
+                            }
+                        }
+                        return super.onMediaButtonEvent(mediaButtonIntent)
+                    }
+                })
+                isActive = true
+            }
+            activeMediaSession = session
+        }
+    }
+
+    internal fun releaseInterruptSession() {
+        val ms = activeMediaSession ?: return
+        activeMediaSession = null
+        runCatching {
+            ms.isActive = false
+            ms.release()
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -268,6 +332,10 @@ class MayaService : AccessibilityService() {
         val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
         val borderless = prefs.getBoolean(MainActivity.KEY_MASCOT_BORDERLESS, false)
         overlay = OverlayController(this).also { ctrl ->
+            ctrl.onStatusPillTap = {
+                RawLog.log("interrupt", "source=status_pill")
+                stopTask()
+            }
             ctrl.showMascot(initialBorderless = borderless) { onMascotTapped() }
         }
         wakeEnabled = prefs.getBoolean(MainActivity.KEY_WAKE_WORD, false)
@@ -693,9 +761,15 @@ class MayaService : AccessibilityService() {
             else -> MascotMood.ERROR
         }
         val stopsNow = stopCount.get()
+        val (pillState, pillTitle, pillHideMs) = when (result.status) {
+            "done" -> Triple(MayaUiState.DONE, result.summary.ifBlank { "Done" }, 1_800L)
+            "stopped" -> Triple(MayaUiState.STOPPED, "Stopped", 1_200L)
+            "ask" -> Triple(MayaUiState.LISTENING, "Waiting for answer...", 0L)
+            else -> Triple(MayaUiState.ERROR, result.summary.ifBlank { result.status }, 2_500L)
+        }
         mainHandler.post {
             ctx.overlay?.setMood(mood, autoResetMs = 2_500L)
-            Toast.makeText(this, "${result.status}: ${result.summary}", Toast.LENGTH_SHORT).show()
+            ctx.overlay?.showStatus(pillState, pillTitle, "", autoHideMs = pillHideMs)
             onFinished?.invoke(result)
             if (autoListen) {
                 mainHandler.postDelayed({
@@ -716,10 +790,12 @@ class MayaService : AccessibilityService() {
                 if (stopCount.get() == stopsNow && !running.get() && !recording.get() && !transcribing.get() && !stopped.get()) {
                     openFollowUpWindow(ctx.followUpDepth)
                 } else {
+                    releaseInterruptSession()
                     resumeWakeWordIfIdle()
                 }
             }, FOLLOW_UP_DELAY_MS)
         } else {
+            releaseInterruptSession()
             resumeWakeWordIfIdle()
         }
     }
@@ -800,11 +876,13 @@ class MayaService : AccessibilityService() {
         audioIO.stopRecording()
         audioIO.stopPlayback()
         audioIO.releaseBtMic(this)
+        releaseInterruptSession()
         activeClient?.cancel()
         cancelSpeech()
         activeStreamStt?.close()
         overlay?.cancelConfirm()
         overlay?.setMood(MascotMood.PUFF, autoResetMs = 2_000L)
+        overlay?.showStatus(MayaUiState.STOPPED, "Stopped", "", autoHideMs = 1_200L)
         if (!wakeEnabled) stopMicForeground()
         resumeWakeWordIfIdle()
     }
@@ -817,9 +895,11 @@ class MayaService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN &&
+        if ((event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_HEADSETHOOK) &&
+            event.action == KeyEvent.ACTION_DOWN &&
             (running.get() || recording.get() || transcribing.get() || overlay?.isConfirmPending() == true || audioIO.isPlaying() || activeStreamTts != null)
         ) {
+            RawLog.log("interrupt", "source=key code=${event.keyCode}")
             stopTask()
         }
         return super.onKeyEvent(event)
@@ -827,6 +907,8 @@ class MayaService : AccessibilityService() {
 
     override fun onDestroy() {
         stopTask()
+        releaseInterruptSession()
+        runCatching { memoryStore.close() }
         audioIO.releaseBtMic(this)
         wakeDetector?.stop()
         wakeDetector = null

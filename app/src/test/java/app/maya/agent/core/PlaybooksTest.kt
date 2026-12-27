@@ -103,4 +103,16 @@ class PlaybooksTest {
         assertEquals(1, combined.all.count { "com.rapido.passenger" in it.packages })
         assertEquals(listOf("Confirm before booking."), combined.all.first { "com.rapido.passenger" in it.packages }.notes)
     }
+
+    @Test
+    fun loadsLocationAccuracyYoutubeMusicGoogleTasksAndRapidoPlaybooks() {
+        val files = File("src/main/assets/playbooks").listFiles { f -> f.name.endsWith(".txt") }.orEmpty()
+        val books = Playbooks(files.mapNotNull { Playbooks.parse(it.nameWithoutExtension, it.readText()) })
+        val locPrompt = books.forPrompt("find route on rapido", "com.google.android.gms")
+        assertNotNull(locPrompt)
+        assertTrue(locPrompt!!.contains("Turn on"))
+        assertTrue(books.forPrompt("open youtube music", "app.morphe.android.apps.youtube.music") != null)
+        assertTrue(books.forPrompt("packing list", "com.google.android.apps.tasks") != null)
+        assertTrue(books.forPrompt("book ride", "com.rapido.passenger")!!.contains("Cash"))
+    }
 }

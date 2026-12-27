@@ -1,0 +1,7 @@
+title: Google Tasks
+names: google tasks, tasks, packing list, checklist
+words: tasks, checklist, packing, todo, to do, list
+packages: com.google.android.apps.tasks
+- Read visible task items clearly aloud one by one.
+- Never check off an item until the user confirms they have it or finished it.
+- Tap the circular checkbox next to the confirmed item only.

@@ -270,6 +270,8 @@ internal fun MayaService.placeCall(contact: ContactEntry): LoopResult {
     val canCall = checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
     val intent = Intent(if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL, uri)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val habit = memoryStore.getContactHabit(contact.name)
+    if (habit != null) RawLog.log("mem_habit", "hit=$habit")
     startActivity(intent)
     audioIO.releaseBtMic(this)
     wakeDetector?.pause()
@@ -311,6 +313,23 @@ internal fun MayaService.sendWhatsApp(number: String, body: String, name: String
         RawLog.log("direct", "whatsapp send tapped sent=$sent")
         if (sent) {
             rememberPerson(name)
+            memoryStore.markCompanionMessaged(name)
+            val remaining = memoryStore.getUnmessagedCompanions()
+                .filterNot { it.equals(name, ignoreCase = true) }
+            if (remaining.isNotEmpty()) {
+                val nextFriend = remaining.first()
+                val prompt = if (turnLanguage == app.maya.agent.core.ReplyLanguages.ENGLISH) {
+                    "Message sent. What about $nextFriend? Should I message them too?"
+                } else {
+                    "Message அனுப்பியாச்சு. $nextFriend-க்கு message அனுப்பணுமா?"
+                }
+                flowState = app.maya.agent.core.FlowState.ClarifyingPlan(
+                    question = nextFriend,
+                    originalUtterance = "message $nextFriend",
+                )
+                speakBlocking(apiKey, prompt, localize = false)
+                return LoopResult("ask", 1, "Ask about $nextFriend")
+            }
             speakBlocking(apiKey, "Message அனுப்பியாச்சு.", cacheKey = "msg_sent")
             return LoopResult("done", 1, "Message sent")
         }

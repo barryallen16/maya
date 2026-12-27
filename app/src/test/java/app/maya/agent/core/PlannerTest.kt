@@ -531,4 +531,21 @@ class PlannerPlainOpenTest {
         assertTrue(recentCalls.steps.none { it is PlanStep.ReadMessages })
         assertTrue(recentCalls.steps.single() is PlanStep.UiTask)
     }
+
+    @Test
+    fun ignoresTamilVerbsAndHomeWordsInContactCandidates() {
+        val contacts = listOf(
+            ContactEntry("Paaru", "9999990001"),
+            ContactEntry("Rani Viji New House", "9999990002"),
+            ContactEntry("Vikram", "9999990003"),
+        )
+        val notifMatches = Planner.contactCandidates(listOf("Enna notification irukkunnu paaru."), contacts)
+        assertTrue(notifMatches.none { it.contact.name == "Paaru" })
+
+        val homeMatches = Planner.contactCandidates(listOf("how long to my new house"), contacts)
+        assertTrue(homeMatches.none { it.contact.name == "Rani Viji New House" })
+
+        val realMatches = Planner.contactCandidates(listOf("Vikram-kku message pannu"), contacts)
+        assertEquals(listOf("Vikram"), realMatches.map { it.contact.name })
+    }
 }

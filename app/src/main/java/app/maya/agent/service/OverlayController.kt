@@ -58,6 +58,17 @@ enum class ConfirmChoice {
     REPLY,
 }
 
+enum class MayaUiState {
+    IDLE,
+    LISTENING,
+    THINKING,
+    SPEAKING,
+    CONFIRM,
+    DONE,
+    ERROR,
+    STOPPED,
+}
+
 class OverlayController(private val service: AccessibilityService) {
     private val windowManager = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -77,7 +88,23 @@ class OverlayController(private val service: AccessibilityService) {
     private var traceView: LinearLayout? = null
 
     @Volatile
+    private var traceDot: View? = null
+
+    @Volatile
     private var traceText: TextView? = null
+
+    @Volatile
+    private var traceCaption: TextView? = null
+
+    @Volatile
+    private var traceParams: WindowManager.LayoutParams? = null
+
+    @Volatile
+    private var currentUiState: MayaUiState = MayaUiState.IDLE
+
+    @Volatile
+    var onStatusPillTap: (() -> Unit)? = null
+
     private var hideTraceRunnable: Runnable? = null
     private var resetMoodRunnable: Runnable? = null
     private var restMoodRunnable: Runnable? = null
@@ -145,22 +172,51 @@ class OverlayController(private val service: AccessibilityService) {
         }
     }
 
-    fun showModelTrace(text: String, autoHideMs: Long = 6_000L) {
-        if (destroyed || text.isBlank()) return
+    fun showStatus(
+        state: MayaUiState,
+        title: String,
+        caption: String = "",
+        autoHideMs: Long = 0L,
+    ) {
+        if (destroyed) return
         mainHandler.post {
             if (destroyed) return@post
             hideTraceRunnable?.let { mainHandler.removeCallbacks(it) }
             hideTraceRunnable = null
+            currentUiState = state
+            if (state == MayaUiState.IDLE || title.isBlank()) {
+                removeTraceView()
+                return@post
+            }
             val metrics = windowManager.currentWindowMetrics
-            val topInset = metrics.windowInsets.getInsetsIgnoringVisibility(
-                WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout(),
-            ).top
+            val navInset = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout(),
+            ).bottom
+            val dotColor = service.getColor(
+                when (state) {
+                    MayaUiState.LISTENING, MayaUiState.DONE -> R.color.maya_cream_btn
+                    MayaUiState.THINKING -> R.color.maya_focus_border
+                    MayaUiState.SPEAKING, MayaUiState.CONFIRM -> R.color.maya_cream
+                    MayaUiState.ERROR -> R.color.maya_pink
+                    MayaUiState.STOPPED, MayaUiState.IDLE -> R.color.maya_muted
+                },
+            )
+            val touchable = state == MayaUiState.LISTENING ||
+                state == MayaUiState.THINKING ||
+                state == MayaUiState.SPEAKING
+            val flags = if (touchable) {
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            } else {
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+            }
             if (traceView == null) {
                 val dot = View(service).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
-                        setColor(service.getColor(R.color.maya_cream_btn))
+                        setColor(dotColor)
                     }
                     layoutParams = LinearLayout.LayoutParams(
                         dp(MayaTokens.DOT_SIZE),
@@ -169,58 +225,94 @@ class OverlayController(private val service: AccessibilityService) {
                         marginEnd = dp(MayaTokens.SPACE_2)
                     }
                 }
-                val label = TextView(service).apply {
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_CAPTION)
-                    letterSpacing = 0.02f
+                val titleView = TextView(service).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
                     typeface = service.resources.getFont(R.font.space_grotesk_medium)
                     setTextColor(service.getColor(R.color.maya_cream))
                     isSingleLine = true
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+                val captionView = TextView(service).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_CAPTION)
+                    typeface = service.resources.getFont(R.font.dm_sans_medium)
+                    setTextColor(service.getColor(R.color.maya_muted))
+                    isSingleLine = true
                     ellipsize = TextUtils.TruncateAt.START
+                    visibility = View.GONE
+                }
+                val textCol = LinearLayout(service).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(titleView)
+                    addView(captionView)
                 }
                 val pill = LinearLayout(service).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
                     setPadding(
-                        dp(MayaTokens.SPACE_3),
+                        dp(MayaTokens.SPACE_4),
                         dp(MayaTokens.SPACE_2),
-                        dp(MayaTokens.SPACE_3),
+                        dp(MayaTokens.SPACE_4),
                         dp(MayaTokens.SPACE_2),
                     )
-                    elevation = dp(MayaTokens.SPACE_2).toFloat()
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    elevation = dp(MayaTokens.SPACE_3).toFloat()
                     background = GradientDrawable().apply {
-                        setColor((service.getColor(R.color.maya_surface) and 0x00FFFFFF) or 0xEB000000.toInt())
+                        setColor((service.getColor(R.color.maya_surface) and 0x00FFFFFF) or 0xF0000000.toInt())
                         cornerRadius = dp(MayaTokens.RADIUS_PILL).toFloat()
                         setStroke(dp(1), service.getColor(R.color.maya_focus_border))
                     }
                     addView(dot)
-                    addView(label)
+                    addView(textCol)
+                    setOnClickListener {
+                        if (currentUiState == MayaUiState.LISTENING ||
+                            currentUiState == MayaUiState.THINKING ||
+                            currentUiState == MayaUiState.SPEAKING
+                        ) {
+                            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            onStatusPillTap?.invoke()
+                        }
+                    }
                 }
-                val maxWidth = (metrics.bounds.width() - dp(MayaTokens.SPACE_8)).coerceAtLeast(dp(160))
+                val maxWidth = (metrics.bounds.width() - dp(MayaTokens.SPACE_8))
+                    .coerceAtMost(dp(MayaTokens.MAX_WIDTH_OVERLAY_DP))
+                    .coerceAtLeast(dp(180))
+                titleView.maxWidth = maxWidth - dp(MayaTokens.SPACE_12)
+                captionView.maxWidth = maxWidth - dp(MayaTokens.SPACE_12)
                 val params = WindowManager.LayoutParams(
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.WRAP_CONTENT,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    flags,
                     PixelFormat.TRANSLUCENT,
                 ).apply {
-                    gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                    y = topInset + dp(MayaTokens.SPACE_2)
+                    gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                    y = navInset + dp(MayaTokens.SPACE_5)
                 }
-                label.maxWidth = maxWidth - dp(MayaTokens.SPACE_10)
                 runCatching {
                     windowManager.addView(pill, params)
                     traceView = pill
-                    traceText = label
+                    traceDot = dot
+                    traceText = titleView
+                    traceCaption = captionView
+                    traceParams = params
                 }
+            } else {
+                traceParams?.let { p ->
+                    if (p.flags != flags) {
+                        p.flags = flags
+                        runCatching { windowManager.updateViewLayout(traceView, p) }
+                    }
+                }
+                (traceDot?.background as? GradientDrawable)?.setColor(dotColor)
             }
-            traceText?.text = text
+            traceText?.text = title
+            val cleanCaption = caption.trim()
+            traceCaption?.text = cleanCaption
+            traceCaption?.visibility = if (cleanCaption.isNotEmpty()) View.VISIBLE else View.GONE
             traceView?.visibility = if (gestureHideCount.get() > 0) View.INVISIBLE else View.VISIBLE
             if (autoHideMs > 0L) {
                 val r = Runnable {
                     removeTraceView()
+                    currentUiState = MayaUiState.IDLE
                     hideTraceRunnable = null
                 }
                 hideTraceRunnable = r
@@ -229,11 +321,22 @@ class OverlayController(private val service: AccessibilityService) {
         }
     }
 
+    fun showModelTrace(text: String, autoHideMs: Long = 6_000L) {
+        if (destroyed || text.isBlank()) return
+        if (currentUiState == MayaUiState.LISTENING || currentUiState == MayaUiState.SPEAKING) return
+        if (currentUiState == MayaUiState.THINKING) {
+            showStatus(MayaUiState.THINKING, traceText?.text?.toString().orEmpty().ifBlank { "Thinking..." }, text, autoHideMs = 0L)
+            return
+        }
+        showStatus(MayaUiState.THINKING, text, "", autoHideMs = autoHideMs)
+    }
+
     fun clearModelTrace() {
         if (destroyed) return
         mainHandler.post {
             hideTraceRunnable?.let { mainHandler.removeCallbacks(it) }
             hideTraceRunnable = null
+            currentUiState = MayaUiState.IDLE
             removeTraceView()
         }
     }
@@ -611,7 +714,10 @@ class OverlayController(private val service: AccessibilityService) {
         traceView?.let { view ->
             runCatching { windowManager.removeView(view) }
             traceView = null
+            traceDot = null
             traceText = null
+            traceCaption = null
+            traceParams = null
         }
     }
 

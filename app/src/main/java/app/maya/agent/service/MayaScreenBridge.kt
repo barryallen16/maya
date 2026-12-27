@@ -80,6 +80,13 @@ internal fun MayaService.runScreenAgent(
     // The planner already put the right screen in front; guessing an app from the goal's
     // words ("home", "search") would only move away from it.
     if (!plannerPreparedScreen) preOpenTargetApp(effectiveGoal, currentExecutor, routingContacts)
+    val memHint = app.maya.agent.memory.MemoryPromptBuilder.buildFromStore(
+        store = memoryStore,
+        query = effectiveGoal,
+        appPkg = currentExecutor.currentPackageName(),
+        maxChars = 300,
+    )
+    val goalWithMemory = if (!memHint.isNullOrBlank()) "$effectiveGoal\n$memHint" else effectiveGoal
 
     var liveNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
     val runtime = object : AgentRuntime {
@@ -261,7 +268,7 @@ internal fun MayaService.runScreenAgent(
             screenHeight = ctx.screenHeight,
             settleMs = 350L,
             onEvent = { RawLog.log("agent", it.replace(OPEN_EVENT_REGEX, "Open")) },
-        ).run(effectiveGoal)
+        ).run(goalWithMemory)
     } finally {
         callPreApproved = false
     }

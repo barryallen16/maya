@@ -105,8 +105,27 @@ class MainActivity : Activity() {
     private lateinit var settingsContactsChip: TextView
     private lateinit var settingsMessagesChip: TextView
     private lateinit var settingsLangButton: Button
+    private var settingsSummaryText: TextView? = null
+    private var settingsA11yBtn: Button? = null
+    private var settingsMicBtn: Button? = null
+    private var settingsContactsBtn: Button? = null
+    private var settingsContactsSub: TextView? = null
+    private var settingsMessagesBtn: Button? = null
+    private var settingsNotifChip: TextView? = null
+    private var settingsNotifBtn: Button? = null
+    private var settingsExactChip: TextView? = null
+    private var settingsExactBtn: Button? = null
+    private var settingsBatteryChip: TextView? = null
+    private var settingsBatteryBtn: Button? = null
+    private var chimeToggleBtn: Button? = null
     private var wakeToggleBtn: Button? = null
     private var borderToggleBtn: Button? = null
+    private var localMemoryStore: app.maya.agent.memory.MayaMemoryStore? = null
+
+    private fun memoryStoreForUi(): app.maya.agent.memory.MayaMemoryStore {
+        MayaService.instance?.memoryStore?.let { return it }
+        return localMemoryStore ?: app.maya.agent.memory.MayaMemoryStore.openAndroid(this).also { localMemoryStore = it }
+    }
 
     private var showingSettings = false
     private var isTaskRunning = false
@@ -507,7 +526,12 @@ class MainActivity : Activity() {
         col.addView(header)
 
         val setupCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
-        setupCard.addView(sectionHeading("Setup", colorCream))
+        settingsSummaryText = bodyText("Required: 0/3 active  ·  Optional: 0/0 active", colorAccent, true).apply {
+            setPadding(dp(MayaTokens.SPACE_1), 0, dp(MayaTokens.SPACE_1), dp(MayaTokens.SPACE_3))
+        }
+        col.addView(settingsSummaryText)
+
+        setupCard.addView(sectionHeading("Required setup", colorCream))
         settingsKeyChip = stateChip(colorMuted, colorSurfaceHi)
         val keyLabelId = View.generateViewId()
         setupCard.addView(labeledStateRow("Sarvam API key", settingsKeyChip, colorCream, MayaTokens.SPACE_2, keyLabelId))
@@ -520,18 +544,20 @@ class MainActivity : Activity() {
         })
         settingsA11yChip = stateChip(colorMuted, colorSurfaceHi)
         setupCard.addView(labeledStateRow("Accessibility service", settingsA11yChip, colorCream, MayaTokens.SPACE_4))
-        setupCard.addView(styledPillButton("Open Accessibility settings", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
+        settingsA11yBtn = styledPillButton("Open Accessibility settings", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        })
+        }
+        setupCard.addView(settingsA11yBtn)
         settingsMicChip = stateChip(colorMuted, colorSurfaceHi)
         setupCard.addView(labeledStateRow("Microphone access", settingsMicChip, colorCream, MayaTokens.SPACE_4))
-        setupCard.addView(styledPillButton("Allow microphone", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
+        settingsMicBtn = styledPillButton("Allow microphone", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(SetupPermissions.MICROPHONE.toTypedArray(), REQ_MIC)
             } else {
                 Toast.makeText(this@MainActivity, "Microphone already allowed", Toast.LENGTH_SHORT).show()
             }
-        })
+        }
+        setupCard.addView(settingsMicBtn)
         col.addView(setupCard)
 
         val voiceCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
@@ -566,6 +592,30 @@ class MainActivity : Activity() {
         wakeRow.addView(wakeCol)
         wakeRow.addView(wakeToggleBtn)
         voiceCard.addView(wakeRow)
+
+        val chimeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(MayaTokens.SPACE_2), 0, dp(MayaTokens.SPACE_2))
+        }
+        val chimeCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(MayaTokens.SPACE_3)
+            }
+        }
+        chimeCol.addView(bodyText("Fast wake chime", colorCream, true))
+        chimeCol.addView(captionText("On: 120ms chime. Off: spoken cue.", colorMuted))
+        val useVoiceCueNow = prefs.getBoolean(KEY_VOICE_WAKE_CUE, false)
+        chimeToggleBtn = styledPillButton("On", colorPrimaryContainer, colorAccent, colorAccent, 0, fullWidth = false, minWidthDp = 80) {
+            val nextVoiceCue = !prefs.getBoolean(KEY_VOICE_WAKE_CUE, false)
+            prefs.edit().putBoolean(KEY_VOICE_WAKE_CUE, nextVoiceCue).apply()
+            refreshStatus()
+        }
+        applyToggleAppearance(chimeToggleBtn!!, "Fast wake chime", !useVoiceCueNow)
+        chimeRow.addView(chimeCol)
+        chimeRow.addView(chimeToggleBtn)
+        voiceCard.addView(chimeRow)
 
         val borderRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -643,48 +693,62 @@ class MainActivity : Activity() {
         val permCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
         permCard.addView(sectionHeading("Optional permissions", colorCream))
         settingsContactsChip = stateChip(colorMuted, colorSurfaceHi)
-        permCard.addView(labeledStateRow("Phonebook matching", settingsContactsChip, colorCream, MayaTokens.SPACE_2))
-        permCard.addView(styledPillButton("Allow contacts & calls", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
+        permCard.addView(labeledStateRow("Contacts & calls", settingsContactsChip, colorCream, MayaTokens.SPACE_2))
+        settingsContactsSub = captionText("Matches names, places calls, and answers by voice.", colorMuted)
+        permCard.addView(settingsContactsSub)
+        settingsContactsBtn = styledPillButton("Allow contacts & calls", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
             val missing = SetupPermissions.missing(SetupPermissions.CONTACTS_AND_CALLS) {
                 checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
             }
             if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), REQ_CONTACTS)
-            else Toast.makeText(this@MainActivity, "Already allowed", Toast.LENGTH_SHORT).show()
-        })
+            else Toast.makeText(this@MainActivity, "All 3 active", Toast.LENGTH_SHORT).show()
+        }
+        permCard.addView(settingsContactsBtn)
+
         settingsMessagesChip = stateChip(colorMuted, colorSurfaceHi)
-        permCard.addView(labeledStateRow("Read and reply to messages", settingsMessagesChip, colorCream, MayaTokens.SPACE_4))
-        permCard.addView(styledPillButton("Allow message access", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
+        permCard.addView(labeledStateRow("Read & reply to messages", settingsMessagesChip, colorCream, MayaTokens.SPACE_4))
+        settingsMessagesBtn = styledPillButton("Allow message access", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
             if (MessageListener.isGranted(this@MainActivity)) {
-                Toast.makeText(this@MainActivity, "Already allowed", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Already active", Toast.LENGTH_SHORT).show()
             } else {
                 MessageListener.openAccessSettings(this@MainActivity)
             }
-        })
+        }
+        permCard.addView(settingsMessagesBtn)
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permCard.addView(styledPillButton("Allow reminder notifications", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_3) {
+            settingsNotifChip = stateChip(colorMuted, colorSurfaceHi)
+            permCard.addView(labeledStateRow("Reminder notifications", settingsNotifChip!!, colorCream, MayaTokens.SPACE_4))
+            settingsNotifBtn = styledPillButton("Allow reminder notifications", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
                 val missing = SetupPermissions.missing(SetupPermissions.NOTIFICATIONS) {
                     checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
                 }
-                if (missing.isEmpty()) Toast.makeText(this@MainActivity, "Already allowed", Toast.LENGTH_SHORT).show()
+                if (missing.isEmpty()) Toast.makeText(this@MainActivity, "Already active", Toast.LENGTH_SHORT).show()
                 else requestPermissions(missing.toTypedArray(), REQ_NOTIFICATIONS)
-            })
+            }
+            permCard.addView(settingsNotifBtn)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            permCard.addView(styledPillButton("Allow exact reminder times", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+            settingsExactChip = stateChip(colorMuted, colorSurfaceHi)
+            permCard.addView(labeledStateRow("Exact reminder times", settingsExactChip!!, colorCream, MayaTokens.SPACE_4))
+            settingsExactBtn = styledPillButton("Allow exact reminder times", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
                 val alarms = getSystemService(android.app.AlarmManager::class.java)
                 if (alarms?.canScheduleExactAlarms() == true) {
-                    Toast.makeText(this@MainActivity, "Already allowed", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Already active", Toast.LENGTH_SHORT).show()
                 } else {
                     runCatching {
                         startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
                     }
                 }
-            })
+            }
+            permCard.addView(settingsExactBtn)
         }
-        permCard.addView(styledPillButton("Allow screen-off listening (Battery)", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+        settingsBatteryChip = stateChip(colorMuted, colorSurfaceHi)
+        permCard.addView(labeledStateRow("Screen-off listening (Battery)", settingsBatteryChip!!, colorCream, MayaTokens.SPACE_4))
+        settingsBatteryBtn = styledPillButton("Allow battery exemption", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
             val pm = getSystemService(android.os.PowerManager::class.java)
             if (pm?.isIgnoringBatteryOptimizations(packageName) == true) {
-                Toast.makeText(this@MainActivity, "Already allowed", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@MainActivity, "Already active", Toast.LENGTH_SHORT).show()
             } else {
                 runCatching {
                     startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
@@ -692,8 +756,40 @@ class MainActivity : Activity() {
                     runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
                 }
             }
-        })
+        }
+        permCard.addView(settingsBatteryBtn)
         col.addView(permCard)
+
+        val memoryCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
+        memoryCard.addView(sectionHeading("Memory and trip context", colorCream))
+        val homeLabelVal = runCatching { memoryStoreForUi().getFact("home_label")?.value.orEmpty() }.getOrDefault("")
+        val homeInput = styledInput("Home location label (e.g. Anna Nagar)", homeLabelVal, password = false, contentDesc = "Home location label")
+        memoryCard.addView(homeInput)
+        val companionsVal = runCatching { memoryStoreForUi().getTripCompanions().joinToString(", ") }.getOrDefault("")
+        val companionsInput = styledInput("Trip companions (e.g. Naga, Vikram, Akash)", companionsVal, password = false, contentDesc = "Trip companions").apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(MayaTokens.SPACE_2)
+            }
+        }
+        memoryCard.addView(companionsInput)
+        memoryCard.addView(styledPillButton("Save memory", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+            val store = memoryStoreForUi()
+            val home = homeInput.text.toString().trim()
+            if (home.isNotEmpty()) store.putFact("home_label", home, "profile")
+            val friends = companionsInput.text.toString().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            if (friends.isNotEmpty()) {
+                store.clearContext(app.maya.agent.memory.MemoryLimits.DEFAULT_TRIP_CONTEXT_ID)
+                store.setTripCompanions(friends)
+            }
+            Toast.makeText(this@MainActivity, "Memory saved", Toast.LENGTH_SHORT).show()
+        })
+        memoryCard.addView(styledPillButton("Clear memory", colorSurfaceHi, colorPink, colorPink, MayaTokens.SPACE_1) {
+            memoryStoreForUi().clearAll()
+            homeInput.setText("")
+            companionsInput.setText("")
+            Toast.makeText(this@MainActivity, "Memory cleared", Toast.LENGTH_SHORT).show()
+        })
+        col.addView(memoryCard)
 
         val logsCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
         logsCard.addView(sectionHeading("Troubleshooting", colorCream))
@@ -797,22 +893,85 @@ class MainActivity : Activity() {
         val hasKey = SecretStore.hasApiKey(this)
         val hasA11y = MayaService.instance != null
         val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        val hasContacts = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        val contactsStatus = SetupPermissions.contactsStatus {
+            checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+        }
         val hasMessages = MessageListener.isGranted(this)
+        val hasNotif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        val hasExact = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() == true
+        } else {
+            true
+        }
+        val hasBattery = getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true
         val wakeOn = prefs.getBoolean(KEY_WAKE_WORD, false)
+        val useVoiceCue = prefs.getBoolean(KEY_VOICE_WAKE_CUE, false)
         val borderless = prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
         val langPref = prefs.getString(KEY_REPLY_LANGUAGE, ReplyLanguages.AUTO).orEmpty()
 
         val doneCount = listOf(hasKey, hasA11y, hasMic).count { it }
         val allReady = doneCount == 3
+        val optStates = buildList {
+            add(contactsStatus.allGranted)
+            add(hasMessages)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(hasNotif)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(hasExact)
+            add(hasBattery)
+        }
+        settingsSummaryText?.text = SetupPermissions.statusSummary(doneCount, 3, optStates.count { it }, optStates.size)
 
-        updateChip(settingsKeyChip, if (hasKey) "Saved" else "Needed", hasKey, colorAccent, colorPink, colorPrimaryContainer, colorPinkContainer)
-        updateChip(settingsA11yChip, if (hasA11y) "On" else "Off", hasA11y, colorAccent, colorPink, colorPrimaryContainer, colorPinkContainer)
-        updateChip(settingsMicChip, if (hasMic) "Allowed" else "Needed", hasMic, colorAccent, colorPink, colorPrimaryContainer, colorPinkContainer)
-        updateChip(settingsContactsChip, if (hasContacts) "On-device" else "Optional", hasContacts, colorAccent, colorMuted, colorPrimaryContainer, colorSurfaceHi)
-        updateChip(settingsMessagesChip, if (hasMessages) "On" else "Optional", hasMessages, colorAccent, colorMuted, colorPrimaryContainer, colorSurfaceHi)
+        fun stylePermButton(btn: Button?, active: Boolean, activeLabel: String, missingLabel: String) {
+            btn ?: return
+            btn.text = if (active) activeLabel else missingLabel
+            btn.setTextColor(if (active) colorMuted else colorInk)
+            setPillColor(btn, if (active) colorSurfaceHi else colorAccent)
+        }
+
+        updateChip(settingsKeyChip, if (hasKey) "Active" else "Needed", hasKey, colorAccent, colorPink, colorPrimaryContainer, colorPinkContainer)
+        updateChip(settingsA11yChip, if (hasA11y) "Active" else "Off", hasA11y, colorAccent, colorPink, colorPrimaryContainer, colorPinkContainer)
+        updateChip(settingsMicChip, if (hasMic) "Active" else "Needed", hasMic, colorAccent, colorPink, colorPrimaryContainer, colorPinkContainer)
+        stylePermButton(settingsA11yBtn, hasA11y, "Manage Accessibility", "Enable Accessibility")
+        stylePermButton(settingsMicBtn, hasMic, "Microphone active", "Allow microphone")
+
+        updateChip(
+            settingsContactsChip,
+            contactsStatus.label,
+            contactsStatus.allGranted,
+            colorAccent,
+            if (contactsStatus.grantedCount > 0) colorCream else colorMuted,
+            colorPrimaryContainer,
+            colorSurfaceHi,
+        )
+        settingsContactsSub?.text = if (contactsStatus.missingLabels.isEmpty()) {
+            "Contacts, phone calls, and voice answer are active."
+        } else {
+            "Missing: ${contactsStatus.missingLabels.joinToString(", ")}"
+        }
+        stylePermButton(
+            settingsContactsBtn,
+            contactsStatus.allGranted,
+            "All 3 active",
+            if (contactsStatus.grantedCount > 0) "Fix missing" else "Allow contacts & calls",
+        )
+
+        updateChip(settingsMessagesChip, if (hasMessages) "Active" else "Off", hasMessages, colorAccent, colorMuted, colorPrimaryContainer, colorSurfaceHi)
+        stylePermButton(settingsMessagesBtn, hasMessages, "Message access active", "Allow message access")
+
+        settingsNotifChip?.let { updateChip(it, if (hasNotif) "Active" else "Off", hasNotif, colorAccent, colorMuted, colorPrimaryContainer, colorSurfaceHi) }
+        stylePermButton(settingsNotifBtn, hasNotif, "Notifications active", "Allow reminder notifications")
+
+        settingsExactChip?.let { updateChip(it, if (hasExact) "Active" else "Off", hasExact, colorAccent, colorMuted, colorPrimaryContainer, colorSurfaceHi) }
+        stylePermButton(settingsExactBtn, hasExact, "Exact alarms active", "Allow exact reminder times")
+
+        settingsBatteryChip?.let { updateChip(it, if (hasBattery) "Active" else "Off", hasBattery, colorAccent, colorPink, colorPrimaryContainer, colorPinkContainer) }
+        stylePermButton(settingsBatteryBtn, hasBattery, "Battery exemption active", "Allow battery exemption")
 
         wakeToggleBtn?.let { applyToggleAppearance(it, "Hey Maya wake word", wakeOn) }
+        chimeToggleBtn?.let { applyToggleAppearance(it, "Fast wake chime", !useVoiceCue) }
         borderToggleBtn?.let { applyToggleAppearance(it, "Mascot white border", !borderless) }
         settingsLangButton.text = "Reply language: " + languageLabel(langPref)
 
@@ -1476,6 +1635,7 @@ class MainActivity : Activity() {
         const val KEY_TRUSTED_CONTACTS = "trusted_contacts"
         const val KEY_MASCOT_BORDERLESS = "mascot_borderless"
         const val KEY_WAKE_WORD = "wake_word_enabled"
+        const val KEY_VOICE_WAKE_CUE = "voice_wake_cue"
         const val KEY_EXTRA_SENSITIVE_APPS = "extra_sensitive_apps"
         const val KEY_REPLY_LANGUAGE = "reply_language"
     }

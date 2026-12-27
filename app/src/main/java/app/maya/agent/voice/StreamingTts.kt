@@ -66,6 +66,7 @@ class StreamingTts(
         languageCode: String = SarvamClient.DEFAULT_TTS_LANGUAGE,
         speaker: String? = SarvamClient.DEFAULT_SPEAKER,
         pace: Double = 1.0,
+        btPreRollMs: Int = 0,
         isCancelled: () -> Boolean = { false },
         beforeFirstAudio: () -> Unit = {},
     ): Result {
@@ -130,7 +131,12 @@ class StreamingTts(
                             opened.play()
                         }
                         firstAudioMs = System.currentTimeMillis() - start
-                        onLog?.invoke("first_audio ms=$firstAudioMs rate=$rate")
+                        onLog?.invoke("first_audio ms=$firstAudioMs rate=$rate preRollMs=$btPreRollMs")
+                        val preRollLen = preRollBytes(rate, btPreRollMs)
+                        if (preRollLen > 0) {
+                            if (!writeFully(opened, ByteArray(preRollLen), ::aborted)) return result(null, rate, true, firstAudioMs)
+                            framesWritten += preRollLen / 2
+                        }
                         opened
                     }
                     if (!writeFully(t, pcm, ::aborted)) return result(null, rate, true, firstAudioMs)
@@ -218,13 +224,19 @@ class StreamingTts(
 
     companion object {
         const val SAMPLE_RATE = 24_000
+        const val BT_PRE_ROLL_MS = 320
         private const val READ_BUFFER_BYTES = 4_096
-        private const val TRACK_BUFFER_MS = 300
+        private const val TRACK_BUFFER_MS = 400
         private const val START_THRESHOLD_MS = 80
         private const val DRAIN_MARGIN_MS = 1_500L
         private const val MAX_DRAIN_WAIT_MS = 4_000L
         private const val DRAIN_POLL_MS = 20L
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
+
+        fun preRollBytes(sampleRate: Int, ms: Int): Int {
+            if (sampleRate <= 0 || ms <= 0) return 0
+            return (sampleRate * 2L * ms / 1000L).toInt() and -2
+        }
 
         /** Request body for the streaming endpoint, which names the language `language_code`, unlike REST. */
         fun buildPayload(text: String, languageCode: String, speaker: String?, pace: Double, sampleRate: Int): JSONObject =

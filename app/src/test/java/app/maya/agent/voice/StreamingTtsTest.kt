@@ -255,4 +255,11 @@ class StreamingTtsTest {
         assertFalse(result.startedAudio)
         assertEquals(-1L, result.firstAudioMs)
     }
+
+    @Test
+    fun preRollBytesComputesEvenByteCountForBtMs() {
+        assertEquals(15_360, StreamingTts.preRollBytes(24_000, 320))
+        assertEquals(0, StreamingTts.preRollBytes(24_000, 0))
+        assertEquals(0, StreamingTts.preRollBytes(0, 320))
+    }
 }

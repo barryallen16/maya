@@ -1,0 +1,6 @@
+title: Google Location Accuracy
+names: location accuracy, turn on location
+words: location, accuracy, maps, rapido, uber, route, ride, distance, fare
+packages: com.google.android.gms
+- When the dialog asks to turn on Location Accuracy, tap "Turn on" (#button1) so Maps and ride apps can get your location.
+- Never tap "No, thanks" unless the user explicitly asked to keep location off.

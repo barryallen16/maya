@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
@@ -27,6 +28,7 @@ import kotlin.math.sin
 
 class AudioIO {
     enum class Tone {
+        WAKE_CHIME,
         LISTEN_START,
         LISTEN_END,
         CONFIRM,
@@ -273,6 +275,7 @@ class AudioIO {
 
     fun playTone(tone: Tone) {
         val pcm = when (tone) {
+            Tone.WAKE_CHIME -> buildTonePcm(listOf(587.33, 880.0), noteMs = 55, amplitude = 0.45)
             Tone.LISTEN_START -> buildTonePcm(listOf(523.25, 783.99), noteMs = 85, amplitude = 0.55)
             Tone.LISTEN_END -> buildTonePcm(listOf(783.99, 523.25), noteMs = 70, amplitude = 0.45)
             Tone.CONFIRM -> buildTonePcm(listOf(587.33, 880.0), noteMs = 80, amplitude = 0.50)
@@ -815,6 +818,34 @@ class AudioIO {
         fun isCallActive(context: Context): Boolean {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
             return isCallActive(am)
+        }
+
+        fun isBtOutputActive(context: Context): Boolean {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            return am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { d ->
+                d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    d.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && d.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+            }
+        }
+
+        fun requestSpeechFocus(context: Context): AudioFocusRequest? {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attrs)
+                .setAcceptsDelayedFocusGain(false)
+                .build()
+            return if (am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) req else null
+        }
+
+        fun abandonSpeechFocus(context: Context, req: AudioFocusRequest?) {
+            if (req == null) return
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+            runCatching { am.abandonAudioFocusRequest(req) }
         }
 
         internal fun isCallAudioMode(mode: Int): Boolean = when (mode) {

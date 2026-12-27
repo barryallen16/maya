@@ -46,4 +46,17 @@ class SetupPermissionsTest {
         )
         assertEquals(emptyList<String>(), SetupPermissions.missing(SetupPermissions.CONTACTS_AND_CALLS) { true })
     }
+
+    @Test
+    fun formatsStatusSummaryAndContactsPartialStatus() {
+        assertEquals("Required: 3/3 active  ·  Optional: 2/5 active", SetupPermissions.statusSummary(3, 3, 2, 5))
+        val full = SetupPermissions.contactsStatus { true }
+        assertEquals("Active (3/3)", full.label)
+        assertTrue(full.allGranted)
+        val partial = SetupPermissions.contactsStatus { it == Manifest.permission.READ_CONTACTS }
+        assertEquals("Partial (1/3)", partial.label)
+        assertEquals(listOf("Calls", "Answer calls"), partial.missingLabels)
+        val none = SetupPermissions.contactsStatus { false }
+        assertEquals("Off", none.label)
+    }
 }

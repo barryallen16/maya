@@ -150,8 +150,14 @@ internal fun MayaService.planAndRun(
     val allApps = exec.listLaunchableApps().distinctBy { it.packageName }
     val fgPkg = exec.currentPackageName()
     val apps = plannerApps(allApps, listOfNotNull(transcript, english, previous).joinToString(" "), fgPkg)
+    val memBlock = app.maya.agent.memory.MemoryPromptBuilder.buildFromStore(
+        store = memoryStore,
+        query = transcript,
+        appPkg = fgPkg,
+    )
+    val aboutBlock = listOfNotNull(facts.second?.takeIf { it.isNotBlank() }, memBlock).joinToString("\n\n").ifBlank { null }
     val prompt = Planner.buildUserPrompt(
-        transcript, english.ifBlank { null }, fgPkg, apps, candidates, previous, facts.second,
+        transcript, english.ifBlank { null }, fgPkg, apps, candidates, previous, aboutBlock,
         replyLanguage = turnLanguage,
     )
     val start = System.currentTimeMillis()
@@ -171,7 +177,7 @@ internal fun MayaService.planAndRun(
         raw,
         candidates.map { it.contact.name },
         allApps.map { it.packageName }.toSet(),
-        transcript.takeUnless { answering },
+        transcript.takeIf { !answering || Planner.plainOpenTarget(transcript) != null },
         previous,
     )
     RawLog.log("plan_res", "ms=$ms chars=${raw.length} steps=${plan?.steps?.joinToString(",") { it.javaClass.simpleName } ?: "none"} raw=$raw")
@@ -205,6 +211,11 @@ internal fun MayaService.planAndRun(
                 .also { if (it) writeMemory(PLAN_CACHE_FILE, planCache.toJson()) }
         }
         RawLog.log("plan_cache", "learned=$learned")
+        memoryStore.addSessionSummary(
+            summary = outcome.result.summary.ifBlank { transcript.take(120) },
+            outcome = outcome.result.status,
+            appPkg = fgPkg,
+        )
     }
     if (ask == null) settleSession(plan, outcome)
     return outcome
@@ -284,6 +295,25 @@ internal fun MayaService.runPlan(
             confirmedUpTo = index
         }
         RawLog.log("plan_step", "tool=${step.javaClass.simpleName}")
+        if (step is PlanStep.Global && step.action == "notifications" &&
+            plan.steps.getOrNull(index + 1) is PlanStep.ReadScreen
+        ) {
+            if (MessageListener.instance != null && MessageListener.store.recent(null).isNotEmpty()) {
+                RawLog.log("notif_read", "source=listener")
+                readMessagesAloud(null, apiKey)
+                return PlanOutcome(LoopResult("done", done + 2, "Read notifications"), null)
+            }
+            val openedShade = performDeviceStep(step)
+            if (!openedShade) {
+                speakBlocking(apiKey, "அது முடியல.", cacheKey = "step_failed", fallbackTone = AudioIO.Tone.ERROR)
+                return PlanOutcome(LoopResult("execute_failed", done, "Step failed"), null)
+            }
+            waitForPackage("com.android.systemui", 1_500L)
+            Thread.sleep(450L)
+            RawLog.log("notif_read", "source=shade")
+            done++
+            continue
+        }
         if (step is PlanStep.AppLink) {
             if (openAppLink(step)) {
                 linkOpened = step
@@ -409,7 +439,7 @@ internal fun MayaService.runToolStep(
                             disableReasoning = true,
                         )
                     }.getOrDefault("").ifBlank { text.take(200) }
-                    speakBlocking(apiKey, summary)
+                    speakBlocking(apiKey, trimForSpeech(summary, MAX_AUTO_SPEECH_CHARS))
                 }
             }
             true

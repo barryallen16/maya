@@ -182,8 +182,9 @@ internal fun MayaService.startListening() {
     cancelSpeech()
     audioIO.stopPlayback()
     overlay?.setMood(MascotMood.LISTENING)
+    overlay?.showStatus(MayaUiState.LISTENING, "Listening...", "Tap pill to cancel")
+    activateInterruptSession()
     vibrateWake(durationMs = 55L)
-    Toast.makeText(this, "Listening...", Toast.LENGTH_SHORT).show()
 
     Thread({
         // Stream audio to Sarvam's realtime STT while the user speaks, so the transcript is
@@ -201,7 +202,12 @@ internal fun MayaService.startListening() {
             mode = STT_MODE,
             languageCode = "auto",
             keyterms = sttKeytermsRef.get(),
-            onPartial = { latestPartial.set(it) },
+            onPartial = {
+                latestPartial.set(it)
+                if (it.isNotBlank()) {
+                    overlay?.showStatus(MayaUiState.LISTENING, "Listening...", it.takeLast(60))
+                }
+            },
             onLog = { RawLog.log("stt_stream", it) },
         )
         activeStreamStt = stream
@@ -232,6 +238,7 @@ internal fun MayaService.startListening() {
                 onPcm = { stream.sendAudio(it) },
                 onStop = { reason ->
                     stopCued = true
+                    lastMicEndedAtMs = System.currentTimeMillis()
                     signalMicStopped(reason)
                 },
                 // Stop as soon as the server has the whole command, but not on a pause mid-command.
@@ -263,13 +270,14 @@ internal fun MayaService.startListening() {
                 transcribing.set(false)
                 if (!stopCued) signalMicStopped("no_speech")
                 overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_000L)
-                mainHandler.post { Toast.makeText(this, "No audio captured", Toast.LENGTH_SHORT).show() }
+                overlay?.showStatus(MayaUiState.ERROR, "No audio heard", "", autoHideMs = 2_000L)
                 speakBlocking(apiKey, "கேக்கல, திரும்ப சொல்லுங்க.", cacheKey = "no_audio", fallbackTone = AudioIO.Tone.ERROR)
                 resumeWakeWordIfIdle()
                 return@Thread
             }
             if (!stopCued) signalMicStopped("speech_end")
             overlay?.setMood(MascotMood.THINKING)
+            overlay?.showStatus(MayaUiState.THINKING, "Thinking...")
             val sttStartMs = System.currentTimeMillis()
             val streamed = stream.awaitFinal(timeoutMs = STREAM_FINAL_WAIT_MS)
             RawLog.log("stt_stream", "result waitMs=${System.currentTimeMillis() - sttStartMs} ok=${streamed != null} lang=${streamed?.language} text=\"${streamed?.text.orEmpty()}\" partial=\"${latestPartial.get()}\"")
@@ -346,7 +354,7 @@ internal fun MayaService.startListening() {
                     resumeWakeWordIfIdle()
                     return@post
                 }
-                Toast.makeText(this, transcript.take(60), Toast.LENGTH_SHORT).show()
+                overlay?.showStatus(MayaUiState.THINKING, "Thinking...", transcript.take(60))
                 runTask(transcript, speakOutcome = true, sttLanguage = streamed?.language ?: sttClient.lastLanguageCode, heard = true)
                 transcribing.set(false)
             }
@@ -454,9 +462,18 @@ internal fun MayaService.whenIdle(attempt: Int = 0, stopsAtStart: Long = stopCou
 
 internal fun MayaService.playWakeCue() {
     val expectedSeq = speechSeq.incrementAndGet()
+    val start = System.currentTimeMillis()
+    val useVoiceCue = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        .getBoolean(MainActivity.KEY_VOICE_WAKE_CUE, false)
+    if (!useVoiceCue) {
+        if (!isSpeechAborted(expectedSeq) { false }) {
+            audioIO.playTone(AudioIO.Tone.WAKE_CHIME)
+        }
+        RawLog.log("wake_cue", "chime=true ms=${System.currentTimeMillis() - start}")
+        return
+    }
     val lang = currentLanguage()
     val cacheFile = renderCached(Phrases.say(WAKE_CUE_TEXT, lang), lang)?.let { wakeCueFile(it, lang) }
-    val start = System.currentTimeMillis()
     val bytes = if (cacheFile != null && cacheFile.exists() && cacheFile.length() > 44L) {
         runCatching { cacheFile.readBytes() }.getOrNull()
     } else {
@@ -540,7 +557,7 @@ internal fun MayaService.formatMessagePreviewSpeech(prompt: String, allowRevise:
     val hasRecipient = recipient.isNotEmpty() && !recipient.equals("chat", ignoreCase = true)
     val hasBody = body.isNotEmpty() && !body.equals("this message", ignoreCase = true)
     val sep = if (body.endsWith(".") || body.endsWith("!") || body.endsWith("?")) " " else ". "
-    val choices = if (allowRevise) "Send, cancel, change?" else "Send இல்ல cancel?"
+    val choices = if (allowRevise) "Send, cancel, or change?" else "Send இல்ல cancel?"
     return when {
         hasRecipient && hasBody -> "$recipient-க்கு: $body$sep$choices"
         hasRecipient -> "$recipient-க்கு send?"
@@ -640,90 +657,101 @@ internal fun MayaService.speakPhrase(
         null
     }
     val cacheHit = bytes != null
-    RawLog.log("tts_req", "chars=${clean.length} cacheKey=$cacheKey cacheHit=$cacheHit wait=$waitForCompletion lang=${lang.code} speaker=${lang.speaker} pace=$pace text=\"$clean\"")
-    if (bytes == null && apiKey.isNotEmpty() && !isSpeechAborted(expectedSeq, stopIf)) {
-        // Streaming first: the first words play about 0.3 s after the request instead of after
-        // the whole clip (0.6-1.0 s measured). Any failure before completion falls through to the
-        // REST call below, which replays the whole phrase: a person who cannot see the screen
-        // must not miss half of a question.
-        val tts = StreamingTts(apiKey = apiKey, onLog = { RawLog.log("tts_stream", it) })
-        activeStreamTts = tts
-        val streamed = try {
-            tts.speak(
-                clean,
-                languageCode = lang.code,
-                speaker = lang.speaker,
-                pace = pace,
-                isCancelled = { isSpeechAborted(expectedSeq, stopIf) },
-                beforeFirstAudio = { audioIO.stopPlayback() },
-            )
-        } catch (err: Exception) {
-            RawLog.log("tts_stream", "error type=${err.javaClass.simpleName}")
-            null
-        } finally {
-            if (activeStreamTts === tts) activeStreamTts = null
-        }
-        val pcm = streamed?.pcm
-        if (pcm != null && pcm.isNotEmpty()) {
-            pushModelTrace("bulbul:v4 stream ${streamed.firstAudioMs}ms")
-            if (cacheFile != null) runCatching { cacheFile.writeBytes(AudioIO.wrapWav(pcm, streamed.sampleRate, 1, 16)) }
-            RawLog.log("tts_play", "ok=true stream=true firstMs=${streamed.firstAudioMs} bytes=${pcm.size} chars=${clean.length}")
-            return true
+    val btOut = AudioIO.isBtOutputActive(this)
+    val preRollMs = if (btOut) StreamingTts.BT_PRE_ROLL_MS else 0
+    if (btOut && System.currentTimeMillis() - lastMicEndedAtMs < 220L) {
+        val wait = 220L - (System.currentTimeMillis() - lastMicEndedAtMs)
+        if (wait > 0L) runCatching { Thread.sleep(wait) }
+    }
+    if (waitForCompletion) {
+        overlay?.showStatus(MayaUiState.SPEAKING, "Speaking · Tap to stop", clean.take(60))
+        activateInterruptSession()
+    }
+    RawLog.log("tts_req", "chars=${clean.length} cacheKey=$cacheKey cacheHit=$cacheHit wait=$waitForCompletion lang=${lang.code} speaker=${lang.speaker} pace=$pace btOut=$btOut preRollMs=$preRollMs text=\"$clean\"")
+    val focusReq = AudioIO.requestSpeechFocus(this)
+    try {
+        if (bytes == null && apiKey.isNotEmpty() && !isSpeechAborted(expectedSeq, stopIf)) {
+            val tts = StreamingTts(apiKey = apiKey, onLog = { RawLog.log("tts_stream", it) })
+            activeStreamTts = tts
+            val streamed = try {
+                tts.speak(
+                    clean,
+                    languageCode = lang.code,
+                    speaker = lang.speaker,
+                    pace = pace,
+                    btPreRollMs = preRollMs,
+                    isCancelled = { isSpeechAborted(expectedSeq, stopIf) },
+                    beforeFirstAudio = { audioIO.stopPlayback() },
+                )
+            } catch (err: Exception) {
+                RawLog.log("tts_stream", "error type=${err.javaClass.simpleName}")
+                null
+            } finally {
+                if (activeStreamTts === tts) activeStreamTts = null
+            }
+            val pcm = streamed?.pcm
+            if (pcm != null && pcm.isNotEmpty()) {
+                pushModelTrace("bulbul:v4 stream ${streamed.firstAudioMs}ms")
+                if (cacheFile != null) runCatching { cacheFile.writeBytes(AudioIO.wrapWav(pcm, streamed.sampleRate, 1, 16)) }
+                RawLog.log("tts_play", "ok=true stream=true firstMs=${streamed.firstAudioMs} bytes=${pcm.size} chars=${clean.length} btOut=$btOut focus=${focusReq != null}")
+                return true
+            }
+            if (isSpeechAborted(expectedSeq, stopIf)) {
+                RawLog.log("tts_play", "aborted stream=true started=${streamed?.startedAudio} chars=${clean.length}")
+                return false
+            }
+            val ttsClient = SarvamClient(apiKey = apiKey, isCancelled = { isSpeechAborted(expectedSeq, stopIf) })
+            activeSpeechClient = ttsClient
+            val ttsStart = System.currentTimeMillis()
+            bytes = try {
+                try {
+                    ttsClient.synthesize(clean, languageCode = lang.code, speaker = lang.speaker, pace = pace)
+                } catch (err: SarvamException) {
+                    if (err.statusCode != 400 || lang.speaker == SarvamClient.DEFAULT_SPEAKER || isSpeechAborted(expectedSeq, stopIf)) throw err
+                    RawLog.log("tts_err", "status=400 retry=default_speaker lang=${lang.code}")
+                    ttsClient.synthesize(clean, languageCode = lang.code, speaker = SarvamClient.DEFAULT_SPEAKER, pace = pace)
+                }
+            } catch (err: Exception) {
+                if (!isSpeechAborted(expectedSeq, stopIf)) {
+                    RawLog.log("tts_err", "type=${err.javaClass.simpleName}")
+                }
+                null
+            } finally {
+                if (activeSpeechClient === ttsClient) activeSpeechClient = null
+            }
+            val ttsMs = System.currentTimeMillis() - ttsStart
+            if (bytes != null && bytes.isNotEmpty()) pushModelTrace("bulbul:v4 ${ttsMs}ms")
+            RawLog.log("tts_synth", "ms=$ttsMs bytes=${bytes?.size ?: 0} chars=${clean.length}")
+            if (bytes != null && bytes.isNotEmpty() && cacheFile != null) {
+                runCatching { cacheFile.writeBytes(bytes) }
+            }
+        } else if (cacheHit) {
+            pushModelTrace("bulbul:v4 cached")
         }
         if (isSpeechAborted(expectedSeq, stopIf)) {
-            RawLog.log("tts_play", "aborted stream=true started=${streamed?.startedAudio} chars=${clean.length}")
+            RawLog.log("tts_play", "aborted chars=${clean.length}")
             return false
         }
-        val ttsClient = SarvamClient(apiKey = apiKey, isCancelled = { isSpeechAborted(expectedSeq, stopIf) })
-        activeSpeechClient = ttsClient
-        val ttsStart = System.currentTimeMillis()
-        bytes = try {
-            try {
-                ttsClient.synthesize(clean, languageCode = lang.code, speaker = lang.speaker, pace = pace)
-            } catch (err: SarvamException) {
-                // Any Bulbul voice speaks any of its languages: if this voice is refused, Maya's own voice reads it.
-                if (err.statusCode != 400 || lang.speaker == SarvamClient.DEFAULT_SPEAKER || isSpeechAborted(expectedSeq, stopIf)) throw err
-                RawLog.log("tts_err", "status=400 retry=default_speaker lang=${lang.code}")
-                ttsClient.synthesize(clean, languageCode = lang.code, speaker = SarvamClient.DEFAULT_SPEAKER, pace = pace)
-            }
-        } catch (err: Exception) {
-            if (!isSpeechAborted(expectedSeq, stopIf)) {
-                RawLog.log("tts_err", "type=${err.javaClass.simpleName}")
-            }
-            null
-        } finally {
-            if (activeSpeechClient === ttsClient) activeSpeechClient = null
+        if (bytes == null || bytes.isEmpty()) {
+            RawLog.log("tts_play", "fallbackTone=$fallbackTone chars=${clean.length}")
+            if (fallbackTone != null) audioIO.playTone(fallbackTone)
+            return false
         }
-        val ttsMs = System.currentTimeMillis() - ttsStart
-        if (bytes != null && bytes.isNotEmpty()) pushModelTrace("bulbul:v4 ${ttsMs}ms")
-        RawLog.log("tts_synth", "ms=$ttsMs bytes=${bytes?.size ?: 0} chars=${clean.length}")
-        if (bytes != null && bytes.isNotEmpty() && cacheFile != null) {
-            runCatching { cacheFile.writeBytes(bytes) }
+        val playStart = System.currentTimeMillis()
+        val played = audioIO.playAudio(
+            context = this,
+            audioBytes = bytes,
+            waitForCompletion = waitForCompletion,
+            isCancelled = { isSpeechAborted(expectedSeq, stopIf) },
+        )
+        RawLog.log("tts_play", "ok=$played ms=${System.currentTimeMillis() - playStart} wait=$waitForCompletion bytes=${bytes.size} chars=${clean.length} btOut=$btOut focus=${focusReq != null}")
+        if (!played && !isSpeechAborted(expectedSeq, stopIf) && fallbackTone != null) {
+            audioIO.playTone(fallbackTone)
         }
-    } else if (cacheHit) {
-        pushModelTrace("bulbul:v4 cached")
+        return played
+    } finally {
+        AudioIO.abandonSpeechFocus(this, focusReq)
     }
-    if (isSpeechAborted(expectedSeq, stopIf)) {
-        RawLog.log("tts_play", "aborted chars=${clean.length}")
-        return false
-    }
-    if (bytes == null || bytes.isEmpty()) {
-        RawLog.log("tts_play", "fallbackTone=$fallbackTone chars=${clean.length}")
-        if (fallbackTone != null) audioIO.playTone(fallbackTone)
-        return false
-    }
-    val playStart = System.currentTimeMillis()
-    val played = audioIO.playAudio(
-        context = this,
-        audioBytes = bytes,
-        waitForCompletion = waitForCompletion,
-        isCancelled = { isSpeechAborted(expectedSeq, stopIf) },
-    )
-    RawLog.log("tts_play", "ok=$played ms=${System.currentTimeMillis() - playStart} wait=$waitForCompletion bytes=${bytes.size} chars=${clean.length}")
-    if (!played && !isSpeechAborted(expectedSeq, stopIf) && fallbackTone != null) {
-        audioIO.playTone(fallbackTone)
-    }
-    return played
 }
 
 /** Waits briefly for any app to start playing audio. */

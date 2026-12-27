@@ -227,4 +227,13 @@ class MayaMemoryTest {
         assertFalse(combinedLogs.contains("Messaged Naga"))
         assertFalse(combinedLogs.contains("482910"))
     }
+
+    @Test
+    fun proactiveUnmessagedCompanionExcludesSentFriend() {
+        val store = MayaMemoryStore.inMemory()
+        store.setTripCompanions(listOf("Naga", "Vikram", "Akash"))
+        store.markCompanionMessaged("Naga")
+        store.markCompanionMessaged("Vikram")
+        assertEquals(listOf("Akash"), store.getUnmessagedCompanions())
+    }
 }

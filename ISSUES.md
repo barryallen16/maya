@@ -43,4 +43,23 @@ When the user is not looking at the phone screen, they have no way to know Maya 
 - **No premature `byFlag=true` cutoffs:** Zero early flag stops occurred in this log.
 - **Voice clips saved on device:** 10 WAV files (1.07 MB total) in `/data/user/0/app.maya.agent/files/voice_logs/`.
 
+## 6. Settings screen gives no clear status of active vs missing permissions
+
+- **Status:** Fixed (installed on OnePlus 7T, pending live check)
+- **Observed:** On the Settings screen, all permission buttons look the same (`Allow ...`), with no live indicator showing which permissions are granted/active and which are missing.
+- **Problem:** Users have to tap each button one by one just to find out whether it is already allowed (Toast `"Already allowed"`) or still needs setup.
+
+## 7. TTS clipping, inconsistent overlay, slow wake cue, and no hands-free stop (`maya_raw_2.log`, 19:16 - 19:29)
+
+- **Status:** Fixed (installed on OnePlus 7T, pending live check)
+- **TTS starts mid-word or sounds silent:** After BT SCO capture ends, A2DP profile switching swallows the start of `StreamingTts` audio (no brief settle / pre-roll silence pad before speech).
+- **No hands-free interrupt while speaking:** User's Volume Down button is broken (uses headphone triple-tap), and `WakeWordDetector` stays paused during TTS so saying `"Hey Maya"` / `"stop"` cannot interrupt a long 19-second readout.
+- **Inconsistent bottom popup / listening state:** Status overlay (`modelTrace`) clears/flickers inconsistently across turns, so eyes-free/glancing users cannot tell when Maya is actually listening, thinking, or speaking.
+- **Slow wake cue (~2.0s):** `playWakeCue()` took `1935-2015 ms` on every wake (`19:25:43`, `19:27:22`, `19:27:57`, `19:28:36`, `19:28:47`), making startup feel sluggish (especially while gaming).
+- **Notifications read Rapido underneath (`19:28:52`):** `Global("notifications")` had zero settle delay before `ReadScreen`, so Maya read the Rapido screen for 19 seconds instead of the notification shade.
+- **Location Accuracy dialog tapped `"No, thanks"` (`19:27:33`, `19:28:07`):** Agent dismissed Google's Location Accuracy prompt on both Maps and Rapido (ignoring Rapido's playbook tip to tap `"Turn on"`), causing Maps ETA and Rapido pickup to fail (`status=stuck`).
+- **False contact matches in `Planner.kt`:** `"paaru"` matched contact `Paaru`, and `"வீட்ல"` -> `"house"` matched contact `Rani Viji New House` (causing Maps to navigate to that contact instead of the user's home).
+
+
+
 

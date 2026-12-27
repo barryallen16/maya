@@ -1,0 +1,6 @@
+title: YouTube Music
+names: youtube music, yt music, ytmusic
+words: yt music, youtube music, song, music
+packages: app.morphe.android.apps.youtube.music, com.google.android.apps.youtube.music
+- If the user only asked to open YouTube Music, stop after opening and ask what to do next.
+- For a song or artist search, tap the first matching result only when the user asked to play it.
