@@ -280,45 +280,65 @@ internal fun MayaService.startListening() {
             overlay?.showStatus(MayaUiState.THINKING, "Thinking...")
             val sttStartMs = System.currentTimeMillis()
             val streamed = stream.awaitFinal(timeoutMs = STREAM_FINAL_WAIT_MS)
-            RawLog.log("stt_stream", "result waitMs=${System.currentTimeMillis() - sttStartMs} ok=${streamed != null} lang=${streamed?.language} text=\"${streamed?.text.orEmpty()}\" partial=\"${latestPartial.get()}\"")
+            val streamTruncated = streamed != null && audio != null && StreamingStt.looksTruncated(audio.wav.size, streamed.text)
+            RawLog.log("stt_stream", "result waitMs=${System.currentTimeMillis() - sttStartMs} ok=${streamed != null} truncated=$streamTruncated lang=${streamed?.language} text=\"${streamed?.text.orEmpty()}\" partial=\"${latestPartial.get()}\"")
             val sttClient = SarvamClient(apiKey = apiKey, isCancelled = { stopped.get() })
             activeClient = sttClient
-            val transcript = if (streamed != null) streamed.text else try {
+            var usedStream = streamed != null && !streamTruncated
+            val transcript = if (streamed != null && !streamTruncated) streamed.text else try {
                 val wav = audio?.wav ?: throw SarvamException(204, "no audio")
-                sttClient.transcribe(wav, mode = STT_MODE, keyterms = sttKeyterms)
+                val rest = sttClient.transcribe(wav, mode = STT_MODE, keyterms = sttKeyterms)
+                if (streamTruncated && rest.length < streamed!!.text.length) {
+                    usedStream = true
+                    streamed.text
+                } else {
+                    rest
+                }
             } catch (e: SarvamException) {
-                transcribing.set(false)
-                if (e.statusCode == 499 || stopped.get()) {
-                    RawLog.log("stt", "cancelled status=${e.statusCode}")
+                if (streamTruncated && streamed != null && e.statusCode != 499 && !stopped.get()) {
+                    usedStream = true
+                    RawLog.log("stt", "rest_retry_failed status=${e.statusCode} keep_stream=true")
+                    streamed.text
+                } else {
+                    transcribing.set(false)
+                    if (e.statusCode == 499 || stopped.get()) {
+                        RawLog.log("stt", "cancelled status=${e.statusCode}")
+                        resumeWakeWordIfIdle()
+                        return@Thread
+                    }
+                    RawLog.log("stt", "error status=${e.statusCode}")
+                    overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_500L)
+                    mainHandler.post { Toast.makeText(this, "STT error ${e.statusCode}", Toast.LENGTH_SHORT).show() }
+                    speakBlocking(apiKey, "Voice error வந்துச்சு.", cacheKey = "stt_err", fallbackTone = AudioIO.Tone.ERROR)
                     resumeWakeWordIfIdle()
                     return@Thread
                 }
-                RawLog.log("stt", "error status=${e.statusCode}")
-                overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_500L)
-                mainHandler.post { Toast.makeText(this, "STT error ${e.statusCode}", Toast.LENGTH_SHORT).show() }
-                speakBlocking(apiKey, "Voice error வந்துச்சு.", cacheKey = "stt_err", fallbackTone = AudioIO.Tone.ERROR)
-                resumeWakeWordIfIdle()
-                return@Thread
             } catch (e: Exception) {
-                transcribing.set(false)
-                if (stopped.get()) {
-                    RawLog.log("stt", "cancelled type=${e.javaClass.simpleName}")
+                if (streamTruncated && streamed != null && !stopped.get()) {
+                    usedStream = true
+                    RawLog.log("stt", "rest_retry_failed type=${e.javaClass.simpleName} keep_stream=true")
+                    streamed.text
+                } else {
+                    transcribing.set(false)
+                    if (stopped.get()) {
+                        RawLog.log("stt", "cancelled type=${e.javaClass.simpleName}")
+                        resumeWakeWordIfIdle()
+                        return@Thread
+                    }
+                    RawLog.log("stt", "error type=${e.javaClass.simpleName}")
+                    overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_500L)
+                    mainHandler.post { Toast.makeText(this, "No internet or mic error", Toast.LENGTH_SHORT).show() }
+                    val errKey = if (e is UnknownHostException) "" else apiKey
+                    speakBlocking(errKey, "Internet இல்ல, இல்ல mic error.", cacheKey = "offline_mic", fallbackTone = AudioIO.Tone.ERROR)
                     resumeWakeWordIfIdle()
                     return@Thread
                 }
-                RawLog.log("stt", "error type=${e.javaClass.simpleName}")
-                overlay?.setMood(MascotMood.ERROR, autoResetMs = 2_500L)
-                mainHandler.post { Toast.makeText(this, "No internet or mic error", Toast.LENGTH_SHORT).show() }
-                val errKey = if (e is UnknownHostException) "" else apiKey
-                speakBlocking(errKey, "Internet இல்ல, இல்ல mic error.", cacheKey = "offline_mic", fallbackTone = AudioIO.Tone.ERROR)
-                resumeWakeWordIfIdle()
-                return@Thread
             } finally {
                 if (activeClient === sttClient) activeClient = null
             }
             val sttMs = System.currentTimeMillis() - sttStartMs
-            pushModelTrace(if (streamed != null) "saaras:v4-stream ${sttMs}ms" else "saaras:v4 ${sttMs}ms")
-            RawLog.log("stt", "ok mode=$STT_MODE stream=${streamed != null} keyterms=${sttKeyterms.size} ms=$sttMs chars=${transcript.length} lang=${streamed?.language ?: sttClient.lastLanguageCode} text=\"$transcript\"")
+            pushModelTrace(if (usedStream) "saaras:v4-stream ${sttMs}ms" else "saaras:v4 ${sttMs}ms")
+            RawLog.log("stt", "ok mode=$STT_MODE stream=$usedStream keyterms=${sttKeyterms.size} ms=$sttMs chars=${transcript.length} lang=${if (usedStream) streamed?.language else (sttClient.lastLanguageCode ?: streamed?.language)} text=\"$transcript\"")
             if (stopped.get()) {
                 transcribing.set(false)
                 resumeWakeWordIfIdle()
@@ -386,6 +406,8 @@ internal fun MayaService.openFollowUpWindow(depth: Int) {
     startMicForeground()
     wakeDetector?.pause()
     overlay?.setMood(MascotMood.LISTENING)
+    overlay?.showStatus(MayaUiState.LISTENING, "Listening...", "Speak next command")
+    activateInterruptSession()
     val isCancelled = { stopped.get() || followUpCancelled.get() }
     val client = SarvamClient(apiKey = apiKey, isCancelled = isCancelled)
     followUpClient = client
@@ -394,6 +416,8 @@ internal fun MayaService.openFollowUpWindow(depth: Int) {
         var command: String? = null
         try {
             wakeDetector?.pauseAndWait(timeoutMs = 1_500L, isCancelled = isCancelled)
+            if (!isCancelled()) audioIO.playTone(AudioIO.Tone.WAKE_CHIME, this)
+            RawLog.log("followup", "open depth=$depth")
             activeClient = client
             heard = captureAndTranscribe(
                 client = client,

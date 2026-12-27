@@ -752,7 +752,9 @@ class MayaService : AccessibilityService() {
         }
         if (result.status == "masked") pushModelTrace("masked")
         // Maya asked something: listen for the answer right away, no wake word needed.
-        val autoListen = result.status == "ask" && ctx.wantsSpeech && debugConfirm == null && !stopped.get() &&
+        val askedQuestion = result.status == "ask" ||
+            (result.status == "done" && result.summary.trim().endsWith("?"))
+        val autoListen = askedQuestion && ctx.wantsSpeech && debugConfirm == null && !stopped.get() &&
             !AudioIO.isCallActive(this)
         running.set(false)
         val mood = when (result.status) {
@@ -775,30 +777,41 @@ class MayaService : AccessibilityService() {
             ctx.overlay?.setMood(mood, autoResetMs = 2_500L)
             ctx.overlay?.showStatus(pillState, pillTitle, "", autoHideMs = pillHideMs)
             onFinished?.invoke(result)
-            if (autoListen) {
-                mainHandler.postDelayed({
-                    if (stopCount.get() == stopsNow && !running.get() && !recording.get()) onMascotTapped()
-                }, ANSWER_LISTEN_DELAY_MS)
-            }
         }
         if (!turn.spoken && ctx.wantsSpeech && result.summary.isNotBlank() && result.status != "stopped" && !stopped.get()) {
             speakOutcome(result, turn.path, ctx.apiKey)
         }
         if (result.status != "stopped") session.recordMaya(result.summary)
-        if (autoListen) return
-        // After a finished task the user can give the next command without the wake word.
-        val followUp = turn.followUp && FollowUp.mayOpenWindow(result.status, ctx.heard, ctx.followUpDepth) &&
-            ctx.wantsSpeech && debugConfirm == null && !stopped.get() && followUpAllowedNow()
+        if (autoListen) {
+            mainHandler.postDelayed({
+                if (stopCount.get() == stopsNow && !running.get() && !recording.get() && !stopped.get()) onMascotTapped()
+            }, ANSWER_LISTEN_DELAY_MS)
+            return
+        }
+        val followUpReason = when {
+            !turn.followUp -> "turn_disabled"
+            !FollowUp.mayOpenWindow(result.status, ctx.heard, ctx.followUpDepth) -> "status_${result.status}_depth_${ctx.followUpDepth}"
+            !ctx.wantsSpeech -> "no_speech"
+            debugConfirm != null -> "debug"
+            stopped.get() -> "stopped"
+            CallControl.phaseOf(audioMode()) != CallPhase.IDLE || AudioIO.isCallActive(this) -> "call_active"
+            (getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager)?.isMusicActive == true -> "music_active"
+            overlay?.isConfirmPending() == true -> "confirm_pending"
+            else -> null
+        }
+        val followUp = followUpReason == null
         if (followUp) {
             mainHandler.postDelayed({
                 if (stopCount.get() == stopsNow && !running.get() && !recording.get() && !transcribing.get() && !stopped.get()) {
                     openFollowUpWindow(ctx.followUpDepth)
                 } else {
+                    RawLog.log("followup", "skipped reason=busy")
                     releaseInterruptSession()
                     resumeWakeWordIfIdle()
                 }
             }, FOLLOW_UP_DELAY_MS)
         } else {
+            RawLog.log("followup", "skipped reason=$followUpReason")
             releaseInterruptSession()
             resumeWakeWordIfIdle()
         }

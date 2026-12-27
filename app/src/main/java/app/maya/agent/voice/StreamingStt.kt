@@ -244,6 +244,9 @@ class StreamingStt(
                 }
             }
 
+        fun looksTruncated(audioWavBytes: Int, text: String): Boolean =
+            audioWavBytes >= 96_044 && text.trim().length <= 20
+
         // Built from the REST client so the socket shares its dispatcher, connection pool and TLS
         // setup. A socket needs no read timeout; pings keep an idle mobile connection alive.
         private val client: OkHttpClient by lazy {

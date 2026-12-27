@@ -107,10 +107,18 @@ object DeepLinks {
             .replace(Regex("\\s+app$"), "")
             .replace(" ", "")
 
+    private val EQUIVALENT_PACKAGES: Map<String, List<String>> = mapOf(
+        YOUTUBE_MUSIC to listOf(YOUTUBE_MUSIC_MORPHE),
+        YOUTUBE_MUSIC_MORPHE to listOf(YOUTUBE_MUSIC),
+        YOUTUBE to listOf(YOUTUBE_MORPHE),
+        YOUTUBE_MORPHE to listOf(YOUTUBE),
+    )
+
     fun resolvePackageAlias(spoken: String, availablePackages: Set<String>): String? {
         val raw = spoken.trim()
         if (raw.isEmpty()) return null
         if (raw in availablePackages) return raw
+        EQUIVALENT_PACKAGES[raw]?.firstOrNull { it in availablePackages }?.let { return it }
         val key = compactAppKey(raw)
         if (key.length < 2) return null
         return ALIAS_TO_PACKAGES[key]?.firstOrNull { it in availablePackages }

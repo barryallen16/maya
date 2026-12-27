@@ -267,4 +267,13 @@ class DeepLinksTest {
             DeepLinks.build(DeepLinks.YOUTUBE_MUSIC_MORPHE, LinkAction.SEARCH, "anirudh"),
         )
     }
+
+    @Test
+    fun mapsStockYoutubePackagesToInstalledMorphePackages() {
+        val pkgs = setOf(DeepLinks.YOUTUBE_MUSIC_MORPHE, DeepLinks.YOUTUBE_MORPHE)
+        assertEquals(DeepLinks.YOUTUBE_MUSIC_MORPHE, DeepLinks.resolvePackageAlias(DeepLinks.YOUTUBE_MUSIC, pkgs))
+        assertEquals(DeepLinks.YOUTUBE_MORPHE, DeepLinks.resolvePackageAlias(DeepLinks.YOUTUBE, pkgs))
+        assertEquals(DeepLinks.YOUTUBE_MUSIC, DeepLinks.resolvePackageAlias(DeepLinks.YOUTUBE_MUSIC, setOf(DeepLinks.YOUTUBE_MUSIC)))
+        assertNull(DeepLinks.resolvePackageAlias(DeepLinks.YOUTUBE_MUSIC, setOf("com.whatsapp")))
+    }
 }

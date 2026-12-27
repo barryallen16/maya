@@ -275,4 +275,11 @@ class StreamingSttSessionTest {
         assertTrue(logs.toString(), logs.contains("error code=mock_missing_cassette fatal=true"))
         assertFalse(logs.toString(), logs.any { it.contains("cassette for") })
     }
+
+    @Test
+    fun detectsCollapsedStreamingTranscriptOnLongAudio() {
+        assertTrue(StreamingStt.looksTruncated(audioWavBytes = 180_076, text = "YouTube Music."))
+        assertFalse(StreamingStt.looksTruncated(audioWavBytes = 60_000, text = "YouTube Music."))
+        assertFalse(StreamingStt.looksTruncated(audioWavBytes = 180_076, text = "YouTube Music open panni Imagine Dragons play pannu."))
+    }
 }
