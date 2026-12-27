@@ -16,6 +16,7 @@ class SetupPermissionsTest {
         Manifest.permission.FOREGROUND_SERVICE,
         Manifest.permission.FOREGROUND_SERVICE_MICROPHONE,
         "com.android.alarm.permission.SET_ALARM",
+        Manifest.permission.RECEIVE_BOOT_COMPLETED,
     )
 
     private fun declaredPermissions(): Set<String> {
@@ -28,7 +29,8 @@ class SetupPermissionsTest {
     fun everyRuntimePermissionInTheManifestHasASetupButton() {
         val declared = declaredPermissions()
         assertTrue("manifest not read", Manifest.permission.RECORD_AUDIO in declared)
-        val requested = SetupPermissions.MICROPHONE + SetupPermissions.CONTACTS_AND_CALLS
+        val requested = SetupPermissions.MICROPHONE + SetupPermissions.CONTACTS_AND_CALLS +
+            SetupPermissions.NOTIFICATIONS + SetupPermissions.EXACT_ALARMS
         // A new permission must either be granted at install time or get a button on the setup screen.
         assertEquals(emptySet<String>(), declared - installTime - requested.toSet())
         assertEquals(emptySet<String>(), requested.toSet() - declared)

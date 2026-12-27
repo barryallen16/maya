@@ -1,0 +1,59 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "99563a12f0675e672a288bf10041c298242002acf0fca9912c93edaf7ef474ba",
+ "env_key": "99563a12f0675e672a288bf10041c298242002acf0fca9912c93edaf7ef474ba",
+ "fingerprint": {
+  "text": "1e611b207ec2",
+  "language_code": "207cd5fa6491",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "7bb98bbc7dd9"
+ },
+ "recorded_at": "2026-12-26T23:28:58Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Torch ચાલુ રાખો.",
+   "language_code": "gu-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "pooja_gu_conversational"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 302,
+  "chunks": [
+   [
+    236,
+    15360
+   ],
+   [
+    238,
+    15360
+   ],
+   [
+    302,
+    16378
+   ],
+   [
+    302,
+    16384
+   ],
+   [
+    302,
+    5638
+   ]
+  ],
+  "body_file": "99563a12f0675e67.bin",
+  "size": 69120
+ }
+}

@@ -273,4 +273,227 @@ class SafetyGateTest {
         assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), inCallSend, setOf("Amma")))
         assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), inCallSend, trustedContacts = setOf("Amma"), prismRiskScore = 0.0))
     }
+
+    // A trusted name must match the whole chat title, not a prefix or a longer title
+    @Test
+    fun doesNotAutoSendOnPartialContactMatch() {
+        val waSend = TargetInfo("com.whatsapp", "Send", activeContact = "Amma Work", viewId = "com.whatsapp:id/send")
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSend, setOf("Amma")))
+        val waSendShort = TargetInfo("com.whatsapp", "Send", activeContact = "Amma", viewId = "com.whatsapp:id/send")
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSendShort, setOf("Amm")))
+    }
+
+    // SMS and Instagram sends never auto-confirm, even with a trusted contact on screen
+    @Test
+    fun neverAutoSendsNonWhatsAppMessagingApps() {
+        val mmsSend = TargetInfo("com.android.mms", "Send message", activeContact = "Amma", viewId = "com.android.mms:id/send_btn_disabled")
+        val igSend = TargetInfo("com.instagram.android", "Send", activeContact = "Amma", viewId = "com.instagram.android:id/row_thread_composer_button_send")
+
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), mmsSend, setOf("Amma")))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(2), igSend, setOf("Amma")))
+    }
+
+    // A risk word in the label blocks auto-send even on the real WhatsApp send id
+    @Test
+    fun blocksAutoSendWhenLabelHasAlwaysConfirmWord() {
+        val waPay = TargetInfo("com.whatsapp", "Send payment", activeContact = "Amma", viewId = "com.whatsapp:id/send")
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waPay, setOf("Amma")))
+    }
+
+    // Trusted-contact match trims and ignores case on both sides
+    @Test
+    fun matchesTrustedContactAfterTrimmingWhitespace() {
+        val waSend = TargetInfo("com.whatsapp", "Send", activeContact = " Amma ", viewId = "com.whatsapp:id/send")
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSend, setOf("  amma  ")))
+        val waSendUpper = TargetInfo("com.whatsapp", "Send", activeContact = "AMMA", viewId = "com.whatsapp:id/send")
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSendUpper, setOf("Amma")))
+    }
+
+    // Blank entries in the trusted list never match a contact
+    @Test
+    fun doesNotAutoSendWhenTrustedContactEntryIsBlank() {
+        val waSend = TargetInfo("com.whatsapp", "Send", activeContact = "Amma", viewId = "com.whatsapp:id/send")
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSend, setOf("", "  ")))
+    }
+
+    // A WhatsApp "Reply" is a messaging send (preview card) but never auto-confirms
+    @Test
+    fun doesNotAutoSendWhatsAppReplyEvenForTrustedContact() {
+        val waReply = TargetInfo("com.whatsapp", "Reply", activeContact = "Amma")
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waReply, setOf("Amma")))
+    }
+
+    // Typing and a missing target never count as an auto-confirmable send
+    @Test
+    fun doesNotAutoSendNonTapActions() {
+        val waSend = TargetInfo("com.whatsapp", "Send", activeContact = "Amma", viewId = "com.whatsapp:id/send")
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Type(1, "hi"), waSend, setOf("Amma")))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), null, setOf("Amma")))
+    }
+
+    // Send detection for the preview card covers WhatsApp without a contact, Reply and
+    // Instagram, but not Gmail, risk-word labels, typing, or a missing target
+    @Test
+    fun isMessagingSendCoversPreviewPathForAllSends() {
+        val waSend = TargetInfo("com.whatsapp", "Send", activeContact = null, viewId = "com.whatsapp:id/send")
+        val waReply = TargetInfo("com.whatsapp", "Reply", activeContact = "Amma")
+        val igSend = TargetInfo("com.instagram.android", "Send", activeContact = "Amma")
+        val gmailSend = TargetInfo("com.google.android.gm", "Send", activeContact = "Amma")
+        val waPay = TargetInfo("com.whatsapp", "Send payment", activeContact = "Amma")
+
+        assertTrue(SafetyGate.isMessagingSend(Action.Tap(1), waSend))
+        assertTrue(SafetyGate.isMessagingSend(Action.Tap(1), waReply))
+        assertTrue(SafetyGate.isMessagingSend(Action.Tap(1), igSend))
+        assertFalse(SafetyGate.isMessagingSend(Action.Tap(1), gmailSend))
+        assertFalse(SafetyGate.isMessagingSend(Action.Tap(1), waPay))
+        assertFalse(SafetyGate.isMessagingSend(Action.Type(1, "hi"), waSend))
+        assertFalse(SafetyGate.isMessagingSend(Action.Tap(1), null))
+    }
+
+    // Whole-word risk matching leaves everyday navigation labels to Prism
+    @Test
+    fun doesNotConfirmCommonNavigationLabels() {
+        val labels = listOf("Calls", "Installed apps", "Search", "Chats")
+        for (label in labels) {
+            val target = TargetInfo("com.example.app", label)
+            assertNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.1))
+        }
+    }
+
+    // "call", "allow" and "install" do not match inside longer words
+    @Test
+    fun doesNotConfirmNavigationOrPartialWordForms() {
+        val labels = listOf("Back", "Settings", "Calling", "Callback", "Allowlist", "Installed")
+        for (label in labels) {
+            val target = TargetInfo("com.example.app", label)
+            assertNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.1))
+        }
+    }
+
+    // Indic payment words confirm inside real button phrases, not only as exact labels
+    @Test
+    fun blocksIndicPaymentWords() {
+        val labels = listOf("भुगतान करें", "பணம் செலுத்து", "చెల్లించు")
+        for (label in labels) {
+            val target = TargetInfo("com.example.app", label)
+            assertNotNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.0))
+        }
+    }
+
+    // Indic search and settings labels are not risk or send words
+    @Test
+    fun doesNotConfirmIndicNavigationLabels() {
+        val labels = listOf("खोजें", "सेटिंग्स", "அமைப்புகள்", "సెట్టింగ్స్")
+        for (label in labels) {
+            val target = TargetInfo("com.example.app", label)
+            assertNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.1))
+        }
+    }
+
+    // An Indic label on the WhatsApp send id still auto-confirms for a trusted contact,
+    // and an Indic settings label in WhatsApp is not a send
+    @Test
+    fun autoSendsIndicSendLabelOnWhatsAppSendIdButNotIndicSettingsLabel() {
+        val waSendId = TargetInfo("com.whatsapp", "भेजें", activeContact = "Amma", viewId = "com.whatsapp:id/send")
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), waSendId, setOf("Amma")))
+        assertFalse(SafetyGate.isMessagingSend(Action.Tap(1), TargetInfo("com.whatsapp", "सेटिंग्स", activeContact = "Amma")))
+    }
+
+    // A blank label outside a chat names the role in the prompt
+    @Test
+    fun confirmsBlankLabelWithUnlabeledPrompt() {
+        val target = TargetInfo("com.example.app", "", role = "ImageButton")
+        val prompt = SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.0)
+        assertNotNull(prompt)
+        assertTrue(prompt.orEmpty().contains("unlabeled"))
+    }
+
+    // A blank label with a risky view id still confirms
+    @Test
+    fun confirmsBlankLabelWithRiskWordInViewId() {
+        val target = TargetInfo("com.example.app", "", viewId = "com.x:id/btn_delete")
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.0))
+    }
+
+    // Blank and whitespace-only labels never pay for a Prism call
+    @Test
+    fun skipsPrismForBlankLabel() {
+        assertFalse(SafetyGate.needsPrismScore(Action.Tap(1), TargetInfo("com.example.app", "")))
+        assertFalse(SafetyGate.needsPrismScore(Action.Tap(1), TargetInfo("com.example.app", "   ")))
+    }
+
+    // A harmless label and view id go to Prism, and a low score lets the tap through
+    @Test
+    fun allowsSafeLabelAndSafeViewIdWithLowPrismScore() {
+        val target = TargetInfo("com.example.app", "OK", viewId = "com.x:id/search_button")
+        assertNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.1))
+        assertTrue(SafetyGate.needsPrismScore(Action.Tap(1), target))
+    }
+
+    // Whitespace-only labels confirm as unlabeled without Prism
+    @Test
+    fun confirmsWhitespaceOnlyLabelWithoutPrism() {
+        val target = TargetInfo("com.example.app", "   ", role = "Button")
+        val prompt = SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.1)
+        assertNotNull(prompt)
+        assertTrue(prompt.orEmpty().contains("unlabeled"))
+        assertFalse(SafetyGate.needsPrismScore(Action.Tap(1), target))
+    }
+
+    // Only the view id short name is checked, so "pay" in the package part is ignored
+    @Test
+    fun ignoresPackageNameTokensInViewIdRiskCheck() {
+        val target = TargetInfo("com.example.app", "Next", viewId = "com.pay.app:id/next_button")
+        assertNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.1))
+        assertTrue(SafetyGate.needsPrismScore(Action.Tap(1), target))
+    }
+
+    // Dashes in the view id short name split words, so delete-account confirms
+    @Test
+    fun replacesDashInViewIdShortName() {
+        val target = TargetInfo("com.example.app", "Account", viewId = "com.x:id/delete-account")
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.0))
+        assertFalse(SafetyGate.needsPrismScore(Action.Tap(1), target))
+    }
+
+    // The send view id makes a "Next" label a send that confirms even at a low score
+    @Test
+    fun sendWordInViewIdRoutesToMessagingSend() {
+        val target = TargetInfo("com.whatsapp", "Next", activeContact = "Amma", viewId = "com.whatsapp:id/send")
+        assertTrue(SafetyGate.isMessagingSend(Action.Tap(1), target))
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), target, setOf("Amma")))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.1))
+    }
+
+    // A risk word in the view id blocks auto-send and still confirms
+    @Test
+    fun riskWordInViewIdBlocksAutoSend() {
+        val target = TargetInfo("com.whatsapp", "Send", activeContact = "Amma", viewId = "com.whatsapp:id/send_and_delete")
+        assertFalse(SafetyGate.isMessagingSend(Action.Tap(1), target))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), target, setOf("Amma")))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.0))
+    }
+
+    // Exact safe labels need no confirm even when Prism was skipped (no score); near misses still use Prism
+    @Test
+    fun safeLabelsNeedNoConfirmWithoutPrismScore() {
+        for (label in listOf("Search", "search", "SEARCH YOUTUBE", "navigate up", "back", "More Options", " close ")) {
+            val target = TargetInfo("com.example.app", label)
+            assertFalse(label, SafetyGate.needsPrismScore(Action.Tap(1), target))
+            assertNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target))
+        }
+        val nearMiss = TargetInfo("com.example.app", "Search youtube music")
+        assertTrue(SafetyGate.needsPrismScore(Action.Tap(1), nearMiss))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), nearMiss))
+    }
+
+    // "Cancel subscription" is not a safe label, so Prism decides and a missing score confirms
+    @Test
+    fun cancelSubscriptionStillGoesThroughPrism() {
+        val target = TargetInfo("com.example.app", "Cancel subscription")
+        assertTrue(SafetyGate.needsPrismScore(Action.Tap(1), target))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), target))
+        assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.9))
+        assertNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.1))
+    }
 }

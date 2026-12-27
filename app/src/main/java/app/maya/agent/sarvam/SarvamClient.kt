@@ -52,6 +52,11 @@ class SarvamClient(
     @Volatile
     private var activeCall: Call? = null
 
+    /** The language code of the last REST transcription, as Saaras reported it; null when it named none. */
+    @Volatile
+    var lastLanguageCode: String? = null
+        private set
+
     fun cancel() {
         activeCall?.cancel()
     }
@@ -92,6 +97,7 @@ class SarvamClient(
                 throw e
             }
         }
+        lastLanguageCode = json.optString("language_code").trim().takeIf { it.isNotEmpty() && it != "null" }
         return json.optString("transcript").trim()
     }
 
@@ -120,16 +126,19 @@ class SarvamClient(
         return Base64.getDecoder().decode(audioBase64)
     }
 
+    /** [mode] is Mayura's style ("modern-colloquial" for Maya's spoken lines); null keeps the API default. */
     fun translate(
         input: String,
         sourceLanguageCode: String = "auto",
         targetLanguageCode: String = "en-IN",
+        mode: String? = null,
     ): String {
         val payload = JSONObject()
             .put("input", input)
             .put("source_language_code", sourceLanguageCode)
             .put("target_language_code", targetLanguageCode)
             .put("model", MODEL_MAYURA)
+            .apply { if (!mode.isNullOrBlank()) put("mode", mode) }
 
         val request = baseRequest("$baseUrl/translate")
             .post(payload.toString().toRequestBody(JSON_MEDIA))

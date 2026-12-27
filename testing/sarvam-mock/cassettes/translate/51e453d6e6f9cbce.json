@@ -1,0 +1,35 @@
+{
+ "schema": 1,
+ "group": "translate",
+ "label": null,
+ "key": "51e453d6e6f9cbce83a59bb06f89dab543637fb28799628e06dd421e6eb301ab",
+ "env_key": "51e453d6e6f9cbce83a59bb06f89dab543637fb28799628e06dd421e6eb301ab",
+ "fingerprint": {
+  "input": "04020abc06be",
+  "source_language_code": "634635a2166e",
+  "target_language_code": "478b90b2ff0d",
+  "model": "ae61cbee0d84"
+ },
+ "recorded_at": "2026-12-26T23:29:14Z",
+ "request": {
+  "method": "POST",
+  "path": "/translate",
+  "json": {
+   "input": "ਟਾਰਚ ਚਾਲੂ ਕਰੋ",
+   "source_language_code": "auto",
+   "target_language_code": "en-IN",
+   "model": "mayura:v1"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 1257,
+  "json": {
+   "request_id": "20261226_f0a6e262-9bb3-4bc7-8795-4006031a0fbb",
+   "translated_text": "Turn on the torch",
+   "source_language_code": "pa-IN"
+  },
+  "size": 131
+ }
+}

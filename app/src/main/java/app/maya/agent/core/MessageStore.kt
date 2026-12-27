@@ -113,15 +113,36 @@ class MessageStore(
          * Lines to speak, oldest first so the conversation reads in order. Each line stays under the
          * speech limit; message text is read as written.
          */
-        fun spokenLines(messages: List<IncomingMessage>, maxChars: Int = MAX_SPOKEN_CHARS): List<String> {
-            if (messages.isEmpty()) return listOf(NO_MESSAGES)
-            val intro = if (messages.size == 1) null else "${messages.size} messages இருக்கு."
+        fun spokenLines(
+            messages: List<IncomingMessage>,
+            maxChars: Int = MAX_SPOKEN_CHARS,
+            lang: ReplyLanguage = ReplyLanguages.DEFAULT,
+        ): List<String> {
+            if (messages.isEmpty()) return listOf(noMessages(lang))
+            val intro = if (messages.size == 1) null else when (lang) {
+                ReplyLanguages.TAMIL -> "${messages.size} messages இருக்கு."
+                ReplyLanguages.HINDI -> "${messages.size} messages हैं।"
+                else -> "${messages.size} messages."
+            }
             val lines = messages.reversed().map { m ->
-                val where = m.conversation?.takeIf { it != m.sender }?.let { "$it group-ல " }.orEmpty()
-                val head = "${m.sender}, $where${appLabel(m.app)}-ல: "
+                val group = m.conversation?.takeIf { it != m.sender }
+                val app = appLabel(m.app)
+                val head = when (lang) {
+                    ReplyLanguages.TAMIL -> "${m.sender}, ${group?.let { "$it group-ல " }.orEmpty()}$app-ல: "
+                    ReplyLanguages.HINDI -> "${m.sender}, ${group?.let { "$it group में, " }.orEmpty()}$app पर: "
+                    // Names and app labels read the same in every language; only the frame differs.
+                    else -> "${m.sender}, ${group?.let { "$it, " }.orEmpty()}$app: "
+                }
                 head + m.text.replace(Regex("\\s+"), " ").trim().take((maxChars - head.length).coerceAtLeast(20))
             }
             return listOfNotNull(intro) + lines
+        }
+
+        /** Said when there is nothing new; other languages hear Maya's translated line. */
+        fun noMessages(lang: ReplyLanguage): String = when (lang) {
+            ReplyLanguages.HINDI -> "कोई नया message नहीं है।"
+            ReplyLanguages.ENGLISH -> "No new messages."
+            else -> NO_MESSAGES
         }
 
         const val NO_MESSAGES = "புது messages எதுவும் இல்ல."

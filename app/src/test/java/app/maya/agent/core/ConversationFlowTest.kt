@@ -177,4 +177,15 @@ class ConversationFlowTest {
             ConversationFlow.stripLeadingRecipient("Priya கிட்ட கிளம்பிட்டியா?", "Priya"),
         )
     }
+
+    @Test
+    fun cancelWordsWorkInEveryReplyLanguageScript() {
+        for (text in listOf("रद्द करो", "मत भेजो", "नहीं", "వద్దు", "ಬೇಡ", "വേണ്ട", "বাতিল করো", "না", "નહીં", "ਰੱਦ ਕਰੋ", "ବାତିଲ କର", "नको")) {
+            assertTrue(text, ConversationFlow.isCancelOrStop(text))
+            assertTrue(text, ConversationFlow.isBareCancel(text))
+        }
+        // A command that only contains a cancel word is not a cancel.
+        assertFalse(ConversationFlow.isCancelOrStop("wifi बंद करो"))
+        assertFalse(ConversationFlow.isCancelOrStop("जया को मत भूलना message भेजो"))
+    }
 }

@@ -178,4 +178,71 @@ class SarvamClientTest {
         assertEquals(false, SarvamClient.shouldPrewarm(10_000L, 25_000L))
         assertEquals(true, SarvamClient.shouldPrewarm(10_000L, 30_000L))
     }
+
+    // HTTP 429 is retried (no Retry-After header, so the 400 ms back-off) and the second attempt's body is returned
+    @Test
+    fun retries429ThenSucceeds() {
+        val attempts = AtomicInteger(0)
+        val http = stubHttp(attempts) { chain, attempt ->
+            if (attempt == 1) errorResponse(chain.request(), 429, "Too Many Requests") else ok(chain.request())
+        }
+        val client = SarvamClient(apiKey = "test", http = http)
+        assertEquals("hello", client.translate("hi"))
+        assertEquals(2, attempts.get())
+    }
+
+    // A lone HTTP 5xx on the first attempt is retried (the merged test only covers 500 after an IO failure)
+    @Test
+    fun retries500ThenSucceeds() {
+        val attempts = AtomicInteger(0)
+        val http = stubHttp(attempts) { chain, attempt ->
+            if (attempt == 1) errorResponse(chain.request(), 500, "Internal Server Error") else ok(chain.request())
+        }
+        val client = SarvamClient(apiKey = "test", http = http)
+        assertEquals("hello", client.translate("hi"))
+        assertEquals(2, attempts.get())
+    }
+
+    // Two transient IO failures still leave the third and last attempt free to succeed
+    @Test
+    fun succeedsOnThirdAttemptAfterTwoIoFailures() {
+        val attempts = AtomicInteger(0)
+        val http = stubHttp(attempts) { chain, attempt ->
+            if (attempt < 3) throw SocketTimeoutException("timeout")
+            ok(chain.request())
+        }
+        val client = SarvamClient(apiKey = "test", http = http)
+        assertEquals("hello", client.translate("hi"))
+        assertEquals(3, attempts.get())
+    }
+
+    // SarvamClient.cancel() during a call (the path MayaService uses to stop speech and planner calls)
+    // turns the IO failure into SarvamException(499) via call.isCanceled() and does not retry
+    @Test
+    fun cancelledCallThrows499WithoutRetry() {
+        val attempts = AtomicInteger(0)
+        var client: SarvamClient? = null
+        val http = stubHttp(attempts) { _, _ ->
+            client?.cancel()
+            throw SocketTimeoutException("timeout")
+        }
+        val c = SarvamClient(apiKey = "test", http = http)
+        client = c
+        val e = assertThrows(SarvamException::class.java) { c.translate("hi") }
+        assertEquals(499, e.statusCode)
+        assertEquals(1, attempts.get())
+    }
+
+    // UnknownHostException on a retry (after one transient timeout) still fails fast, with no third attempt
+    @Test
+    fun unknownHostAfterTransientFailureFailsFast() {
+        val attempts = AtomicInteger(0)
+        val http = stubHttp(attempts) { _, attempt ->
+            if (attempt == 1) throw SocketTimeoutException("timeout")
+            throw UnknownHostException("api.sarvam.ai")
+        }
+        val client = SarvamClient(apiKey = "test", http = http)
+        assertThrows(UnknownHostException::class.java) { client.translate("hi") }
+        assertEquals(2, attempts.get())
+    }
 }

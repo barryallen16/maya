@@ -32,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import app.maya.agent.core.ReplyLanguages
 import app.maya.agent.service.MayaService
 import app.maya.agent.service.MessageListener
 import app.maya.agent.service.RawLog
@@ -232,7 +233,7 @@ class MainActivity : Activity() {
         }
 
         val languages = TextView(this).apply {
-            text = "English, Tamil, Hindi, and Telugu input. Tamil voice replies."
+            text = "Speak Tamil, English, Hindi or another Indian language; Maya replies in the same language."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_CAPTION)
             typeface = fontBody
             setLineSpacing(0f, 1.25f)
@@ -398,9 +399,9 @@ class MainActivity : Activity() {
             }
             statusText.text = "Running task..."
             val statusRef = WeakReference(statusText)
-            val started = service.runTask(goal) { result ->
+            val started = service.runTask(goal, onFinished = { result ->
                 statusRef.get()?.text = "${result.status} (${result.steps} steps): ${result.summary}"
-            }
+            })
             if (!started) {
                 statusText.text = "Maya is already running."
             }
@@ -587,6 +588,38 @@ class MainActivity : Activity() {
                 }
             },
         )
+        // Reminders are spoken aloud by the accessibility service; the notification needs this permission.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            trustedCard.addView(
+                styledPillButton("Allow reminder notifications", surfaceHi, cream, rippleColor = cream, topMargin = MayaTokens.SPACE_1) {
+                    val missing = SetupPermissions.missing(SetupPermissions.NOTIFICATIONS) {
+                        checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+                    }
+                    if (missing.isEmpty()) {
+                        Toast.makeText(this@MainActivity, "Reminder notifications already allowed", Toast.LENGTH_SHORT).show()
+                    } else {
+                        requestPermissions(missing.toTypedArray(), REQ_NOTIFICATIONS)
+                    }
+                },
+            )
+        }
+        // Exact reminder times are a settings page, not a dialog; without them reminders go to the clock app.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            trustedCard.addView(
+                styledPillButton("Allow exact reminder times", surfaceHi, cream, rippleColor = cream, topMargin = MayaTokens.SPACE_1) {
+                    val alarms = getSystemService(android.app.AlarmManager::class.java)
+                    if (alarms?.canScheduleExactAlarms() == true) {
+                        Toast.makeText(this@MainActivity, "Exact reminder times already allowed", Toast.LENGTH_SHORT).show()
+                    } else {
+                        runCatching {
+                            startActivity(
+                                Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:$packageName")),
+                            )
+                        }
+                    }
+                },
+            )
+        }
 
         val extraSensitiveCard = tonalCard(surface, bottomMargin = cardGap)
         extraSensitiveCard.addView(sectionHeading("Extra sensitive apps", cream))
@@ -618,6 +651,42 @@ class MainActivity : Activity() {
             },
         )
 
+        val languageCard = tonalCard(surface, bottomMargin = cardGap)
+        languageCard.addView(sectionHeading("Reply language", cream))
+        val languageHelp = TextView(this).apply {
+            text = "Maya answers in the language you speak. Pin one language here if you prefer."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_BODY)
+            typeface = fontBody
+            setLineSpacing(0f, 1.35f)
+            setTextColor(muted)
+            setPadding(0, 0, 0, dp(MayaTokens.SPACE_3))
+        }
+        languageCard.addView(languageHelp)
+        fun languageLabel(pref: String): String =
+            ReplyLanguages.pinned(pref)?.let { "${it.englishName} (${it.nativeName})" } ?: "Auto: the language you speak"
+        lateinit var languageButton: Button
+        languageButton = styledPillButton(
+            "Reply language: " + languageLabel(prefs.getString(KEY_REPLY_LANGUAGE, ReplyLanguages.AUTO).orEmpty()),
+            surfaceHi,
+            cream,
+            rippleColor = cream,
+            topMargin = MayaTokens.SPACE_0,
+        ) {
+            val options = listOf(ReplyLanguages.AUTO) + ReplyLanguages.ALL.map { it.code }
+            val current = prefs.getString(KEY_REPLY_LANGUAGE, ReplyLanguages.AUTO).orEmpty()
+            val checked = options.indexOfFirst { it.equals(current, ignoreCase = true) }.coerceAtLeast(0)
+            android.app.AlertDialog.Builder(this@MainActivity)
+                .setTitle("Reply language")
+                .setSingleChoiceItems(options.map { languageLabel(it) }.toTypedArray(), checked) { dialog, which ->
+                    prefs.edit().putString(KEY_REPLY_LANGUAGE, options[which]).apply()
+                    languageButton.text = "Reply language: " + languageLabel(options[which])
+                    dialog.dismiss()
+                }
+                .setNegativeButton("Close", null)
+                .show()
+        }
+        languageCard.addView(languageButton)
+
         val logsCard = tonalCard(surface, bottomMargin = cardGap)
         logsCard.addView(sectionHeading("Logs", cream))
         val logsHelp = TextView(this).apply {
@@ -637,9 +706,9 @@ class MainActivity : Activity() {
         )
 
         val orderedCards = if (isReadyNow) {
-            listOf(runCard, prefsCard, trustedCard, extraSensitiveCard, logsCard, setupCard)
+            listOf(runCard, prefsCard, languageCard, trustedCard, extraSensitiveCard, logsCard, setupCard)
         } else {
-            listOf(setupCard, runCard, prefsCard, trustedCard, extraSensitiveCard, logsCard)
+            listOf(setupCard, runCard, prefsCard, languageCard, trustedCard, extraSensitiveCard, logsCard)
         }
         if (isExpanded) {
             val leftCol = LinearLayout(this).apply {
@@ -1014,11 +1083,14 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_MIC = 1001
         private const val REQ_CONTACTS = 1002
+        private const val REQ_NOTIFICATIONS = 1003
         const val PREFS_NAME = "maya_prefs"
         const val KEY_API = "sarvam_api_key"
         const val KEY_TRUSTED_CONTACTS = "trusted_contacts"
         const val KEY_MASCOT_BORDERLESS = "mascot_borderless"
         const val KEY_WAKE_WORD = "wake_word_enabled"
         const val KEY_EXTRA_SENSITIVE_APPS = "extra_sensitive_apps"
+        /** "auto" (the language the user speaks) or a pinned language code such as "hi-IN". */
+        const val KEY_REPLY_LANGUAGE = "reply_language"
     }
 }

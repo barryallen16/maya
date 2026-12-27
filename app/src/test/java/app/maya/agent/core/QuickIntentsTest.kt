@@ -280,4 +280,100 @@ class QuickIntentsTest {
         assertNull(QuickIntents.match("navigate to search mall"))
         assertNull(QuickIntents.match("navigate to Marina Beach and play music"))
     }
+
+    // A timer or alarm followed by another step is left to the agent
+    @Test
+    fun skipsTimerAndAlarmFastPathWhenCommandContinues() {
+        assertNull(QuickIntents.match("set timer 5 minutes and message amma"))
+        assertNull(QuickIntents.match("set an alarm for 7 am then open whatsapp"))
+        assertNull(QuickIntents.match("set a timer for 5 minutes also open spotify"))
+        assertNull(QuickIntents.match("set an alarm for 8 am after that open whatsapp"))
+        assertNull(QuickIntents.match("set a 2 min timer then open whatsapp"))
+    }
+
+    // Settings words inside a longer sentence do not open a settings screen
+    @Test
+    fun ignoresSettingsKeywordsInsideLongerSentences() {
+        assertNull(QuickIntents.match("play music on my bluetooth speaker"))
+        assertNull(QuickIntents.match("is my wifi slow"))
+        assertNull(QuickIntents.match("change the display brightness"))
+        assertNull(QuickIntents.match("open wifi and check speed"))
+    }
+
+    // Short settings phrases with optional open/show/go to, "the" and "settings"
+    @Test
+    fun matchesOnlyShortSettingsPhrases() {
+        val wifi = QuickCommand.OpenSettings("android.settings.WIFI_SETTINGS", "Opened Wi-Fi settings")
+        val bluetooth = QuickCommand.OpenSettings("android.settings.BLUETOOTH_SETTINGS", "Opened Bluetooth settings")
+        val display = QuickCommand.OpenSettings("android.settings.DISPLAY_SETTINGS", "Opened Display settings")
+        assertEquals(wifi, QuickIntents.match("wifi"))
+        assertEquals(wifi, QuickIntents.match("wifi settings"))
+        assertEquals(bluetooth, QuickIntents.match("open the bluetooth settings"))
+        assertEquals(wifi, QuickIntents.match("go to the wi-fi settings"))
+        assertEquals(display, QuickIntents.match("show brightness"))
+        assertEquals(display, QuickIntents.match("display settings"))
+    }
+
+    // "email <trusted contact>" is not routed to WhatsApp; "message <contact>" still is
+    @Test
+    fun emailToTrustedContactIsNotRoutedToWhatsApp() {
+        val apps = listOf(
+            AppEntry("WhatsApp", "com.whatsapp", "Main"),
+            AppEntry("Gmail", "com.google.android.gm", "MainActivity"),
+        )
+        val emailAmma = AppMatcher.findTargetApp("email amma", apps, setOf("Amma"))
+        assertTrue("$emailAmma", emailAmma == null || emailAmma.label == "Gmail")
+        assertEquals("com.whatsapp", AppMatcher.findTargetApp("message amma", apps, setOf("Amma"))?.packageName)
+    }
+
+    // The app after on/in/using wins; on a tie of position the longer label wins
+    @Test
+    fun prefersAppAfterPrepositionAndLongerLabelOnTie() {
+        val apps = listOf(
+            AppEntry("Spotify", "com.spotify.music", "MainActivity"),
+            AppEntry("YouTube", "com.google.android.youtube", "MainActivity"),
+            AppEntry("YouTube Music", "com.google.android.apps.youtube.music", "MainActivity"),
+        )
+        assertEquals("com.spotify.music", AppMatcher.findTargetApp("play despacito on spotify", apps)?.packageName)
+        assertEquals("com.google.android.apps.youtube.music", AppMatcher.findTargetApp("youtube music", apps)?.packageName)
+    }
+
+    // Dotted minutes after "set alarm at", and the bare "alarm 7 30 pm" form
+    @Test
+    fun matchesDottedAndSpacedAlarmTimes() {
+        assertEquals(QuickCommand.SetAlarm(19, 30), QuickIntents.match("set alarm at 7.30 pm"))
+        assertEquals(QuickCommand.SetAlarm(19, 30), QuickIntents.match("alarm 7 30 pm"))
+        // Meridiem letters written right after the digits.
+        assertEquals(QuickCommand.SetAlarm(19, 0), QuickIntents.match("set an alarm for 7p.m."))
+        assertEquals(QuickCommand.SetAlarm(7, 0), QuickIntents.match("set an alarm for 7a.m."))
+        assertEquals(QuickCommand.SetAlarm(19, 0), QuickIntents.match("set an alarm for 7pm"))
+        assertEquals(QuickCommand.SetAlarm(19, 0), QuickIntents.match("set an alarm for 7 pm"))
+        assertNull(QuickIntents.match("delete the alarm at 7p.m."))
+    }
+
+    // 12 am is midnight and 12 pm is noon
+    @Test
+    fun handlesNoonAndMidnightMeridiem() {
+        assertEquals(QuickCommand.SetAlarm(0, 0), QuickIntents.match("alarm at 12 am"))
+        assertEquals(QuickCommand.SetAlarm(12, 0), QuickIntents.match("alarm at 12 pm"))
+    }
+
+    // A timer given only in seconds
+    @Test
+    fun setsTimerGivenInSeconds() {
+        assertEquals(QuickCommand.SetTimer(90), QuickIntents.match("set a timer for 90 seconds"))
+    }
+
+    // An impossible clock time sets nothing
+    @Test
+    fun rejectsOutOfRangeAlarmTime() {
+        assertNull(QuickIntents.match("alarm at 25:00"))
+    }
+
+    // Navigate is the only quick path whose free-text place could hide a second request.
+    @Test
+    fun navigateDoesNotSwallowAlsoOrAfterThatFollowUps() {
+        assertNull(QuickIntents.match("navigate to chennai also call amma"))
+        assertNull(QuickIntents.match("take me to the airport after that call amma"))
+    }
 }

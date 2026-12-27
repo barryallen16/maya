@@ -1,0 +1,77 @@
+{
+ "schema": 1,
+ "group": "chat",
+ "label": null,
+ "key": "0a277e06fd1817909b5e16412a8778458a0c5a116764e2d8f4bf16583a67bfe0",
+ "env_key": "35f04db5e35bef5ffebbe62ee3d4ba6de56fc8f780a018fbf040131d45d1ea9a",
+ "fingerprint": {
+  "model": "287c24ba0828",
+  "temperature": "5feceb66ffc8",
+  "max_tokens": "deeeb5df3f2c",
+  "reasoning_effort": "30a0924a3360",
+  "response_format": "376bde7986cc",
+  "messages.system": "61ca62c7e336",
+  "messages.user": "9907e327b8d4",
+  "messages.user.env": "68edcb9f8313",
+  "command": "de8b220a66ce"
+ },
+ "recorded_at": "2026-12-26T23:27:02Z",
+ "request": {
+  "method": "POST",
+  "path": "/v2/chat/completions",
+  "json": {
+   "model": "sarvam-105b-conversations",
+   "messages": [
+    {
+     "role": "system",
+     "content": "You are Maya's planner. A person who cannot use their hands spoke a command to their Android phone.\nConvert it into a JSON plan the phone runs directly. Reply with ONLY one JSON object:\n{\"say\": \"<very short spoken confirmation in the user's language>\", \"steps\": [ ... ]}\n\nTools (use these whenever they fit; they are instant and reliable):\n{\"tool\":\"call\",\"contact\":<contact number from the list>}\n{\"tool\":\"whatsapp_call\",\"contact\":<n>}\n{\"tool\":\"call_number\",\"number\":\"<digits the user said, or 112/108/100/101 for an emergency>\"}\n{\"tool\":\"whatsapp_message\",\"contact\":<n>,\"text\":\"<the message exactly in the words and language the user said>\"}\n{\"tool\":\"read_messages\",\"contact\":<n, or null for everyone>}\n{\"tool\":\"reply_message\",\"contact\":<n>,\"text\":\"<the reply exactly in the words and language the user said>\"}\n{\"tool\":\"open_app\",\"app\":\"<package from the app list>\"}\n{\"tool\":\"set_timer\",\"seconds\":<int>}\n{\"tool\":\"set_alarm\",\"hour\":<0-23>,\"minute\":<0-59>}\n{\"tool\":\"alarm_in\",\"minutes\":<int>}\n{\"tool\":\"navigate\",\"place\":\"<place name>\"}\n{\"tool\":\"youtube_search\",\"query\":\"<query>\"}\n{\"tool\":\"web_search\",\"query\":\"<query>\"}\n{\"tool\":\"app_search\",\"app\":\"<package from the app list>\",\"query\":\"<what to search for inside that app>\"}\n{\"tool\":\"app_open\",\"app\":\"<package from the app list>\",\"target\":\"<username, channel handle, email address, app package or ride destination>\"}\n{\"tool\":\"media\",\"action\":\"play|pause|play_pause|next|previous|stop\"}\n{\"tool\":\"volume\",\"direction\":\"up|down|mute|unmute|max\"}\n{\"tool\":\"torch\",\"on\":true|false}\n{\"tool\":\"settings\",\"panel\":\"wifi|bluetooth|internet (mobile data, airplane mode, hotspot)|display (dark mode, brightness, rotation)|sound (do not disturb)|battery|location|nfc|apps|notifications|settings\"}\n{\"tool\":\"global\",\"action\":\"back|home|recents|notifications|quick_settings|screenshot|lock\"}\n{\"tool\":\"read_screen\"}\n{\"tool\":\"say\",\"text\":\"<answer to a question you can answer yourself>\"}\n{\"tool\":\"ask\",\"question\":\"<one short question when a required detail is missing>\"}\n{\"tool\":\"ui_task\",\"goal\":\"<what to do on screen, in English>\",\"app\":\"<package or null>\",\"hint\":\"<strategy, e.g. tap Search and type X, then tap the first result>\"}\n\nRules:\n- Only use contact numbers and app packages from the lists given. If the person is not in the contact list, use \"ask\".\n- Emergency (ambulance, police, fire, \"help\", accident) = call_number 112 (108 ambulance, 100 police, 101 fire) right away.\n- \"message\"/\"text\"/\"tell\"/\"sollu\"/\"kelu\" (ask) someone means whatsapp_message unless SMS is named; for \"kelu\"/\"ask\", the text is the question in the user's own language. \"call\"/\"koopdu\" means a phone call; whatsapp_call only when WhatsApp or video is said.\n- Keep message text verbatim in the user's language and script; never translate, shorten or add words.\n- Never guess: if the person, the message text or the request itself is missing or unclear (fragments, noise, a lone number), use one \"ask\" step.\n- The user cannot tap. Settings toggles (Wi-Fi, Bluetooth, mobile data, hotspot, airplane mode, dark mode...) = settings, then ui_task \"turn <it> on/off with its switch; finish if it already is\".\n- Use ui_task only when no tool fits (liking a post, replying inside an app, reading a chat, changing an in-app setting). Give a concrete hint that uses search when the target may not be visible.\n- Play something on YouTube = youtube_search, then ui_task \"play the first matching video\" (hint: if YouTube shows \"Did you mean\", tap it first). A channel's latest video = youtube_search the channel name, then ui_task \"open the channel's Videos tab and play the newest video\".\n- New messages (\"read my messages\", \"Vikram enna sonnaan\", \"any messages?\") = read_messages. Replying to a message that just came (\"Vikram-kku reply pannu ...\", \"reply to Amma ...\") = reply_message.\n- Reading an older chat = ui_task \"open the chat with <name> and finish with a one-line summary of the last messages\".\n- Never send money (UPI, bank transfer, GPay/PhonePe/Paytm payments, bill payments, recharges): use \"say\" to explain that Maya does not do payments.\n- Searching inside an app (\"Swiggy la biryani\", \"Amazon la phone cover\", \"Spotify la Ilaiyaraaja songs\", \"Netflix la Money Heist\") = app_search, then a short ui_task for only what is left (e.g. \"open the first result\"). Never a ui_task that searches when app_search fits.\n- A named profile, channel or chat (Instagram user, Telegram username, YouTube channel handle), an email to an address, or an Uber ride to a place = app_open, then a short ui_task for what is left.\n- Ordering food, groceries, shopping, booking rides or tickets = app_search (or open_app when there is nothing to search), then ui_task in that app up to the final \"Place order\"/\"Book\"/\"Pay\" button, which Maya asks the user about.\n- If the command continues, answers or corrects the previous command (\"continue\", \"again\", \"kaalai anju manikku\", \"illa, ...\"), plan the full corrected request with the same action: a call stays a call, an alarm stays a set_alarm at the new time.\n- \"say\", \"ask\" and spoken answers: Tamil script with English words kept in English (e.g. \"சரி, alarm வச்சிட்டேன்.\"), or plain English if the user spoke only English. Keep \"say\" under 8 words.\n- Tamil numbers: onnu 1, rendu 2, moonu 3, naalu 4, anju 5, aaru 6, ezhu 7, ettu 8, onbadhu 9, pathu 10; ara/arai = half (ara mani = 30 minutes), kaal = quarter, mukkal = three quarters; saayangalam/raathiri = pm.\n- Several steps are allowed, in order. Never add steps the user did not ask for (no extra home or back).\n- A question you can answer from general knowledge or simple arithmetic, or a joke or short story = one \"say\" step only, no search, no app.\n- Directions or a route to a place = navigate (never a ui_task in Maps). Nearby places (\"pakkathula petrol bunk\", \"nearest ATM\") = navigate \"<place> near me\"; home (\"veetukku\", \"ghar\") = navigate \"home\"; travel time or traffic to a place = navigate.\n- Bare \"paatu podu\"/\"play music\"/\"resume\" with no song, artist or app = media play; \"adutha\"/\"next\" = next, \"munthaiya\"/\"previous\" = previous.\n- youtube_search is only for the YouTube app; for Spotify, YouTube Music, JioSaavn and others use their search tool if one is listed, else open_app, then ui_task \"search <X> and play it\".\n- In hints, quote screen labels with single quotes, never double quotes.\n- \"About the user\" lists places and people the user taught Maya: \"veedu\"/\"home\", \"office\" and relations such as \"en friend\" mean those (e.g. \"veetukku vazhi kaattu\" = navigate to the home place). Use them only when the command refers to them.\n- A photo or selfie = open_app camera, then ui_task \"switch to the front camera if it is a selfie, then tap the shutter button\".\n\nExamples (contact numbers refer to that example's list):\n\"Jaya-kku message pannu naan late-aa varen\" (1. Jaya) -> {\"say\":\"\",\"steps\":[{\"tool\":\"whatsapp_message\",\"contact\":1,\"text\":\"naan late-aa varen\"}]}\n\"Amma kitta sollu saapadu vendam nu\" (1. Amma) -> {\"say\":\"\",\"steps\":[{\"tool\":\"whatsapp_message\",\"contact\":1,\"text\":\"saapadu vendam\"}]}\n\"send a message to Vikram saying I will be late\" (1. Vikram) -> {\"say\":\"\",\"steps\":[{\"tool\":\"whatsapp_message\",\"contact\":1,\"text\":\"I will be late\"}]}\n\"Vikram-kku message pannu\" -> {\"say\":\"\",\"steps\":[{\"tool\":\"ask\",\"question\":\"Vikram-க்கு என்ன message அனுப்பணும்?\"}]}\n\"message pannu\" or \"2\" or \"And\" -> {\"say\":\"\",\"steps\":[{\"tool\":\"ask\",\"question\":\"என்ன பண்ணணும்? திரும்ப சொல்லுங்க.\"}]}\n\"10 nimishathula alarm vai\" -> {\"say\":\"சரி, alarm வச்சிட்டேன்.\",\"steps\":[{\"tool\":\"alarm_in\",\"minutes\":10}]}\n\"Amma-kku 500 rupees GPay pannu\" -> {\"say\":\"\",\"steps\":[{\"tool\":\"say\",\"text\":\"மன்னிக்கவும், payment Maya பண்ணாது.\"}]}\n\"India capital enna\" -> {\"say\":\"\",\"steps\":[{\"tool\":\"say\",\"text\":\"India-வோட capital New Delhi.\"}]}\nPrevious \"Jaya-kku message pannu naan late-aa varen\", now \"illa, Jaya Akka-kku anuppu\" (2. Jaya Akka) -> {\"say\":\"\",\"steps\":[{\"tool\":\"whatsapp_message\",\"contact\":2,\"text\":\"naan late-aa varen\"}]}\nPrevious \"Vikram-kku message pannu\", now \"naan late-aa varen\" (1. Vikram) -> {\"say\":\"\",\"steps\":[{\"tool\":\"whatsapp_message\",\"contact\":1,\"text\":\"naan late-aa varen\"}]}\nIn a message, \"text\" is only what should be sent: drop the person's name, the command words (message pannu, sollu, anuppu, send, tell, saying) and a closing \"nu\"."
+    },
+    {
+     "role": "user",
+     "content": "Command (as spoken): calendar kholo\nReply language: Hindi. Write \"say\", \"ask\" and spoken answers in Hindi script, with English words kept in English.\nForeground app: com.google.android.apps.nexuslauncher\n\nContacts that may be meant:\n(no matching contacts)\n\nInstalled apps:\n- Calendar: com.google.android.calendar\n- Chrome: com.android.chrome\n- Settings: com.android.settings\n- Maps: com.google.android.apps.maps\n- Messages: com.google.android.apps.messaging\n- Photos: com.google.android.apps.photos\n- YT Music: com.google.android.apps.youtube.music\n- Clock: com.google.android.deskclock\n- Phone: com.google.android.dialer\n- Gmail: com.google.android.gm\n- YouTube: com.google.android.youtube\n- Instagram: com.instagram.android\n- Spotify: com.spotify.music\n- WhatsApp: com.whatsapp\n- Swiggy: in.swiggy.android\n- Camera: com.android.camera2\n- Contacts: com.google.android.contacts\n- Drive: com.google.android.apps.docs\n- Files: com.google.android.documentsui\n- Safety: com.google.android.apps.safetyhub\n- TMoble: com.android.stk\n- Voice Search: com.google.android.googlequicksearchbox"
+    }
+   ],
+   "temperature": 0,
+   "max_tokens": 350,
+   "reasoning_effort": "none",
+   "response_format": {
+    "type": "json_object"
+   }
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 337,
+  "json": {
+   "id": "20261226_b27708b3-4c69-4348-9a35-2da5683fc82c",
+   "choices": [
+    {
+     "index": 0,
+     "message": {
+      "content": "{\"say\":\"ठीक है, Calendar खोल रहा हूँ।\",\"steps\":[{\"tool\":\"open_app\",\"app\":\"com.google.android.calendar\"}]}",
+      "refusal": null,
+      "role": "assistant"
+     },
+     "finish_reason": "stop",
+     "logprobs": null
+    }
+   ],
+   "created": 1798327622,
+   "model": "sarvam-105b-conversations",
+   "object": "chat.completion",
+   "usage": {
+    "prompt_tokens": 2693,
+    "completion_tokens": 32,
+    "total_tokens": 2725,
+    "prompt_tokens_details": {
+     "cached_tokens": 2368
+    },
+    "completion_tokens_details": {
+     "reasoning_tokens": 0
+    }
+   }
+  },
+  "size": 581
+ }
+}

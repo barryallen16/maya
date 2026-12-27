@@ -1,0 +1,37 @@
+{
+ "schema": 1,
+ "group": "translate",
+ "label": null,
+ "key": "03a4fd2a5c3c15bd246a52e5743a0666ca9b72cf3aa412938b49a6b20f305845",
+ "env_key": "03a4fd2a5c3c15bd246a52e5743a0666ca9b72cf3aa412938b49a6b20f305845",
+ "fingerprint": {
+  "input": "74bcd5bd0435",
+  "source_language_code": "478b90b2ff0d",
+  "target_language_code": "3f96c91e995e",
+  "model": "ae61cbee0d84",
+  "mode": "741bcb959e3d"
+ },
+ "recorded_at": "2026-12-26T23:28:38Z",
+ "request": {
+  "method": "POST",
+  "path": "/translate",
+  "json": {
+   "input": "Torch on.",
+   "source_language_code": "en-IN",
+   "target_language_code": "bn-IN",
+   "model": "mayura:v1",
+   "mode": "modern-colloquial"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 612,
+  "json": {
+   "request_id": "20261226_377f6f38-099d-4870-a8b2-15afda828328",
+   "translated_text": "Torch on.",
+   "source_language_code": "en-IN"
+  },
+  "size": 123
+ }
+}

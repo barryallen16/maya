@@ -1,0 +1,63 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "31779005173bb59ace242d505725e2102139e12e6994af32529922f38c72a4f5",
+ "env_key": "31779005173bb59ace242d505725e2102139e12e6994af32529922f38c72a4f5",
+ "fingerprint": {
+  "text": "6b6f8057603e",
+  "language_code": "137a3660c4f6",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "cf024aee5d68"
+ },
+ "recorded_at": "2026-12-26T23:27:04Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "ठीक है, Calendar खोल रहा हूँ।",
+   "language_code": "hi-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "shubh_hi_customer"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 282,
+  "chunks": [
+   [
+    231,
+    15360
+   ],
+   [
+    234,
+    15360
+   ],
+   [
+    282,
+    16378
+   ],
+   [
+    282,
+    1514
+   ],
+   [
+    282,
+    16378
+   ],
+   [
+    282,
+    4130
+   ]
+  ],
+  "body_file": "31779005173bb59a.bin",
+  "size": 69120
+ }
+}

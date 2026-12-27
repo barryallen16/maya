@@ -20,7 +20,7 @@ sealed class QuickCommand {
 
 object QuickIntents {
     private val BLOCK_QUICK_REGEX = Regex(
-        "\\b(cancel|delete|remove|stop|snooze|dismiss|change|edit|move|turn off|off|message|msg|text|whatsapp|tell|ask|search|play|watch|video|youtube|read|reply|and|then|connect|turn|toggle|enable|disable|tap|scroll|type)\\b",
+        "\\b(cancel|delete|remove|stop|snooze|dismiss|change|edit|move|turn off|off|message|msg|text|whatsapp|tell|ask|search|play|watch|video|youtube|read|reply|and|then|also|after that|connect|turn|toggle|enable|disable|tap|scroll|type)\\b",
         RegexOption.IGNORE_CASE,
     )
     // "10 minutes", "10min" and the hyphenated "10-minute" that speech-to-text writes.
@@ -57,7 +57,8 @@ object QuickIntents {
     private val TORCH = Regex("^(?:turn |switch )?(?:the )?(torch|flash ?light|flash|light)(?:-?a)? (on|off)(?: pannu| panni vidu| please)?$|^(?:turn |switch )(on|off) (?:the )?(torch|flash ?light|flash)$")
     private val NAVIGATE = Regex("^(?:navigate|directions?|route|show (?:me )?the way|take me|show route) to (.+)$|^(.+?)\\s*-?\\s*(?:ku|kku|ukku|ikku) (?:vazhi|route|direction|way|map)(?: kaattu| kaatu| sollu| podu| kaami)?$")
     private val ARITHMETIC = Regex("^(?:what is |what's |how much is |calculate )?(-?\\d+(?:\\.\\d+)?) ?(plus|\\+|minus|-|into|times|x|\\*|multiplied by|divided by|by|/) ?(-?\\d+(?:\\.\\d+)?)(?: evlo| enna| how much| equals| =)?$")
-    private val MERIDIEM_REGEX = Regex("\\b([ap])\\.?\\s?m\\b\\.?", RegexOption.IGNORE_CASE)
+    // "7 pm", "7 p.m." and "7p.m.": the letters may follow the digits directly.
+    private val MERIDIEM_REGEX = Regex("(?:(?<=\\d)|\\b)([ap])\\.?\\s?m\\b\\.?", RegexOption.IGNORE_CASE)
     // "wifi settings", "open bluetooth settings", Tanglish "bluetooth settings open pannu".
     private const val SETTINGS_OPEN_TAIL = "(?:\\s+(?:open|kaattu|kaatu|show)(?:\\s+(?:pannu|panni|pannunga|karo|kar do|பண்ணு|பண்ணுங்க))?)?"
     private val WIFI_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?wi-?fi(?:\\s+settings)?$SETTINGS_OPEN_TAIL$", RegexOption.IGNORE_CASE)

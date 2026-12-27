@@ -1,0 +1,37 @@
+{
+ "schema": 1,
+ "group": "translate",
+ "label": null,
+ "key": "0ff922ce91309758e5a3468182b185a9555e98a9ade24bb251313b0bf460ef61",
+ "env_key": "0ff922ce91309758e5a3468182b185a9555e98a9ade24bb251313b0bf460ef61",
+ "fingerprint": {
+  "input": "74bcd5bd0435",
+  "source_language_code": "478b90b2ff0d",
+  "target_language_code": "d81d63004e47",
+  "model": "ae61cbee0d84",
+  "mode": "741bcb959e3d"
+ },
+ "recorded_at": "2026-12-26T23:29:16Z",
+ "request": {
+  "method": "POST",
+  "path": "/translate",
+  "json": {
+   "input": "Torch on.",
+   "source_language_code": "en-IN",
+   "target_language_code": "pa-IN",
+   "model": "mayura:v1",
+   "mode": "modern-colloquial"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 640,
+  "json": {
+   "request_id": "20261226_7993f2e2-123d-4ac1-bc38-5d6e1a8821b3",
+   "translated_text": "Torch on ਰੱਖੋ।",
+   "source_language_code": "en-IN"
+  },
+  "size": 138
+ }
+}

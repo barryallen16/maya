@@ -182,6 +182,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         contacts: List<ContactMatch>,
         previous: String? = null,
         about: String? = null,
+        replyLanguage: ReplyLanguage? = null,
     ): String {
         val appLines = apps.joinToString("\n") { "- ${it.label}: ${it.packageName}" }
         val contactLines = if (contacts.isEmpty()) {
@@ -195,11 +196,22 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 append("English meaning: ").append(english.trim()).append('\n')
             }
             if (!previous.isNullOrBlank()) append("Previous command: ").append(previous.trim().take(300)).append('\n')
+            replyLanguageRule(replyLanguage)?.let { append(it).append('\n') }
             append("Foreground app: ").append(foregroundPackage.ifEmpty { "unknown" }).append("\n\n")
             if (!about.isNullOrBlank()) append(about.trim().take(MAX_ABOUT_CHARS)).append("\n\n")
             append("Contacts that may be meant:\n").append(contactLines).append("\n\n")
             append("Installed apps:\n").append(appLines)
         }
+    }
+
+    /**
+     * The prompt's rule for spoken replies already covers Tamil and English. For any other language
+     * the user spoke, this line asks for "say" and "ask" in that language; message text stays verbatim.
+     */
+    fun replyLanguageRule(lang: ReplyLanguage?): String? {
+        if (lang == null || lang == ReplyLanguages.TAMIL || lang == ReplyLanguages.ENGLISH) return null
+        return "Reply language: ${lang.englishName}. Write \"say\", \"ask\" and spoken answers in ${lang.englishName} script, " +
+            "with English words kept in English."
     }
 
     /** Parses and validates the model's JSON. Invalid steps are dropped; returns null if nothing usable is left. */

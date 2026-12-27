@@ -1,0 +1,51 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "baed1b2be49423f448138c18bbce07305257d2fd6859ae2db177c658608d4908",
+ "env_key": "baed1b2be49423f448138c18bbce07305257d2fd6859ae2db177c658608d4908",
+ "fingerprint": {
+  "text": "74bcd5bd0435",
+  "language_code": "5118b578047a",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "87063caf9452"
+ },
+ "recorded_at": "2026-12-26T23:28:03Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Torch on.",
+   "language_code": "kn-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "tarun_te_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 247,
+  "chunks": [
+   [
+    221,
+    15360
+   ],
+   [
+    225,
+    15360
+   ],
+   [
+    247,
+    11520
+   ]
+  ],
+  "body_file": "baed1b2be49423f4.bin",
+  "size": 42240
+ }
+}

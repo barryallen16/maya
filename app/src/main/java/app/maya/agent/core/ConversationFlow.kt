@@ -51,6 +51,27 @@ object ConversationFlow {
         "ரத்து", "கேன்சல்", "ஸ்டாப்",
     )
 
+    /**
+     * "Cancel", "stop" and "don't" in the native scripts of the other languages Maya answers in
+     * (Hindi, Marathi, Telugu, Kannada, Malayalam, Bengali, Gujarati, Punjabi and Odia).
+     */
+    private val NATIVE_HARD_STOPS = setOf(
+        "रद्द", "रुको", "रुकिए", "नहीं", "नही", "मत", "कैंसल", "स्टॉप", "नको", "थांब", "थांबा",
+        "వద్దు", "రద్దు", "ఆపు", "ఆపండి", "క్యాన్సిల్", "స్టాప్",
+        "ಬೇಡ", "ರದ್ದು", "ನಿಲ್ಲಿಸು", "ನಿಲ್ಲಿಸಿ", "ಕ್ಯಾನ್ಸಲ್", "ಸ್ಟಾಪ್",
+        "വേണ്ട", "റദ്ദാക്കൂ", "റദ്ദാക്കുക", "നിർത്തൂ", "നിർത്ത്", "ക്യാൻസൽ", "സ്റ്റോപ്പ്",
+        "বাতিল", "থামো", "থামাও", "না", "ক্যানসেল", "স্টপ",
+        "રદ", "રદ્દ", "નહીં", "રોકો", "કેન્સલ", "સ્ટોપ",
+        "ਰੱਦ", "ਨਹੀਂ", "ਰੁਕੋ", "ਕੈਂਸਲ", "ਸਟਾਪ",
+        "ବାତିଲ", "ନାହିଁ", "ରୁହ", "ରୁହନ୍ତୁ", "କ୍ୟାନସଲ", "ଷ୍ଟପ",
+    )
+
+    /** Verbs that only complete a native-script cancel, as in "रद्द करो" or "বাতিল করো". */
+    private val NATIVE_CANCEL_HELPERS = setOf(
+        "करो", "कर", "करें", "कीजिए", "दो", "भेजो", "करा", "చేయి", "చెయ్యి", "చేయండి", "ಮಾಡು", "ಮಾಡಿ",
+        "ചെയ്യൂ", "ചെയ്യുക", "করো", "কর", "করুন", "કરો", "કર", "ਕਰੋ", "ਕਰ", "କର", "କରନ୍ତୁ",
+    )
+
     private val CANCEL_ONLY_WORDS = setOf(
         "cancel", "stop", "abort", "no", "nope", "nah", "illa", "illai",
         "vendam", "venam", "vena", "niruthu", "niruthunga", "nahi", "nahin",
@@ -58,7 +79,7 @@ object ConversationFlow {
         "it", "this", "that", "please", "now", "wait",
         "வேண்டாம்", "வேணாம்", "வேணா", "நிறுத்து", "நிறுத்துங்க", "இல்ல", "இல்லை",
         "பண்ணாத", "அனுப்பாத", "ரத்து", "கேன்சல்", "ஸ்டாப்",
-    )
+    ) + NATIVE_HARD_STOPS + NATIVE_CANCEL_HELPERS
 
     private val BARE_EDIT_WORDS = setOf(
         "change", "edit", "maathu", "maathunga", "modify", "update", "replace",
@@ -120,7 +141,7 @@ object ConversationFlow {
                 "nahi", "nahin", "ruko", "vaddu", "oddu", "aapu", "no", "illa", "illai",
                 "வேண்டாம்", "வேணாம்", "வேணா", "நிறுத்து", "நிறுத்துங்க", "இல்ல", "இல்லை",
                 "பண்ணாத", "அனுப்பாத", "ரத்து", "கேன்சல்", "ஸ்டாப்",
-            )
+            ) || it in NATIVE_HARD_STOPS
         }
         return hasHardStop && tokens.all { it in CANCEL_ONLY_WORDS }
     }

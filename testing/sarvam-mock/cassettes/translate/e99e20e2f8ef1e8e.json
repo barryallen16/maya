@@ -1,0 +1,37 @@
+{
+ "schema": 1,
+ "group": "translate",
+ "label": null,
+ "key": "e99e20e2f8ef1e8e5e85ebfcf7c213e9f977675243173efd18c2d2b472b4ecea",
+ "env_key": "e99e20e2f8ef1e8e5e85ebfcf7c213e9f977675243173efd18c2d2b472b4ecea",
+ "fingerprint": {
+  "input": "74bcd5bd0435",
+  "source_language_code": "478b90b2ff0d",
+  "target_language_code": "207cd5fa6491",
+  "model": "ae61cbee0d84",
+  "mode": "741bcb959e3d"
+ },
+ "recorded_at": "2026-12-26T23:28:56Z",
+ "request": {
+  "method": "POST",
+  "path": "/translate",
+  "json": {
+   "input": "Torch on.",
+   "source_language_code": "en-IN",
+   "target_language_code": "gu-IN",
+   "model": "mayura:v1",
+   "mode": "modern-colloquial"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 627,
+  "json": {
+   "request_id": "20261226_1609a523-ca48-41db-9bd0-ca306ffc970c",
+   "translated_text": "Torch ચાલુ રાખો.",
+   "source_language_code": "en-IN"
+  },
+  "size": 146
+ }
+}

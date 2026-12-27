@@ -1,0 +1,37 @@
+{
+ "schema": 1,
+ "group": "translate",
+ "label": null,
+ "key": "eb3b55b1f9d4f6ca81ad0fbdf68816f1320fe8fafefc323a6437833c5c4f1cc5",
+ "env_key": "eb3b55b1f9d4f6ca81ad0fbdf68816f1320fe8fafefc323a6437833c5c4f1cc5",
+ "fingerprint": {
+  "input": "46415437f285",
+  "source_language_code": "4c77e539a3aa",
+  "target_language_code": "478b90b2ff0d",
+  "model": "ae61cbee0d84",
+  "mode": "741bcb959e3d"
+ },
+ "recorded_at": "2026-12-26T23:29:45Z",
+ "request": {
+  "method": "POST",
+  "path": "/translate",
+  "json": {
+   "input": "Thirukkural-அ எழுதியவர் Thiruvalluvar.",
+   "source_language_code": "ta-IN",
+   "target_language_code": "en-IN",
+   "model": "mayura:v1",
+   "mode": "modern-colloquial"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 742,
+  "json": {
+   "request_id": "20261226_510ed8b0-4701-4668-9d75-c147589f8d08",
+   "translated_text": "Thiruvalluvar is a famous author of Thirukkural.",
+   "source_language_code": "ta-IN"
+  },
+  "size": 162
+ }
+}

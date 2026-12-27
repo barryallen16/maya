@@ -21,6 +21,16 @@ object SetupPermissions {
         Manifest.permission.ANSWER_PHONE_CALLS,
     )
 
+    /** Reminder notifications (a runtime dialog from Android 13); Maya also says reminders aloud. */
+    val NOTIFICATIONS = listOf(Manifest.permission.POST_NOTIFICATIONS)
+
+    /**
+     * Exact reminder times. Not a dialog: the button opens the "Alarms & reminders" settings page.
+     * Android 14 and later no longer grant it at install; without it a reminder is set as an alarm
+     * in the clock app instead.
+     */
+    val EXACT_ALARMS = listOf(Manifest.permission.SCHEDULE_EXACT_ALARM)
+
     /** The entries of [wanted] not granted yet, in order, so one request asks for exactly those. */
     fun missing(wanted: List<String>, isGranted: (String) -> Boolean): List<String> = wanted.filterNot(isGranted)
 }

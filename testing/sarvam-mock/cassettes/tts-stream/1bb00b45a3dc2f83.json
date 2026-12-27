@@ -1,0 +1,51 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "1bb00b45a3dc2f836a332c5e087cb58c4cbad8e937ebce6deb8219f681e439dc",
+ "env_key": "1bb00b45a3dc2f836a332c5e087cb58c4cbad8e937ebce6deb8219f681e439dc",
+ "fingerprint": {
+  "text": "74bcd5bd0435",
+  "language_code": "3f96c91e995e",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "cf024aee5d68"
+ },
+ "recorded_at": "2026-12-26T23:28:40Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Torch on.",
+   "language_code": "bn-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "shubh_hi_customer"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 220,
+  "chunks": [
+   [
+    220,
+    15360
+   ],
+   [
+    220,
+    15360
+   ],
+   [
+    220,
+    3840
+   ]
+  ],
+  "body_file": "1bb00b45a3dc2f83.bin",
+  "size": 34560
+ }
+}

@@ -18,7 +18,9 @@ flowchart TD
     T -- no --> K{"Cancel word, or the answer<br/>to an open question?<br/>ConversationFlow"}
     K -- cancel --> KX[End the task and say so]
     K -- "who / what to say" --> KM["Complete the message<br/>no model call"] --> TS
-    K -- no --> M{Request to move money?}
+    K -- no --> RM{"Reminder?<br/>ReminderCommand"}
+    RM -- "remind me ... at 8" --> RA["Schedule it: spoken and notified,<br/>or a labelled Clock alarm"]
+    RM -- no --> M{Request to move money?}
     M -- yes --> MR[Refuse and say so]
     M -- no --> Q{"Instant rule?<br/>QuickIntents"}
     Q -- match --> QA["Run on the phone<br/>timer · alarm · time/date · media · volume<br/>torch · navigate · arithmetic · settings"]
@@ -33,8 +35,8 @@ flowchart TD
     RP --> TS["Tool steps<br/>call · WhatsApp send/call · app link · open app<br/>alarm · navigate · search · media · read/reply messages"]
     RP -- "ui_task (leftovers)" --> SA["Screen agent<br/>AgentLoop + ActionExecutor<br/>one LLM call per step, vision fallback"]
     SA --> SG["SafetyGate<br/>local rules + Prism risk + confirmation"]
-    QA & DR & TS & SG & CC & PF & KX & MR --> S["Speak<br/>Sarvam TTS streamed to AudioTrack<br/>cached fixed phrases"]
-    S --> FU["6-second follow-up window<br/>next command without the wake word"]
+    QA & DR & TS & SG & CC & PF & KX & MR & RA --> S["Speak in the user's language<br/>ReplyLanguages + Phrases, Mayura for the rest<br/>Bulbul streamed to AudioTrack, cached fixed phrases"]
+    S --> FU["6-second follow-up window, once, after a spoken command<br/>next command without the wake word"]
 ```
 
 | Stage | Code | Model calls | Typical cost |
@@ -65,6 +67,7 @@ flowchart LR
         CCt[CallControl] --- MS[MessageStore]
         SGt[SafetyGate] --- ST[ScreenTree]
         CF[ConversationFlow] --- CS[ConversationSession]
+        RL[ReplyLanguages + Phrases] --- RC[ReminderCommand]
         PB[Playbooks] --- TC[ToggleCheck]
     end
     subgraph Voice["voice/"]

@@ -130,6 +130,12 @@ data class ScreenTree(
 
 private val SCREEN_TAG = Regex("</?screen(?:_content)?", RegexOption.IGNORE_CASE)
 
+/**
+ * A screen label as it may go into any model prompt: one-time codes redacted and the delimiting
+ * tags removed, so on-screen text can neither leak a code nor close the untrusted block.
+ */
+fun promptSafeLabel(label: String): String = redactOtpLabel(stripScreenTags(label))
+
 private fun stripScreenTags(label: String): String {
     var current = label
     while (true) {

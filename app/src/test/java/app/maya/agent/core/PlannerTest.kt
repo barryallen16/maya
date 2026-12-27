@@ -291,6 +291,19 @@ class PlannerMessageOriginTest {
         val fresh = """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"I will be late"}]}"""
         assertEquals(listOf(PlanStep.WhatsAppMessage(0, "I will be late")), Planner.parse(fresh, names, apps, "send a message to Jaya saying I will be late.")!!.steps)
     }
+
+    @Test
+    fun aDictatedMessageIsSentInTheUsersOwnWordsNeverTranslated() {
+        // Speech recognition keeps the words as spoken (codemix), so the message must match them;
+        // an English rewrite of a Tamil message becomes a question instead of a send.
+        val said = "Jaya-க்கு message பண்ணு, நான் late-ஆ வரேன்"
+        val translated = """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"I will come late"}]}"""
+        assertEquals(listOf(PlanStep.Ask("என்ன message அனுப்பணும்?")), Planner.parse(translated, names, apps, said)!!.steps)
+        val verbatim = """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"நான் late-ஆ வரேன்"}]}"""
+        assertEquals(listOf(PlanStep.WhatsAppMessage(0, "நான் late-ஆ வரேன்")), Planner.parse(verbatim, names, apps, said)!!.steps)
+        // The answer to "what message?" keeps the user's words too, wrappers aside.
+        assertEquals("நான் late-ஆ வரேன்", ConversationFlow.stripMessageWrappers("நான் late-ஆ வரேன்-னு அனுப்பு"))
+    }
 }
 
 class PlannerScopeTest {

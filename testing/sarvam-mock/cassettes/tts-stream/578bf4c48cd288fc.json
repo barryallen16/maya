@@ -1,0 +1,55 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "578bf4c48cd288fc475a0362056f5e011675ea0164c52158dbd48e4b4ab46e21",
+ "env_key": "578bf4c48cd288fc475a0362056f5e011675ea0164c52158dbd48e4b4ab46e21",
+ "fingerprint": {
+  "text": "401c497bdefe",
+  "language_code": "d81d63004e47",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "8b682d72d147"
+ },
+ "recorded_at": "2026-12-26T23:29:18Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Torch on ਰੱਖੋ।",
+   "language_code": "pa-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "anand_pa_customer"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 261,
+  "chunks": [
+   [
+    214,
+    15360
+   ],
+   [
+    219,
+    15360
+   ],
+   [
+    261,
+    16378
+   ],
+   [
+    261,
+    14342
+   ]
+  ],
+  "body_file": "578bf4c48cd288fc.bin",
+  "size": 61440
+ }
+}
