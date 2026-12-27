@@ -1,0 +1,6 @@
+title: Google Maps
+names: google maps, maps
+words: route, eta, traffic, travel time, directions
+packages: com.google.android.apps.maps
+- If the screen says "Location services disabled" or GPS is off, immediately reply done telling the user Location services are disabled. Do NOT loop waiting.
+- If the screen stays on "Finding best route..." after one wait, reply done saying the route is still loading or needs GPS enabled.

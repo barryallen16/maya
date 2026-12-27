@@ -15,6 +15,7 @@ sealed class Action {
     data class Done(val summary: String) : Action()
 
     companion object {
+        private val XML_ARTIFACT = Regex("</?(?:invoke|user|assistant|p|div|tool|end_header_id)>|<\\|[^>]+\\|>", RegexOption.IGNORE_CASE)
         private val VALID_SCROLL_DIRS = setOf("up", "down", "left", "right", "forward", "backward")
         private val UNIT_WORDS = setOf(
             "min", "mins", "minute", "minutes", "sec", "secs", "second", "seconds",
@@ -26,7 +27,10 @@ sealed class Action {
         }
 
         fun parse(line: String): Action? {
-            val trimmed = line.trim()
+            val trimmed = line
+                .substringBefore('|')
+                .replace(XML_ARTIFACT, "")
+                .trim()
             if (trimmed.isEmpty()) return null
             val parts = trimmed.split(Regex("\\s+"), limit = 3)
             val verb = parts[0].lowercase().trimEnd('.', '!', ',', ':')

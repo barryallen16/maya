@@ -1,6 +1,8 @@
 title: YouTube Music
 names: youtube music, yt music, ytmusic
-words: yt music, youtube music, song, music
+words: yt music, youtube music
 packages: app.morphe.android.apps.youtube.music, com.google.android.apps.youtube.music
 - If the user only asked to open YouTube Music, stop after opening and ask what to do next.
-- For a song or artist search, tap the first matching result only when the user asked to play it.
+- When search results are already showing, do NOT tap #search_edit_text again.
+- Tap a song title row directly once to play it; if a tap gives NO_CHANGE, try a different row instead of repeating the same element.
+- Reply with only ONE short action line (never include XML tags or pipe chains).

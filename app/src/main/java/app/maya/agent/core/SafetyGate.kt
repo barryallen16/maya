@@ -131,6 +131,11 @@ object SafetyGate {
             editDistance(normHeader, normExpected) <= 2
     }
 
+    private val SAFE_UNLABELED_VIEW_IDS = setOf(
+        "com.oneplus.camera:id/primary_button_touch_receiver",
+        "com.oneplus.camera:id/switch_camera_button",
+    )
+
     fun isWhatsAppChatRow(viewId: String?): Boolean {
         val vid = viewId?.lowercase().orEmpty()
         return vid.isNotEmpty() && WHATSAPP_CHAT_ROW_TOKENS.any { vid.contains(it) }
@@ -265,7 +270,10 @@ object SafetyGate {
             return "Refused: open WhatsApp chat does not match ${expectedContact.orEmpty().trim()}"
         }
         val label = target.label.trim()
-        if (label.isEmpty()) return formatPrompt(target)
+        if (label.isEmpty()) {
+            if (target.viewId in SAFE_UNLABELED_VIEW_IDS) return null
+            return formatPrompt(target)
+        }
         val viewIdText = viewIdShortName(target.viewId)
 
         if (matchesWord(ALWAYS_REGEX, label, viewIdText)) {

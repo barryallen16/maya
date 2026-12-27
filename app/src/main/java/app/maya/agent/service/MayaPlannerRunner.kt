@@ -334,6 +334,16 @@ internal fun MayaService.runPlan(
         }
         if (step is PlanStep.UiTask) {
             verify("ui_task", "app" to step.app)
+            val needsLocation = step.app in setOf(DeepLinks.RAPIDO, DeepLinks.UBER, DeepLinks.MAPS) ||
+                LOCATION_TASK_REGEX.containsMatchIn(step.goal)
+            if (needsLocation && !isLocationEnabled()) {
+                RawLog.log("location", "disabled_auto_open_settings")
+                speakBlocking(apiKey, "Location off-ல இருக்கு. Settings open பண்றேன்.", localize = false)
+                runCatching {
+                    startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                return PlanOutcome(LoopResult("needs_input", done, "Opened Location settings"), null)
+            }
             step.app?.let { pkg ->
                 packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 Thread.sleep(PLAN_SETTLE_MS)
@@ -480,6 +490,14 @@ internal fun MayaService.screenSummaryPrompt(lang: ReplyLanguage): String {
         "When reading notifications, skip status bar icons, battery, Wi-Fi, Bluetooth, brightness, and carrier labels."
 }
 
+private fun MayaService.isLocationEnabled(): Boolean {
+    val lm = getSystemService(Context.LOCATION_SERVICE) as? android.location.LocationManager ?: return true
+    return runCatching { lm.isLocationEnabled }.getOrDefault(true)
+}
+
+private val LOCATION_TASK_REGEX = Regex("\\b(travel time|eta|duration|route|fare|ride)\\b", RegexOption.IGNORE_CASE)
+
+/** Only runs when a UiTask follows a direct step that already prepared the screen. */
 internal fun MayaService.uiTaskGoal(step: PlanStep.UiTask): String =
     if (step.hint.isNullOrBlank()) step.goal else "${step.goal}. Strategy: ${step.hint}"
 

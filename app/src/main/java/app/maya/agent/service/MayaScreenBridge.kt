@@ -74,19 +74,21 @@ internal fun MayaService.runScreenAgent(
     val isPersonTask = PERSON_TASK.containsMatchIn(effectiveGoal) ||
         (fallbackNames.isNotEmpty() && PERSON_TASK.containsMatchIn(utterance))
     val expectedContact = matchedNames.singleOrNull()?.takeIf { isPersonTask }
+    val nonContactWords = setOf("photo", "app", "appa", "camera", "tasks", "task", "list", "screen", "home", "house", "paaru", "forum", "vibe")
+    val safeMatchedNames = if (isPersonTask) {
+        matchedNames
+    } else {
+        matchedNames.filterNot { name ->
+            name.trim().lowercase() in nonContactWords ||
+                name.trim().split(Regex("\\s+")).any { it.lowercase() in setOf("photo", "house") }
+        }
+    }
     // A WhatsApp call: the user already said yes, and the window afterwards must stay shut.
     val callTask = callPreApproved
 
     // The planner already put the right screen in front; guessing an app from the goal's
     // words ("home", "search") would only move away from it.
     if (!plannerPreparedScreen) preOpenTargetApp(effectiveGoal, currentExecutor, routingContacts)
-    val memHint = app.maya.agent.memory.MemoryPromptBuilder.buildFromStore(
-        store = memoryStore,
-        query = effectiveGoal,
-        appPkg = currentExecutor.currentPackageName(),
-        maxChars = 300,
-    )
-    val goalWithMemory = if (!memHint.isNullOrBlank()) "$effectiveGoal\n$memHint" else effectiveGoal
 
     var liveNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
     val runtime = object : AgentRuntime {
@@ -260,7 +262,7 @@ internal fun MayaService.runScreenAgent(
         AgentLoop(
             runtime = runtime,
             trustedContacts = savedContacts,
-            matchedContacts = matchedNames,
+            matchedContacts = safeMatchedNames,
             expectedContact = expectedContact,
             playbooks = Playbooks.load(this),
             maxClarifyTurns = session.remainingClarify(),
@@ -268,7 +270,7 @@ internal fun MayaService.runScreenAgent(
             screenHeight = ctx.screenHeight,
             settleMs = 350L,
             onEvent = { RawLog.log("agent", it.replace(OPEN_EVENT_REGEX, "Open")) },
-        ).run(goalWithMemory)
+        ).run(effectiveGoal)
     } finally {
         callPreApproved = false
     }
@@ -292,12 +294,28 @@ internal fun MayaService.runScreenAgent(
         }
         agentResult
     }
+    val finalSummary = if (result.status == "done" &&
+        turnLanguage != app.maya.agent.core.ReplyLanguages.ENGLISH &&
+        result.summary.isNotBlank() &&
+        app.maya.agent.core.ReplyLanguages.scriptLanguage(result.summary) == null &&
+        apiKey.isNotEmpty()
+    ) {
+        val tr = runCatching {
+            client.translate(trimForSpeech(result.summary, MAX_AUTO_SPEECH_CHARS), sourceLanguageCode = "en-IN", targetLanguageCode = turnLanguage.code)
+        }.getOrNull()
+        trimForSpeech(tr?.takeIf { it.isNotBlank() } ?: result.summary, MAX_AUTO_SPEECH_CHARS)
+    } else if (result.status == "done") {
+        trimForSpeech(result.summary, MAX_AUTO_SPEECH_CHARS)
+    } else {
+        result.summary
+    }
+    val finalResult = if (finalSummary != result.summary) result.copy(summary = finalSummary) else result
     when {
-        result.status == "done" && expectedContact != null -> session.resetAll()
-        result.status == "done" -> session.updateContext(outcome = result.summary)
+        finalResult.status == "done" && expectedContact != null -> session.resetAll()
+        finalResult.status == "done" -> session.updateContext(outcome = finalResult.summary)
         else -> session.clearTaskContext()
     }
-    return Turn(result, "agent", spoken = false, followUp = !callTask)
+    return Turn(finalResult, "agent", spoken = false, followUp = !callTask)
 }
 
 internal fun MayaService.ensureUnlocked(): Boolean {

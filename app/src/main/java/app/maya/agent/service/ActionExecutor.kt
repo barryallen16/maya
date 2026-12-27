@@ -918,6 +918,15 @@ class ActionExecutor(
             info.loadLabel(pm).toString().trim().lowercase() == query || info.activityInfo.packageName.lowercase() == query
         }
         if (match != null && launchResolveInfo(match)) return true
+        val entries = candidates.mapNotNull { info ->
+            val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+            app.maya.agent.core.AppEntry(info.loadLabel(pm).toString(), pkg, info.activityInfo?.name.orEmpty())
+        }
+        val aliasMatch = app.maya.agent.core.DeepLinks.matchInstalledApp(appName, entries)
+        if (aliasMatch != null) {
+            val info = candidates.firstOrNull { it.activityInfo?.packageName == aliasMatch.packageName }
+            if (info != null && launchResolveInfo(info)) return true
+        }
         val direct = pm.getLaunchIntentForPackage(query) ?: return false
         val resolvedPkg = direct.component?.packageName ?: query
         if (SensitiveApps.isSensitive(resolvedPkg, extra)) return false

@@ -163,7 +163,7 @@ Rules:
 - In hints, quote screen labels with single quotes, never double quotes.
 - "About the user" lists places and people the user taught Maya: "veedu"/"home", "office" and relations such as "en friend" mean those (e.g. "veetukku vazhi kaattu" = navigate to the home place). Use them only when the command refers to them.
 - When the user says "home" / "my home" / "என் வீடு" / "வீட்ல", use the home location from "About the user" / "User facts", never a contact name containing "house" or "home".
-- A photo or selfie = open_app camera, then ui_task "switch to the front camera if it is a selfie, then tap the shutter button".
+- A photo = open_app camera, then ui_task "tap the shutter button to take a photo" (do NOT switch camera). A selfie = open_app camera, then ui_task "tap Switch camera, then tap the shutter button".
 
 Examples (contact numbers refer to that example's list):
 "Jaya-kku message pannu naan late-aa varen" (1. Jaya) -> {"say":"","steps":[{"tool":"whatsapp_message","contact":1,"text":"naan late-aa varen"}]}
@@ -310,6 +310,10 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 } else {
                     step.copy(text = stripQuoteMarker(step.text))
                 }
+            }
+            if (step is PlanStep.Navigate) {
+                val cleaned = step.place.replace(Regex("\\s+from\\s+.+$", RegexOption.IGNORE_CASE), "").trim()
+                if (cleaned.length >= 2) step = step.copy(place = cleaned)
             }
             if (step is PlanStep.WhatsAppMessage && transcript != null &&
                 (isWholeCommand(step.text, transcript) || isLiteralIndirectFragment(step.text, transcript, contactNames, step.contactIndex))
@@ -704,6 +708,8 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         "house", "home", "veedu", "veetla", "veetuku", "veetukku",
         "new", "dont", "don't", "know", "amount",
         "notification", "notifications", "rapido", "uber", "cmbt", "metro", "koyambedu",
+        "app", "photo", "camera", "selfie", "picture", "task", "tasks", "list",
+        "screen", "forum", "vibe", "song", "songs", "music", "play", "close", "location", "gps",
     )
 
     fun selectAppsForPrompt(

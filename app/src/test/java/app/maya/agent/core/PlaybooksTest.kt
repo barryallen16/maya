@@ -2,6 +2,7 @@ package app.maya.agent.core
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -114,5 +115,17 @@ class PlaybooksTest {
         assertTrue(books.forPrompt("open youtube music", "app.morphe.android.apps.youtube.music") != null)
         assertTrue(books.forPrompt("packing list", "com.google.android.apps.tasks") != null)
         assertTrue(books.forPrompt("book ride", "com.rapido.passenger")!!.contains("Cash"))
+    }
+
+    @Test
+    fun googleLocationDoesNotLeakIntoCameraOrTasks() {
+        val files = File("src/main/assets/playbooks").listFiles { f -> f.name.endsWith(".txt") }.orEmpty()
+        val books = Playbooks(files.mapNotNull { Playbooks.parse(it.nameWithoutExtension, it.readText()) })
+        val camPrompt = books.forPrompt("switch to front camera Home location", "com.oneplus.camera").orEmpty()
+        assertFalse(camPrompt.contains("Location Accuracy"))
+        val tasksPrompt = books.forPrompt("read tasks Home location", "com.google.android.apps.tasks").orEmpty()
+        assertFalse(tasksPrompt.contains("Location Accuracy"))
+        val gmsPrompt = books.forPrompt("turn on location", "com.google.android.gms").orEmpty()
+        assertTrue(gmsPrompt.contains("Turn on"))
     }
 }

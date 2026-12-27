@@ -70,6 +70,20 @@ When the user is not looking at the phone screen, they have no way to know Maya 
   3. Async `speakAsync` (`wait=false`) abandoned `AudioFocus` in `finally` immediately (~50 ms) after starting playback.
 - **Fix:** Switched all Maya tones, TTS, and focus requests to `USAGE_MEDIA`, added `220 ms` A2DP pre-roll and louder/crisper chimes inside `playTone`, and transferred `AudioFocus` release to `MediaPlayer`'s `onComplete` callback for `wait=false`.
 
+## 9. Full audio + accessibility-tree forensic findings (`maya_raw_3.log`, 19:40 - 19:45)
+
+- **Status:** Fixed (installed on OnePlus 7T, pending live check)
+- **Voice & STT (`saaras:v4`):** Passed (all 11 WAV clips listened). Real commands transcribed nearly verbatim; user voice is NOT the bottleneck.
+- **Forum ETA (`19:40:33`):** Fixed `navigate("Forum from ...")` suffix strip and added automatic Location-settings opening when GPS is off (`Settings.ACTION_LOCATION_SOURCE_SETTINGS`).
+- **Camera photo (`19:41:40`):** Allowed `com.oneplus.camera:id/primary_button_touch_receiver` and `switch_camera_button` in `SafetyGate`, updated camera rule/playbook so normal photo never flips to selfie.
+- **YouTube Music (`19:42:49`):** Stripped pipe tails and XML tags (`</invoke>`, `</p>`, `</user>`) in `Action.parse()`, updated `youtube_music.txt` playbook, and isolated `MemoryPromptBuilder` from `Playbooks`/`ContactMatcher`.
+- **Google Tasks (`19:43:55` - `19:44:54`):**
+  - Added `DeepLinks.matchInstalledApp` alias support inside `ActionExecutor.openApp()`.
+  - Bumped `ACTION_MAX_TOKENS` from `64` to `160` (eliminates `finish=length` -> `truncate_retry` -> fake `api_error`).
+  - Translated English `done` summaries into `turnLanguage` before TTS and trimmed at `240` chars.
+
+
+
 
 
 

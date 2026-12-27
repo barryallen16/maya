@@ -1,0 +1,6 @@
+title: OnePlus Camera
+names: oneplus camera, camera
+words: photo, picture, selfie, shutter, snap
+packages: com.oneplus.camera
+- Keep the current camera for a normal photo; tap "Switch camera" (#switch_camera_button) ONLY when the user explicitly asked for a selfie or front camera.
+- Tap the shutter button (#primary_button_touch_receiver) once to capture the photo, then immediately reply done.

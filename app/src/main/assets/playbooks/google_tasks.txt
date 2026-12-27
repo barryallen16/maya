@@ -1,7 +1,8 @@
 title: Google Tasks
 names: google tasks, tasks, packing list, checklist
-words: tasks, checklist, packing, todo, to do, list
+words: tasks, checklist, packing, todo, to do
 packages: com.google.android.apps.tasks
-- Read visible task items clearly aloud one by one.
+- Read visible task items clearly aloud in at most two short sentences.
+- If a list tab like "new list, X active tasks" gives NO_CHANGE when tapped, it is already selected - stop tapping it and read the screen or reply done.
 - Never check off an item until the user confirms they have it or finished it.
-- Tap the circular checkbox next to the confirmed item only.
+- Tap the circular checkbox (#tasks_item_completed_check) next to the confirmed item only.

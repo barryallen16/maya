@@ -577,4 +577,12 @@ class SafetyGateTest {
             assertNotNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.0))
         }
     }
+
+    @Test
+    fun allowsOnePlusCameraShutterAndSwitchWithoutPrompt() {
+        val shutter = TargetInfo(packageName = "com.oneplus.camera", label = "", viewId = "com.oneplus.camera:id/primary_button_touch_receiver", role = "View")
+        val flip = TargetInfo(packageName = "com.oneplus.camera", label = "", viewId = "com.oneplus.camera:id/switch_camera_button", role = "ImageButton")
+        assertNull(SafetyGate.reasonToConfirm(Action.Tap(22), shutter))
+        assertNull(SafetyGate.reasonToConfirm(Action.Tap(21), flip))
+    }
 }

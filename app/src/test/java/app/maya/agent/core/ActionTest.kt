@@ -32,4 +32,11 @@ class ActionTest {
     fun clampsPointCoordinates() {
         assertEquals(Action.Point(0, 1000), Action.parse("point -10 1500"))
     }
+
+    @Test
+    fun stripsPipeTailsAndXmlArtifactsFromActionLines() {
+        assertEquals(Action.Tap(5), Action.parse("tap 5 | </invoke>"))
+        assertEquals(Action.Tap(1), Action.parse("tap 1 vibe | scroll down | done"))
+        assertEquals(Action.Done("49 active tasks"), Action.parse("done 49 active tasks </p>"))
+    }
 }

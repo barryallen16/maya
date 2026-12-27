@@ -548,4 +548,21 @@ class PlannerPlainOpenTest {
         val realMatches = Planner.contactCandidates(listOf("Vikram-kku message pannu"), contacts)
         assertEquals(listOf("Vikram"), realMatches.map { it.contact.name })
     }
+
+    @Test
+    fun stripsFromSuffixInNavigateAndIgnoresPhotoAndAppContacts() {
+        val nav = Planner.parse(
+            """{"steps":[{"tool":"navigate","place":"Forum from prajwal vaigai"}]}""",
+            emptyList(),
+            emptySet(),
+            "Forum-க்கு எவ்வளவு நேரம் ஆகும்",
+        )!!
+        assertEquals(listOf(PlanStep.Navigate("Forum")), nav.steps)
+
+        val contacts = listOf(
+            ContactEntry("Photo", "9999990001"),
+            ContactEntry("Harish Appa", "9999990002"),
+        )
+        assertTrue(Planner.contactCandidates(listOf("take a photo in app"), contacts).isEmpty())
+    }
 }
