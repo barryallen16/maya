@@ -1,0 +1,646 @@
+{
+  "winner": "temporal_conv_96",
+  "best_op": {
+    "threshold": 0.6,
+    "streak": 3,
+    "fp_count": 1,
+    "hours": 10.7,
+    "fp_per_hour": 0.093,
+    "unseen_pos_recall": 0.9643,
+    "unseen_hneg_fpr": 0.0289
+  },
+  "used_acav100m": true,
+  "dataset": {
+    "pos_tr": 5545,
+    "pos_va_unseen_voices": 252,
+    "hneg_tr": 4803,
+    "hneg_va_unseen_voices": 311,
+    "rneg_tr": 240000,
+    "rirs": 120
+  },
+  "candidates": [
+    {
+      "name": "layernorm_mlp_128",
+      "best_op": {
+        "threshold": 0.35,
+        "streak": 3,
+        "fp_count": 3,
+        "hours": 10.7,
+        "fp_per_hour": 0.28,
+        "unseen_pos_recall": 0.9484,
+        "unseen_hneg_fpr": 0.0257
+      },
+      "table": [
+        {
+          "threshold": 0.35,
+          "streak": 1,
+          "fp_count": 17,
+          "hours": 10.7,
+          "fp_per_hour": 1.589,
+          "unseen_pos_recall": 0.9484,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.35,
+          "streak": 2,
+          "fp_count": 8,
+          "hours": 10.7,
+          "fp_per_hour": 0.748,
+          "unseen_pos_recall": 0.9484,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.35,
+          "streak": 3,
+          "fp_count": 3,
+          "hours": 10.7,
+          "fp_per_hour": 0.28,
+          "unseen_pos_recall": 0.9484,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.45,
+          "streak": 1,
+          "fp_count": 16,
+          "hours": 10.7,
+          "fp_per_hour": 1.496,
+          "unseen_pos_recall": 0.9484,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.45,
+          "streak": 2,
+          "fp_count": 8,
+          "hours": 10.7,
+          "fp_per_hour": 0.748,
+          "unseen_pos_recall": 0.9484,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.45,
+          "streak": 3,
+          "fp_count": 3,
+          "hours": 10.7,
+          "fp_per_hour": 0.28,
+          "unseen_pos_recall": 0.9484,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.5,
+          "streak": 1,
+          "fp_count": 15,
+          "hours": 10.7,
+          "fp_per_hour": 1.402,
+          "unseen_pos_recall": 0.9484,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.5,
+          "streak": 2,
+          "fp_count": 8,
+          "hours": 10.7,
+          "fp_per_hour": 0.748,
+          "unseen_pos_recall": 0.9484,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.5,
+          "streak": 3,
+          "fp_count": 3,
+          "hours": 10.7,
+          "fp_per_hour": 0.28,
+          "unseen_pos_recall": 0.9484,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.55,
+          "streak": 1,
+          "fp_count": 12,
+          "hours": 10.7,
+          "fp_per_hour": 1.122,
+          "unseen_pos_recall": 0.9444,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.55,
+          "streak": 2,
+          "fp_count": 7,
+          "hours": 10.7,
+          "fp_per_hour": 0.654,
+          "unseen_pos_recall": 0.9444,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.55,
+          "streak": 3,
+          "fp_count": 3,
+          "hours": 10.7,
+          "fp_per_hour": 0.28,
+          "unseen_pos_recall": 0.9444,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.6,
+          "streak": 1,
+          "fp_count": 11,
+          "hours": 10.7,
+          "fp_per_hour": 1.028,
+          "unseen_pos_recall": 0.9444,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.6,
+          "streak": 2,
+          "fp_count": 7,
+          "hours": 10.7,
+          "fp_per_hour": 0.654,
+          "unseen_pos_recall": 0.9444,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.6,
+          "streak": 3,
+          "fp_count": 3,
+          "hours": 10.7,
+          "fp_per_hour": 0.28,
+          "unseen_pos_recall": 0.9444,
+          "unseen_hneg_fpr": 0.0257
+        },
+        {
+          "threshold": 0.65,
+          "streak": 1,
+          "fp_count": 11,
+          "hours": 10.7,
+          "fp_per_hour": 1.028,
+          "unseen_pos_recall": 0.9405,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.65,
+          "streak": 2,
+          "fp_count": 7,
+          "hours": 10.7,
+          "fp_per_hour": 0.654,
+          "unseen_pos_recall": 0.9405,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.65,
+          "streak": 3,
+          "fp_count": 2,
+          "hours": 10.7,
+          "fp_per_hour": 0.187,
+          "unseen_pos_recall": 0.9405,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.7,
+          "streak": 1,
+          "fp_count": 11,
+          "hours": 10.7,
+          "fp_per_hour": 1.028,
+          "unseen_pos_recall": 0.9365,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.7,
+          "streak": 2,
+          "fp_count": 7,
+          "hours": 10.7,
+          "fp_per_hour": 0.654,
+          "unseen_pos_recall": 0.9365,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.7,
+          "streak": 3,
+          "fp_count": 1,
+          "hours": 10.7,
+          "fp_per_hour": 0.093,
+          "unseen_pos_recall": 0.9365,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.75,
+          "streak": 1,
+          "fp_count": 10,
+          "hours": 10.7,
+          "fp_per_hour": 0.935,
+          "unseen_pos_recall": 0.9325,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.75,
+          "streak": 2,
+          "fp_count": 7,
+          "hours": 10.7,
+          "fp_per_hour": 0.654,
+          "unseen_pos_recall": 0.9325,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.75,
+          "streak": 3,
+          "fp_count": 1,
+          "hours": 10.7,
+          "fp_per_hour": 0.093,
+          "unseen_pos_recall": 0.9325,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.8,
+          "streak": 1,
+          "fp_count": 10,
+          "hours": 10.7,
+          "fp_per_hour": 0.935,
+          "unseen_pos_recall": 0.9325,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.8,
+          "streak": 2,
+          "fp_count": 5,
+          "hours": 10.7,
+          "fp_per_hour": 0.467,
+          "unseen_pos_recall": 0.9325,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.8,
+          "streak": 3,
+          "fp_count": 1,
+          "hours": 10.7,
+          "fp_per_hour": 0.093,
+          "unseen_pos_recall": 0.9325,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.85,
+          "streak": 1,
+          "fp_count": 10,
+          "hours": 10.7,
+          "fp_per_hour": 0.935,
+          "unseen_pos_recall": 0.9325,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.85,
+          "streak": 2,
+          "fp_count": 5,
+          "hours": 10.7,
+          "fp_per_hour": 0.467,
+          "unseen_pos_recall": 0.9325,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.85,
+          "streak": 3,
+          "fp_count": 1,
+          "hours": 10.7,
+          "fp_per_hour": 0.093,
+          "unseen_pos_recall": 0.9325,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.9,
+          "streak": 1,
+          "fp_count": 8,
+          "hours": 10.7,
+          "fp_per_hour": 0.748,
+          "unseen_pos_recall": 0.9246,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.9,
+          "streak": 2,
+          "fp_count": 5,
+          "hours": 10.7,
+          "fp_per_hour": 0.467,
+          "unseen_pos_recall": 0.9246,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.9,
+          "streak": 3,
+          "fp_count": 1,
+          "hours": 10.7,
+          "fp_per_hour": 0.093,
+          "unseen_pos_recall": 0.9246,
+          "unseen_hneg_fpr": 0.0161
+        }
+      ]
+    },
+    {
+      "name": "temporal_conv_96",
+      "best_op": {
+        "threshold": 0.6,
+        "streak": 3,
+        "fp_count": 1,
+        "hours": 10.7,
+        "fp_per_hour": 0.093,
+        "unseen_pos_recall": 0.9643,
+        "unseen_hneg_fpr": 0.0289
+      },
+      "table": [
+        {
+          "threshold": 0.35,
+          "streak": 1,
+          "fp_count": 19,
+          "hours": 10.7,
+          "fp_per_hour": 1.776,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.35,
+          "streak": 2,
+          "fp_count": 11,
+          "hours": 10.7,
+          "fp_per_hour": 1.028,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.35,
+          "streak": 3,
+          "fp_count": 2,
+          "hours": 10.7,
+          "fp_per_hour": 0.187,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.45,
+          "streak": 1,
+          "fp_count": 18,
+          "hours": 10.7,
+          "fp_per_hour": 1.683,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.45,
+          "streak": 2,
+          "fp_count": 10,
+          "hours": 10.7,
+          "fp_per_hour": 0.935,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.45,
+          "streak": 3,
+          "fp_count": 2,
+          "hours": 10.7,
+          "fp_per_hour": 0.187,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.5,
+          "streak": 1,
+          "fp_count": 17,
+          "hours": 10.7,
+          "fp_per_hour": 1.589,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.5,
+          "streak": 2,
+          "fp_count": 10,
+          "hours": 10.7,
+          "fp_per_hour": 0.935,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.5,
+          "streak": 3,
+          "fp_count": 2,
+          "hours": 10.7,
+          "fp_per_hour": 0.187,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.55,
+          "streak": 1,
+          "fp_count": 17,
+          "hours": 10.7,
+          "fp_per_hour": 1.589,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.55,
+          "streak": 2,
+          "fp_count": 9,
+          "hours": 10.7,
+          "fp_per_hour": 0.841,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.55,
+          "streak": 3,
+          "fp_count": 2,
+          "hours": 10.7,
+          "fp_per_hour": 0.187,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.6,
+          "streak": 1,
+          "fp_count": 15,
+          "hours": 10.7,
+          "fp_per_hour": 1.402,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.6,
+          "streak": 2,
+          "fp_count": 7,
+          "hours": 10.7,
+          "fp_per_hour": 0.654,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.6,
+          "streak": 3,
+          "fp_count": 1,
+          "hours": 10.7,
+          "fp_per_hour": 0.093,
+          "unseen_pos_recall": 0.9643,
+          "unseen_hneg_fpr": 0.0289
+        },
+        {
+          "threshold": 0.65,
+          "streak": 1,
+          "fp_count": 15,
+          "hours": 10.7,
+          "fp_per_hour": 1.402,
+          "unseen_pos_recall": 0.9603,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.65,
+          "streak": 2,
+          "fp_count": 7,
+          "hours": 10.7,
+          "fp_per_hour": 0.654,
+          "unseen_pos_recall": 0.9603,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.65,
+          "streak": 3,
+          "fp_count": 0,
+          "hours": 10.7,
+          "fp_per_hour": 0.0,
+          "unseen_pos_recall": 0.9603,
+          "unseen_hneg_fpr": 0.0225
+        },
+        {
+          "threshold": 0.7,
+          "streak": 1,
+          "fp_count": 14,
+          "hours": 10.7,
+          "fp_per_hour": 1.309,
+          "unseen_pos_recall": 0.9603,
+          "unseen_hneg_fpr": 0.0193
+        },
+        {
+          "threshold": 0.7,
+          "streak": 2,
+          "fp_count": 7,
+          "hours": 10.7,
+          "fp_per_hour": 0.654,
+          "unseen_pos_recall": 0.9603,
+          "unseen_hneg_fpr": 0.0193
+        },
+        {
+          "threshold": 0.7,
+          "streak": 3,
+          "fp_count": 0,
+          "hours": 10.7,
+          "fp_per_hour": 0.0,
+          "unseen_pos_recall": 0.9603,
+          "unseen_hneg_fpr": 0.0193
+        },
+        {
+          "threshold": 0.75,
+          "streak": 1,
+          "fp_count": 11,
+          "hours": 10.7,
+          "fp_per_hour": 1.028,
+          "unseen_pos_recall": 0.9444,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.75,
+          "streak": 2,
+          "fp_count": 5,
+          "hours": 10.7,
+          "fp_per_hour": 0.467,
+          "unseen_pos_recall": 0.9444,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.75,
+          "streak": 3,
+          "fp_count": 0,
+          "hours": 10.7,
+          "fp_per_hour": 0.0,
+          "unseen_pos_recall": 0.9444,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.8,
+          "streak": 1,
+          "fp_count": 10,
+          "hours": 10.7,
+          "fp_per_hour": 0.935,
+          "unseen_pos_recall": 0.9405,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.8,
+          "streak": 2,
+          "fp_count": 3,
+          "hours": 10.7,
+          "fp_per_hour": 0.28,
+          "unseen_pos_recall": 0.9405,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.8,
+          "streak": 3,
+          "fp_count": 0,
+          "hours": 10.7,
+          "fp_per_hour": 0.0,
+          "unseen_pos_recall": 0.9405,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.85,
+          "streak": 1,
+          "fp_count": 7,
+          "hours": 10.7,
+          "fp_per_hour": 0.654,
+          "unseen_pos_recall": 0.9365,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.85,
+          "streak": 2,
+          "fp_count": 3,
+          "hours": 10.7,
+          "fp_per_hour": 0.28,
+          "unseen_pos_recall": 0.9365,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.85,
+          "streak": 3,
+          "fp_count": 0,
+          "hours": 10.7,
+          "fp_per_hour": 0.0,
+          "unseen_pos_recall": 0.9365,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.9,
+          "streak": 1,
+          "fp_count": 5,
+          "hours": 10.7,
+          "fp_per_hour": 0.467,
+          "unseen_pos_recall": 0.9325,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.9,
+          "streak": 2,
+          "fp_count": 2,
+          "hours": 10.7,
+          "fp_per_hour": 0.187,
+          "unseen_pos_recall": 0.9325,
+          "unseen_hneg_fpr": 0.0161
+        },
+        {
+          "threshold": 0.9,
+          "streak": 3,
+          "fp_count": 0,
+          "hours": 10.7,
+          "fp_per_hour": 0.0,
+          "unseen_pos_recall": 0.9325,
+          "unseen_hneg_fpr": 0.0161
+        }
+      ]
+    }
+  ],
+  "elapsed_s": 1444.2
+}
