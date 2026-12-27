@@ -17,7 +17,10 @@ PERMISSIONS = [
     "android.permission.POST_NOTIFICATIONS",
 ]
 PREFS = "shared_prefs/maya_prefs.xml"
+# The app moves a plain key into the Android Keystore on its first read (SecretStore) and keeps
+# only the encrypted copy, so a key is present when either entry is.
 KEY_NAME = "sarvam_api_key"
+KEY_ENC_NAME = "sarvam_api_key_enc"
 
 
 def log(msg):
@@ -148,17 +151,19 @@ def read_key(path=None):
 
 
 def provision_key(dev, key):
+    # Both entries are replaced: an encrypted key left by an earlier live run must not survive
+    # into a keyless run, where it would still reach the real API.
     if key:
-        write_prefs(dev, strings={KEY_NAME: key})
+        write_prefs(dev, strings={KEY_NAME: key, KEY_ENC_NAME: None})
         log("Sarvam key written to maya_prefs (value not shown)")
     else:
-        write_prefs(dev, strings={KEY_NAME: None})
+        write_prefs(dev, strings={KEY_NAME: None, KEY_ENC_NAME: None})
         log("no Sarvam key: only scenarios with model_calls=0 can run")
 
 
 def key_present(dev):
-    out = dev.sh(f"run-as {PKG} grep -c 'name=\"{KEY_NAME}\"' {PREFS}").strip()
-    return out == "1"
+    out = dev.sh(f"run-as {PKG} grep -c -E 'name=\"({KEY_NAME}|{KEY_ENC_NAME})\"' {PREFS}").strip()
+    return out.isdigit() and int(out) >= 1
 
 
 def reset_learning(dev):
@@ -239,6 +244,21 @@ def capabilities(dev):
     caps["service"] = dev.a11y_bound() and bool(dev.pid())
     caps["key"] = key_present(dev)
     return caps
+
+
+def probe_capabilities(dev, attempts=3, pause=3.0, log=print):
+    """capabilities(), probed again when the probe itself failed. The Settings app ships on every
+    image, so a result without it means the device shell stopped answering partway through; the
+    scenarios would all be skipped on that basis, so wait for the device and probe again."""
+    for attempt in range(1, attempts + 1):
+        caps = capabilities(dev)
+        if caps.get("settings"):
+            return caps
+        if attempt < attempts:
+            log(f"[e2e] device probe came back incomplete (attempt {attempt}/{attempts}); waiting for the device")
+            dev.adb("wait-for-device", timeout=60)
+            time.sleep(pause)
+    raise DeviceError(f"the device shell stopped answering during the capability probe ({attempts} attempts)")
 
 
 def point_sarvam(dev, url):

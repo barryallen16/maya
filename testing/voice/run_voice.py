@@ -303,6 +303,9 @@ def main():
     with open(os.path.join(ROOT, "runs", f"results-{stamp}.json"), "w") as f:
         json.dump(results, f, ensure_ascii=False, indent=1)
     print(f"{sum(r['pass'] for r in results)}/{len(results)} passed")
+    if not results:
+        print("nothing ran: no scenario was selected, or every selected one was skipped")
+        return 1
     return 0 if all(r["pass"] for r in results) else 1
 
 

@@ -34,7 +34,8 @@ Sarvam modes (--sarvam), for e2e and voice
     live     Maya talks to the real API for every request (needs a key; spends credits every run)
 
 The key comes from --key-file, $SARVAM_API_KEY or $SARVAM_API_KEY_FILE. It is never printed.
-Exit code: 0 when every selected suite passed, 1 otherwise.
+Exit code: 0 when every selected suite passed, 1 otherwise. A suite that selected scenarios
+but ran none of them (all skipped, or all needing a Sarvam mode that was not chosen) fails.
 """
 import argparse
 import json
@@ -321,8 +322,10 @@ def suite_e2e(args, ctx):
         env = dict(os.environ)
         if ctx["key_file"].path:
             env["SARVAM_API_KEY_FILE"] = ctx["key_file"].path
+        runs_dir = os.path.join(ctx["out"], "e2e")
+        earlier = run_dirs(runs_dir)
         code, _ = run(cmd, env=env)
-        summary = latest_summary(os.path.join(ctx["out"], "e2e"))
+        summary = latest_summary(runs_dir, ignore=earlier)
         if mode in ("replay", "record"):
             # Every request went to the local mock; only "recorded" ones (record mode) reached Sarvam.
             summary = summary.replace("Sarvam requests", "requests answered by the mock")
@@ -330,9 +333,18 @@ def suite_e2e(args, ctx):
     return with_sarvam(args, ctx, body, "e2e")
 
 
-def latest_summary(out_dir):
+def run_dirs(out_dir):
     try:
-        runs = sorted(d for d in os.listdir(out_dir) if os.path.isdir(os.path.join(out_dir, d)))
+        return {d for d in os.listdir(out_dir) if os.path.isdir(os.path.join(out_dir, d))}
+    except OSError:
+        return set()
+
+
+def latest_summary(out_dir, ignore=()):
+    """Summary line of the newest run in out_dir, skipping runs that existed before this one
+    started (a runner that stops before its run begins must not report an older run)."""
+    try:
+        runs = sorted(run_dirs(out_dir) - set(ignore))
         with open(os.path.join(out_dir, runs[-1], "summary.json"), encoding="utf-8") as f:
             c = json.load(f)["summary"]
         return (f"{c['pass']}/{c['total']} passed, {c['fail']} failed, {c['error']} errors, {c['skip']} skipped, "

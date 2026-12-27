@@ -16,6 +16,12 @@ ARG=${2:-}
 require_emulator "$SERIAL"
 a() { "$ADB" -s "$SERIAL" "$@"; }
 sh_() { a shell "$@" | tr -d '\r'; }
+# Non-empty Sarvam keys in Maya's prefs, plain or (once the app has read it) encrypted; the key
+# itself never leaves the device.
+key_count() {
+    n=$(sh_ "run-as app.maya.agent grep -c -E 'name=\"sarvam_api_key(_enc)?\">[^<]' shared_prefs/maya_prefs.xml" 2>/dev/null | head -n 1 | tr -dc '0-9')
+    echo "${n:-0}"
+}
 
 GOAL="Vikram-kku message pannu naan late-aa varen"
 EXPECT_TEXT="naan late-aa varen"
@@ -79,8 +85,7 @@ else
     if ! sh_ settings get secure enabled_accessibility_services | grep -q "app.maya.agent/"; then
         echo "Maya's accessibility service is not enabled; falling back to --direct"
         mode=direct
-    # Counts a non-empty key on the device; the key itself never leaves it.
-    elif [ "$(sh_ "run-as app.maya.agent grep -c 'name=\"sarvam_api_key\">[^<]' shared_prefs/maya_prefs.xml" 2>/dev/null | head -n 1)" != "1" ]; then
+    elif [ "$(key_count)" -lt 1 ]; then
         echo "Maya has no Sarvam key; falling back to --direct"
         mode=direct
     fi
