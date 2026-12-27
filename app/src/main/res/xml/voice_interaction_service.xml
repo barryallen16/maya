@@ -1,0 +1,6 @@
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:recognitionService="app.maya.agent.service.MayaRecognitionService"
+    android:sessionService="app.maya.agent.service.MayaVoiceInteractionSessionService"
+    android:settingsActivity="app.maya.agent.MainActivity"
+    android:supportsAssist="true"
+    android:supportsLaunchVoiceAssistFromKeyguard="true" />
