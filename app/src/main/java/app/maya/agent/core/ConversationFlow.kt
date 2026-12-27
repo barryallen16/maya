@@ -168,6 +168,24 @@ object ConversationFlow {
         return hasEditVerb && tokens.all { it in BARE_EDIT_WORDS }
     }
 
+    private val FRESH_COMMAND_VERBS = setOf(
+        "open", "launch", "start", "search", "find", "navigate", "route", "play",
+        "pause", "stop", "next", "previous", "volume", "mute", "unmute", "torch",
+        "alarm", "timer", "remind", "reminder", "notification", "notifications",
+        "read", "check", "call", "dial", "koopdu",
+        "ஓபன்", "திற", "தேடு", "பாடு", "அலாரம்", "டைமர்",
+    )
+
+    fun looksLikeFreshCommand(raw: String): Boolean {
+        val clean = raw.trim()
+        if (clean.isEmpty()) return false
+        if (QuickIntents.match(clean) != null) return true
+        if (Planner.plainOpenTarget(clean) != null) return true
+        if (Planner.isPaymentRequest(clean)) return true
+        val tokens = tokenize(clean)
+        return tokens.size >= 2 && tokens.any { it in FRESH_COMMAND_VERBS }
+    }
+
     fun isStutterOrGarbage(raw: String): Boolean {
         val tokens = tokenize(raw)
         if (tokens.isEmpty()) return true

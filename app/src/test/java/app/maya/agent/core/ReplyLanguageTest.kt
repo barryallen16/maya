@@ -106,4 +106,14 @@ class ReplyLanguageTest {
         val hindiPrompt = Planner.buildUserPrompt("जया को message करो", null, "", emptyList(), emptyList(), replyLanguage = ReplyLanguages.HINDI)
         assertTrue(hindiPrompt.contains(rule))
     }
+
+    @Test
+    fun rejectsUnexpectedOdiaInAutoModeButAllowsWhenPinned() {
+        val odiaText = "ଆଣିଦେବି ନା notification"
+        assertTrue(ReplyLanguages.isUnexpectedAutoLanguage(odiaText, "or-IN"))
+        assertEquals(ReplyLanguages.TAMIL, ReplyLanguages.resolve(ReplyLanguages.AUTO, odiaText, "or-IN", ReplyLanguages.TAMIL, ReplyLanguages.DEFAULT_AUTO_LANGUAGES))
+        assertEquals(ReplyLanguages.ODIA, ReplyLanguages.resolve("od-IN", odiaText, "or-IN", ReplyLanguages.TAMIL, ReplyLanguages.DEFAULT_AUTO_LANGUAGES))
+        assertFalse(ReplyLanguages.isUnexpectedAutoLanguage("YouTube music open pannu", "en-IN"))
+        assertFalse(ReplyLanguages.isUnexpectedAutoLanguage("வணக்கம்", "ta-IN"))
+    }
 }

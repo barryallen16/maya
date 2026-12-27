@@ -145,7 +145,9 @@ Rules:
 - Use ui_task only when no tool fits (liking a post, replying inside an app, reading a chat, changing an in-app setting). Give a concrete hint that uses search when the target may not be visible.
 - Play something on YouTube = youtube_search, then ui_task "play the first matching video" (hint: if YouTube shows "Did you mean", tap it first). A channel's latest video = youtube_search the channel name, then ui_task "open the channel's Videos tab and play the newest video".
 - New messages ("read my messages", "Vikram enna sonnaan", "any messages?") = read_messages. Replying to a message that just came ("Vikram-kku reply pannu ...", "reply to Amma ...") = reply_message.
-- Reading an older chat = ui_task "open the chat with <name> and finish with a one-line summary of the last messages".
+- Reading or checking an older/sent chat ("Vikram-க்கு கடைசியா என்ன message அனுப்பிச்சிருக்கேன்னு பாக்க சொல்லு", "check last message I sent to Vikram") = ui_task "open the chat with <name> and finish with a one-line summary of the last messages" (app: com.whatsapp). Never use whatsapp_message for checking or reading messages.
+- Recent call history ("Naan yaarukku call pannirukkenu paarthu sollu", "who did I call last") = ui_task "check the recent call log and tell me who I called last" on the dialer app directly. Never run read_messages first.
+- Ride/fare/cost-to-go queries ("CMBT-க்கு போறதுக்கு எவ்ளோ ஆகும்னு பாரு", "fare to airport", "how much for auto/cab") = open_app/ui_task on com.rapido.passenger or com.ubercab (or navigate for route/time). Never search Play Store (com.android.vending) for fares or rides.
 - Never send money (UPI, bank transfer, GPay/PhonePe/Paytm payments, bill payments, recharges): use "say" to explain that Maya does not do payments.
 - Searching inside an app ("Swiggy la biryani", "Amazon la phone cover", "Spotify la Ilaiyaraaja songs", "Netflix la Money Heist") = app_search, then a short ui_task for only what is left (e.g. "open the first result"). Never a ui_task that searches when app_search fits.
 - A named profile, channel or chat (Instagram user, Telegram username, YouTube channel handle), an email to an address, or an Uber ride to a place = app_open, then a short ui_task for what is left.
@@ -297,7 +299,16 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 step = PlanStep.Call(step.contactIndex)
             }
             if (step is PlanStep.WhatsAppMessage) {
-                step = step.copy(text = stripQuoteMarker(step.text))
+                step = if (transcript != null && isCheckMessageQuery(transcript)) {
+                    val name = contactNames.getOrNull(step.contactIndex).orEmpty().ifBlank { "that contact" }
+                    PlanStep.UiTask(
+                        goal = "open the chat with $name and finish with a one-line summary of the last messages",
+                        app = "com.whatsapp",
+                        hint = "open WhatsApp and tap the chat with $name",
+                    )
+                } else {
+                    step.copy(text = stripQuoteMarker(step.text))
+                }
             }
             if (step is PlanStep.WhatsAppMessage && transcript != null &&
                 (isWholeCommand(step.text, transcript) || isLiteralIndirectFragment(step.text, transcript, contactNames, step.contactIndex))
@@ -348,8 +359,28 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 say = if (usesTamilStyle(transcript)) "என்ன பண்ணணும்?" else "What should I do now?"
             }
         }
+        if (transcript != null && isFareOrRideQuery(transcript)) {
+            val ridePkg = listOf(DeepLinks.RAPIDO, DeepLinks.UBER).firstOrNull { it in appPackages }
+            for (i in steps.indices) {
+                val link = steps[i] as? PlanStep.AppLink ?: continue
+                if (link.packageName == DeepLinks.PLAY_STORE) {
+                    steps[i] = if (ridePkg != null) {
+                        PlanStep.UiTask(
+                            goal = "check the ride fare for ${link.query}",
+                            app = ridePkg,
+                            hint = "enter destination and read out available ride fares",
+                        )
+                    } else {
+                        PlanStep.Navigate(link.query)
+                    }
+                }
+            }
+        }
+        if (transcript != null && isRecentCallHistoryQuery(transcript)) {
+            steps.removeAll { it is PlanStep.ReadMessages }
+        }
         // A WhatsApp-style message with nobody named is a question, not a screen task that guesses.
-        if (transcript != null && MESSAGE_VERB.containsMatchIn(transcript) &&
+        if (transcript != null && MESSAGE_VERB.containsMatchIn(transcript) && !isCheckMessageQuery(transcript) &&
             steps.none { it is PlanStep.WhatsAppMessage || it is PlanStep.ReplyMessage || it is PlanStep.Ask } &&
             steps.any { it is PlanStep.UiTask && (it.app == null || it.app == "com.whatsapp") } &&
             steps.none { it is PlanStep.OpenApp && it.packageName != "com.whatsapp" } &&
@@ -429,6 +460,34 @@ In a message, "text" is only what should be sent: drop the person's name, the co
     }
 
     private val NOT_APP_WORDS = setOf("and", "then", "call", "message", "send", "play", "search", "the", "my", "to", "for", "with")
+
+    private val CHECK_MESSAGE_QUERY = Regex(
+        "\\b(?:last|previous|recent|older|what)\\s+(?:whatsapp\\s+)?messages?\\b|\\bcheck\\s+(?:the\\s+)?(?:last\\s+)?messages?\\b" +
+            "|கடைசியா.*message|என்ன\\s+message.*(?:பாக்க|பாத்து|பார்த்து)|அனுப்பிச்சிருக்கேன்னு\\s+(?:பாக்க|பாத்து|பார்த்து)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val SEND_MESSAGE_IMPERATIVE = Regex(
+        "\\b(?:send|reply)\\b|\\banuppu\\s*$|\\banuppunga\\s*$|அனுப்பு\\s*$|அனுப்புங்க\\s*$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val FARE_OR_RIDE_QUERY = Regex(
+        "எவ்ளோ\\s+ஆகும்|evlo\\s+aagum|poradhuku|போறதுக்கு|\\b(?:fare|ride\\s+cost|cab|rapido|uber|auto\\s+fare|bike\\s+fare)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val RECENT_CALL_HISTORY_QUERY = Regex(
+        "\\b(?:who\\s+did\\s+i\\s+call|last\\s+call|recent\\s+calls?|call\\s+history|call\\s+log)\\b" +
+            "|yaarukku\\s+call\\s+panniruk|யாருக்கு\\s+call\\s+பண்ணிருக்க",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun isCheckMessageQuery(transcript: String): Boolean =
+        CHECK_MESSAGE_QUERY.containsMatchIn(transcript) && !SEND_MESSAGE_IMPERATIVE.containsMatchIn(transcript)
+
+    private fun isFareOrRideQuery(transcript: String): Boolean =
+        FARE_OR_RIDE_QUERY.containsMatchIn(transcript)
+
+    private fun isRecentCallHistoryQuery(transcript: String): Boolean =
+        RECENT_CALL_HISTORY_QUERY.containsMatchIn(transcript)
 
     private val OVERACTING_SAY = Regex(
         "\\b(play|playing|started|watching|searching|video|song|music)\\b|பாட்டு|வீடியோ|play\\s+பண்ற",
@@ -662,6 +721,8 @@ In a message, "text" is only what should be sent: drop the person's name, the co
     private val CORE_APP_PACKAGES: Set<String> = (DeepLinks.PACKAGES - setOf(DeepLinks.DIALER, DeepLinks.SMS)) + setOf(
         "com.whatsapp",
         "com.whatsapp.w4b",
+        DeepLinks.YOUTUBE_MORPHE,
+        DeepLinks.YOUTUBE_MUSIC_MORPHE,
         DeepLinks.GOOGLE_TASKS,
         DeepLinks.RAPIDO,
         "com.olacabs.customer",

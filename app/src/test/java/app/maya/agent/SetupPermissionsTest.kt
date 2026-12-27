@@ -30,7 +30,8 @@ class SetupPermissionsTest {
         val declared = declaredPermissions()
         assertTrue("manifest not read", Manifest.permission.RECORD_AUDIO in declared)
         val requested = SetupPermissions.MICROPHONE + SetupPermissions.CONTACTS_AND_CALLS +
-            SetupPermissions.NOTIFICATIONS + SetupPermissions.EXACT_ALARMS
+            SetupPermissions.NOTIFICATIONS + SetupPermissions.EXACT_ALARMS +
+            SetupPermissions.BATTERY_OPTIMIZATIONS
         // A new permission must either be granted at install time or get a button on the setup screen.
         assertEquals(emptySet<String>(), declared - installTime - requested.toSet())
         assertEquals(emptySet<String>(), requested.toSet() - declared)

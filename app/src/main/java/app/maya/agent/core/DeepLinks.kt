@@ -38,6 +38,8 @@ object DeepLinks {
     /** Morphe-patched YouTube: same app and same links under its own package name. */
     const val YOUTUBE_MORPHE = "app.morphe.android.youtube"
     const val YOUTUBE_MUSIC = "com.google.android.apps.youtube.music"
+    /** Morphe-patched YouTube Music: same app and same links under its own package name. */
+    const val YOUTUBE_MUSIC_MORPHE = "app.morphe.android.apps.youtube.music"
     const val RAPIDO = "com.rapido.passenger"
     const val GOOGLE_TASKS = "com.google.android.apps.tasks"
     const val NETFLIX = "com.netflix.mediaclient"
@@ -54,7 +56,7 @@ object DeepLinks {
     const val SMS = "sms"
 
     private val SEARCH_APPS = setOf(
-        SWIGGY, ZOMATO, BLINKIT, UBER, SPOTIFY, YOUTUBE, YOUTUBE_MORPHE, YOUTUBE_MUSIC, NETFLIX, MAPS, PLAY_STORE, CHROME, GOOGLE_APP,
+        SWIGGY, ZOMATO, BLINKIT, UBER, SPOTIFY, YOUTUBE, YOUTUBE_MORPHE, YOUTUBE_MUSIC, YOUTUBE_MUSIC_MORPHE, NETFLIX, MAPS, PLAY_STORE, CHROME, GOOGLE_APP,
     )
     private val ENTITY_APPS = setOf(UBER, YOUTUBE, YOUTUBE_MORPHE, INSTAGRAM, TELEGRAM, GMAIL, MAPS, PLAY_STORE, DIALER, SMS)
 
@@ -68,6 +70,7 @@ object DeepLinks {
 
     private val PACKAGE_ALIAS_PHRASES: Map<String, List<String>> = linkedMapOf(
         YOUTUBE_MUSIC to listOf("youtube music", "yt music", "ytmusic", "ytm"),
+        YOUTUBE_MUSIC_MORPHE to listOf("youtube music", "yt music", "ytmusic", "ytm"),
         YOUTUBE to listOf("youtube", "yt"),
         YOUTUBE_MORPHE to listOf("youtube", "youtube morphe", "morphe youtube", "yt"),
         GOOGLE_TASKS to listOf("google tasks", "tasks", "gtasks", "to do list", "todo list"),
@@ -165,7 +168,7 @@ object DeepLinks {
             UBER -> uberRide(q)
             SPOTIFY -> view(pkg, "https://open.spotify.com/search/$e")
             YOUTUBE, YOUTUBE_MORPHE -> view(pkg, "https://www.youtube.com/results?search_query=$e")
-            YOUTUBE_MUSIC -> view(pkg, "https://music.youtube.com/search?q=$e")
+            YOUTUBE_MUSIC, YOUTUBE_MUSIC_MORPHE -> view(pkg, "https://music.youtube.com/search?q=$e")
             NETFLIX -> view(pkg, "https://www.netflix.com/search?q=$e")
             // Google Maps intents: geo with a query shows matching places.
             MAPS -> view(pkg, "geo:0,0?q=$e")

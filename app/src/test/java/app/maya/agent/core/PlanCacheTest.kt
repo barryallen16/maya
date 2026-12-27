@@ -156,4 +156,13 @@ class PlanCacheTest {
         assertEquals(listOf(PlanStep.OpenApp("com.rapido.passenger")), restored.lookup("office-ku cab book pannu", contacts, "a")!!.plan.steps)
         assertEquals(0, PlanCache.fromJson("not json").size)
     }
+
+    @Test
+    fun refusesToCacheReadScreenPlansAndDropsOldVersion() {
+        val c = cache()
+        assertFalse(c.learn("read my notifications", Plan("", listOf(PlanStep.Global("notifications"), PlanStep.ReadScreen)), emptyList(), "done"))
+        assertEquals(0, c.size)
+        val legacy = """{"entries":[{"p":["read","screen"],"say":"","steps":[{"tool":"read_screen"}],"ctx":"","used":1,"hits":1}]}"""
+        assertEquals(0, PlanCache.fromJson(legacy).size)
+    }
 }

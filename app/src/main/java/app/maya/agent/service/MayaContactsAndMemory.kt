@@ -16,6 +16,7 @@ import app.maya.agent.core.DirectCommand
 import app.maya.agent.core.FactCommand
 import app.maya.agent.core.PersonalFacts
 import app.maya.agent.core.LoopResult
+import app.maya.agent.core.SafetyGate
 import app.maya.agent.core.SensitiveApps
 import app.maya.agent.sarvam.SarvamClient
 import app.maya.agent.voice.AudioIO
@@ -270,8 +271,12 @@ internal fun MayaService.placeCall(contact: ContactEntry): LoopResult {
     val intent = Intent(if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL, uri)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     startActivity(intent)
+    audioIO.releaseBtMic(this)
+    wakeDetector?.pause()
+    activeStreamStt?.close()
+    stopMicForeground()
     rememberPerson(contact.name)
-    RawLog.log("direct", "call placed direct=$canCall")
+    RawLog.log("direct", "call placed direct=$canCall micReleased=true")
     return LoopResult("done", 1, if (canCall) "Calling ${spokenName(contact.name)}" else "Opened dialer for ${spokenName(contact.name)}")
 }
 
@@ -290,6 +295,13 @@ internal fun MayaService.sendWhatsApp(number: String, body: String, name: String
         val root = rootInActiveWindow ?: continue
         if (root.packageName?.toString() != WHATSAPP_PKG) continue
         val send = root.findAccessibilityNodeInfosByViewId("$WHATSAPP_PKG:id/send").firstOrNull { it.isVisibleToUser } ?: continue
+        val header = root.findAccessibilityNodeInfosByViewId("$WHATSAPP_PKG:id/conversation_contact_name")
+            .firstOrNull { !it.text.isNullOrBlank() }?.text?.toString()?.trim().orEmpty()
+        if (header.isNotEmpty() && !SafetyGate.matchesExpectedRecipient(header, name)) {
+            RawLog.log("direct", "whatsapp_blocked reason=wrong_header header=\"$header\" expected=\"$name\"")
+            speakBlocking(apiKey, "தப்பான chat open ஆகி இருக்கு, send பண்ணல.", fallbackTone = AudioIO.Tone.ERROR)
+            return LoopResult("execute_failed", 1, "Wrong WhatsApp chat open")
+        }
         val entry = root.findAccessibilityNodeInfosByViewId("$WHATSAPP_PKG:id/entry").firstOrNull()
         if (entry != null && entry.text.isNullOrBlank()) continue // text not filled in yet
         if (!send.performAction(AccessibilityNodeInfo.ACTION_CLICK)) continue

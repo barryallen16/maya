@@ -251,4 +251,20 @@ class DeepLinksTest {
         assertNull(DeepLinks.build(DeepLinks.RAPIDO, LinkAction.SEARCH, "CMBT Metro"))
         assertNull(DeepLinks.build(DeepLinks.GOOGLE_TASKS, LinkAction.SEARCH, "packing list"))
     }
+
+    @Test
+    fun resolvesMorpheYoutubeMusicAliasAndSearchLink() {
+        val apps = listOf(
+            AppEntry("YT Music", DeepLinks.YOUTUBE_MUSIC_MORPHE),
+            AppEntry("YouTube", DeepLinks.YOUTUBE_MORPHE),
+        )
+        val pkgs = apps.map { it.packageName }.toSet()
+        assertEquals(DeepLinks.YOUTUBE_MUSIC_MORPHE, DeepLinks.resolvePackageAlias("youtube music", pkgs))
+        assertEquals(DeepLinks.YOUTUBE_MUSIC_MORPHE, DeepLinks.matchInstalledApp("YouTube Music", apps)?.packageName)
+        assertTrue(DeepLinks.YOUTUBE_MUSIC_MORPHE in DeepLinks.mentionedPackages(listOf("open youtube music"), apps))
+        assertEquals(
+            IntentSpec(DeepLinks.ACTION_VIEW, data = "https://music.youtube.com/search?q=anirudh", packageName = DeepLinks.YOUTUBE_MUSIC_MORPHE),
+            DeepLinks.build(DeepLinks.YOUTUBE_MUSIC_MORPHE, LinkAction.SEARCH, "anirudh"),
+        )
+    }
 }

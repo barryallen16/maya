@@ -43,6 +43,7 @@ class PlanCache(
      */
     fun learn(transcript: String, plan: Plan, contactNames: List<String>, status: String, context: String = ""): Boolean {
         if (status != "done" || plan.steps.isEmpty() || plan.steps.size > Planner.MAX_STEPS) return false
+        if (plan.steps.any { it is PlanStep.ReadScreen }) return false
         val toks = tokenize(transcript)
         if (toks.isEmpty() || toks.size > MAX_WORDS) return false
         val slots = Slots(transcript, toks)
@@ -108,7 +109,7 @@ class PlanCache(
                     .put("ctx", e.context).put("used", e.lastUsed).put("hits", e.hits),
             )
         }
-        return JSONObject().put("entries", arr).toString()
+        return JSONObject().put("v", CACHE_VERSION).put("entries", arr).toString()
     }
 
     private fun evict() {
@@ -312,6 +313,7 @@ class PlanCache(
     internal data class Tok(val norm: String, val start: Int, val end: Int)
 
     companion object {
+        const val CACHE_VERSION = 2
         const val DEFAULT_MAX_ENTRIES = 64
         const val MIN_CONFIDENCE = 0.85
         const val GENERIC_SAY = "சரி."
@@ -373,7 +375,9 @@ class PlanCache(
 
         fun fromJson(raw: String?, maxEntries: Int = DEFAULT_MAX_ENTRIES, clock: () -> Long = System::currentTimeMillis): PlanCache {
             val cache = PlanCache(maxEntries, clock)
-            val arr = raw?.let { runCatching { JSONObject(it).optJSONArray("entries") }.getOrNull() } ?: return cache
+            val root = raw?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return cache
+            if (root.optInt("v", 1) < CACHE_VERSION) return cache
+            val arr = root.optJSONArray("entries") ?: return cache
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val p = o.optJSONArray("p") ?: continue

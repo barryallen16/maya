@@ -45,6 +45,9 @@ object ReplyLanguages {
 
     val DEFAULT: ReplyLanguage = TAMIL
 
+    /** Languages allowed during automatic detection (explicitly pinned settings still allow all 11). */
+    val DEFAULT_AUTO_LANGUAGES: Set<ReplyLanguage> = setOf(TAMIL, ENGLISH, HINDI)
+
     /** Languages whose replies are written out in [Phrases]; the others are translated by Mayura. */
     val WRITTEN: Set<ReplyLanguage> = setOf(TAMIL, ENGLISH, HINDI)
 
@@ -64,17 +67,40 @@ object ReplyLanguages {
      * of the words decides, then romanized words; plain English answers in English, and a short
      * answer with no language of its own keeps [previous] (or [DEFAULT] when nothing came before).
      */
-    fun resolve(pref: String?, text: String, sttCode: String?, previous: ReplyLanguage?): ReplyLanguage =
-        pinned(pref) ?: detect(text, sttCode, previous)
+    fun resolve(
+        pref: String?,
+        text: String,
+        sttCode: String?,
+        previous: ReplyLanguage?,
+        allowedAuto: Set<ReplyLanguage> = ALL.toSet(),
+    ): ReplyLanguage =
+        pinned(pref) ?: detect(text, sttCode, previous, allowedAuto)
 
-    fun detect(text: String, sttCode: String?, previous: ReplyLanguage?): ReplyLanguage {
+    fun detect(
+        text: String,
+        sttCode: String?,
+        previous: ReplyLanguage?,
+        allowedAuto: Set<ReplyLanguage> = ALL.toSet(),
+    ): ReplyLanguage {
         val stt = byCode(sttCode)
-        scriptLanguage(text, stt)?.let { return it }
-        romanizedLanguage(text, previous)?.let { return it }
+        scriptLanguage(text, stt)?.takeIf { it in allowedAuto }?.let { return it }
+        romanizedLanguage(text, previous)?.takeIf { it in allowedAuto }?.let { return it }
         // Saaras named an Indic language for words written in Latin letters.
-        if (stt != null && stt != ENGLISH) return stt
-        if (isEnglishSentence(text)) return ENGLISH
-        return previous ?: DEFAULT
+        if (stt != null && stt != ENGLISH && stt in allowedAuto) return stt
+        if (isEnglishSentence(text) && ENGLISH in allowedAuto) return ENGLISH
+        return previous?.takeIf { it in allowedAuto } ?: DEFAULT
+    }
+
+    /** True when auto-mode STT returned an Indic script or code outside [allowedAuto] (e.g. noisy Tamil misheard as Odia). */
+    fun isUnexpectedAutoLanguage(
+        text: String,
+        sttCode: String?,
+        allowedAuto: Set<ReplyLanguage> = DEFAULT_AUTO_LANGUAGES,
+    ): Boolean {
+        val stt = byCode(sttCode)
+        val script = scriptLanguage(text, stt)
+        if (script != null && script !in allowedAuto) return true
+        return stt != null && stt != ENGLISH && stt !in allowedAuto
     }
 
     /** The language whose script has the most letters in [text]; Devanagari is Marathi only when Saaras said so. */

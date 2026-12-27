@@ -188,4 +188,14 @@ class ConversationFlowTest {
         assertFalse(ConversationFlow.isCancelOrStop("wifi बंद करो"))
         assertFalse(ConversationFlow.isCancelOrStop("जया को मत भूलना message भेजो"))
     }
+
+    @Test
+    fun detectsFreshCommandsToEscapeDraftingMessage() {
+        assertTrue(ConversationFlow.looksLikeFreshCommand("Chrome open பண்ணி, Instagram, WhatsApp, YouTube"))
+        assertTrue(ConversationFlow.looksLikeFreshCommand("YouTube music open pannu"))
+        assertTrue(ConversationFlow.looksLikeFreshCommand("set timer for 5 minutes"))
+        assertFalse(ConversationFlow.looksLikeFreshCommand("naan late-aa varen"))
+        assertFalse(ConversationFlow.looksLikeFreshCommand("Vikram"))
+        assertFalse(ConversationFlow.looksLikeFreshCommand("hi"))
+    }
 }

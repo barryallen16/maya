@@ -681,6 +681,18 @@ class MainActivity : Activity() {
                 }
             })
         }
+        permCard.addView(styledPillButton("Allow screen-off listening (Battery)", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+            val pm = getSystemService(android.os.PowerManager::class.java)
+            if (pm?.isIgnoringBatteryOptimizations(packageName) == true) {
+                Toast.makeText(this@MainActivity, "Already allowed", Toast.LENGTH_SHORT).show()
+            } else {
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                }.onFailure {
+                    runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                }
+            }
+        })
         col.addView(permCard)
 
         val logsCard = tonalCard(colorSurface, MayaTokens.SPACE_4)

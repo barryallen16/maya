@@ -137,4 +137,27 @@ class AudioIOTest {
         audio.stopRecording()
         audio.releaseBtMic(null)
     }
+
+    @Test
+    fun recordWavCallsOnStopWhenCancelledImmediately() {
+        val prev = AudioIO.inputOverride
+        AudioIO.inputOverride = {
+            object : AudioIO.PcmInput {
+                override fun read(buffer: ByteArray, size: Int): Int = 0
+            }
+        }
+        try {
+            val audio = AudioIO()
+            var reason: String? = null
+            val res = audio.recordWav(
+                isCancelled = { false },
+                onReady = { audio.stopRecording() },
+                onStop = { reason = it },
+            )
+            assertEquals(AudioIO.RecordResult.Cancelled, res)
+            assertEquals("cancelled", reason)
+        } finally {
+            AudioIO.inputOverride = prev
+        }
+    }
 }

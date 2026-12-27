@@ -323,6 +323,8 @@ class AudioIO {
         externalStop: () -> Boolean = { false },
         /** Overrides [silenceStopMs] while recording, e.g. to wait longer after an unfinished sentence. */
         silenceStopProvider: (() -> Long)? = null,
+        /** Called as soon as capture stops, before AudioRecord/BT teardown finishes. */
+        onStop: ((reason: String) -> Unit)? = null,
     ): RecordResult {
         stopFlag.set(false)
         if (isCancelled()) return RecordResult.Cancelled
@@ -339,6 +341,13 @@ class AudioIO {
         var recorder: AudioRecord? = null
         var agc: AutomaticGainControl? = null
         var vad: SileroVad? = null
+        var stopNotified = false
+        fun notifyStop(reason: String) {
+            if (!stopNotified) {
+                stopNotified = true
+                onStop?.invoke(reason)
+            }
+        }
         try {
             if (isCancelled() || stopFlag.get()) return RecordResult.Cancelled
             val minBuf = if (injected != null) INPUT_OVERRIDE_MIN_BUFFER else AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_IN, ENCODING)
@@ -383,20 +392,38 @@ class AudioIO {
             var sumVadMean = 0f
             var vadChunks = 0
             var readFailed = false
+            var stopReason = "speech_end"
             onReady?.invoke()
-            if (isCancelled() || stopFlag.get()) return RecordResult.Cancelled
+            if (isCancelled() || stopFlag.get()) {
+                notifyStop("cancelled")
+                return RecordResult.Cancelled
+            }
             vad?.reset()
             startMs = System.currentTimeMillis()
             deadline = startMs + maxDurationMs
             lastSpeechMs = startMs
             recorder?.startRecording()
-            while (!stopFlag.get() && !isCancelled()) {
+            while (true) {
+                if (stopFlag.get() || isCancelled()) {
+                    stopReason = "cancelled"
+                    break
+                }
                 val now = System.currentTimeMillis()
-                if (now >= deadline) break
-                if (heardSpeech && now - lastSpeechMs >= (silenceStopProvider?.invoke() ?: silenceStopMs)) break
+                if (now >= deadline) {
+                    stopReason = "max_duration"
+                    break
+                }
+                if (heardSpeech && now - lastSpeechMs >= (silenceStopProvider?.invoke() ?: silenceStopMs)) {
+                    stopReason = "speech_end"
+                    break
+                }
                 // The caller already knows the turn is over, e.g. streaming STT has the whole command.
-                if (externalStop()) break
+                if (externalStop()) {
+                    stopReason = "external_stop"
+                    break
+                }
                 if (!heardSpeech && now - startMs >= noSpeechTimeoutMs) {
+                    notifyStop("no_speech")
                     onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech elapsedMs=${now - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null} swAgc=$useSwAgc vadThr=${"%.2f".format(vadThreshold)}")
                     return RecordResult.NoSpeech
                 }
@@ -447,12 +474,20 @@ class AudioIO {
                     break
                 }
             }
-            if (isCancelled()) return RecordResult.Cancelled
-            if (readFailed && !heardSpeech) return RecordResult.Failed
+            if (isCancelled()) {
+                notifyStop("cancelled")
+                return RecordResult.Cancelled
+            }
+            if (readFailed && !heardSpeech) {
+                notifyStop("failed")
+                return RecordResult.Failed
+            }
             if (!heardSpeech) {
+                notifyStop(if (stopFlag.get()) "cancelled" else "no_speech")
                 onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech elapsedMs=${System.currentTimeMillis() - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null} swAgc=$useSwAgc vadThr=${"%.2f".format(vadThreshold)}")
                 return RecordResult.NoSpeech
             }
+            notifyStop(stopReason)
             val raw = pcm.toByteArray()
             if (raw.isEmpty()) return RecordResult.Failed
             val (normalized, stats) = analyzeAndNormalizePcm16(raw)

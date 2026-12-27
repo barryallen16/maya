@@ -284,12 +284,14 @@ internal fun MayaService.waitCancelOrAutoSend(
             silenceStopMs = SHORT_SILENCE_STOP_MS,
             isCancelled = { isCancelled() || !overlayCtrl.isConfirmPending() },
             onStats = { RawLog.log("confirm_mic_stats", it) },
+            onStop = { reason -> signalMicStopped(reason) },
         )
     } finally {
         onMicDone()
     }
     val audio = result as? AudioIO.RecordResult.Audio
-    RawLog.log("confirm_mic", "end bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName} pending=${overlayCtrl.isConfirmPending()}")
+    val savedWav = audio?.wav?.let { RawLog.saveVoiceAudio("confirm", it) }
+    RawLog.log("confirm_mic", "end bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName} pending=${overlayCtrl.isConfirmPending()} wav=$savedWav")
     if (!overlayCtrl.isConfirmPending()) {
         val choice = overlayCtrl.awaitConfirmChoice(isCancelled, timeoutMs = 1L)
         RawLog.log("confirm", "end source=tap_during_mic choice=$choice")
@@ -316,7 +318,7 @@ internal fun MayaService.waitCancelOrAutoSend(
         val keyterms = (CONFIRM_KEYTERMS + savedContacts).distinctBy { it.lowercase() }.take(50)
         val raw = client.transcribe(audio.wav, mode = STT_MODE, keyterms = keyterms)
         val (parsed, translatedChars) = parseVoiceConfirmWithIndicGuard(client, raw, allowRevise)
-        RawLog.log("confirm_stt", "rawChars=${raw.length} translatedChars=$translatedChars outcome=${parsed.javaClass.simpleName}")
+        RawLog.log("confirm_stt", "raw=\"$raw\" translatedChars=$translatedChars outcome=$parsed")
         parsed
     }.onFailure { err ->
         RawLog.log("confirm_stt", "error type=${err.javaClass.simpleName}")
@@ -340,6 +342,7 @@ internal fun MayaService.waitCancelOrAutoSend(
 internal fun MayaService.parseVoiceConfirmWithIndicGuard(client: SarvamClient, raw: String, allowRevise: Boolean): Pair<ConfirmOutcome, Int> {
     if (!QuickIntents.needsIndicTranslation(raw)) return VoiceConfirm.parseConfirm(raw, allowRevise = allowRevise) to 0
     val translated = client.translate(raw, sourceLanguageCode = "auto", targetLanguageCode = "en-IN")
+    RawLog.log("confirm_translate", "raw=\"$raw\" translated=\"$translated\"")
     val outcome = when (VoiceConfirm.parseConfirm(translated, allowRevise = allowRevise)) {
         ConfirmOutcome.Approve -> ConfirmOutcome.Approve
         ConfirmOutcome.Deny -> ConfirmOutcome.Deny
@@ -429,9 +432,11 @@ internal fun MayaService.captureAndTranscribe(
         silenceStopMs = silenceStopMs,
         isCancelled = isCancelled,
         onStats = { RawLog.log("${logPrefix}_mic_stats", it) },
+        onStop = { reason -> signalMicStopped(reason) },
     )
     val audio = result as? AudioIO.RecordResult.Audio
-    RawLog.log("${logPrefix}_mic", "end bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName}")
+    val savedWav = audio?.wav?.let { RawLog.saveVoiceAudio(logPrefix, it) }
+    RawLog.log("${logPrefix}_mic", "end bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName} wav=$savedWav")
     if (audio == null || isCancelled()) return null
     return runCatching {
         val keyterms = if (includeAppKeyterms) {
@@ -440,7 +445,7 @@ internal fun MayaService.captureAndTranscribe(
             savedContacts.map { it.trim() }.filter { it.length in 2..64 }.distinctBy { it.lowercase() }.take(50)
         }
         val text = client.transcribe(audio.wav, mode = STT_MODE, keyterms = keyterms)
-        RawLog.log("${logPrefix}_stt", "chars=${text.length} keyterms=${keyterms.size}")
+        RawLog.log("${logPrefix}_stt", "chars=${text.length} keyterms=${keyterms.size} text=\"$text\"")
         text.trim()
     }.onFailure { err ->
         RawLog.log("${logPrefix}_stt", "error type=${err.javaClass.simpleName}")
@@ -504,13 +509,17 @@ internal fun MayaService.listenForYesNo(client: SarvamClient, apiKey: String): V
         onReady = { audioIO.playTone(AudioIO.Tone.LISTEN_START) },
         onStats = { RawLog.log("yesno_mic", it) },
         onPcm = { stream.sendAudio(it) },
+        onStop = { reason -> signalMicStopped(reason) },
         externalStop = { stream.hasFinal() },
         silenceStopMs = LOCAL_SILENCE_STOP_MS,
     )
     val streamed = stream.awaitFinal(timeoutMs = STREAM_FINAL_WAIT_MS)
-    val raw = streamed?.text ?: (rec as? AudioIO.RecordResult.Audio)?.let { audio ->
+    val recAudio = rec as? AudioIO.RecordResult.Audio
+    val savedWav = recAudio?.wav?.let { RawLog.saveVoiceAudio("yesno", it) }
+    val raw = streamed?.text ?: recAudio?.let { audio ->
         runCatching { client.transcribe(audio.wav, mode = STT_MODE, keyterms = CONFIRM_KEYTERMS) }.getOrNull()
     }
+    RawLog.log("yesno_stt", "stream=${streamed != null} wav=$savedWav raw=\"${raw.orEmpty()}\"")
     if (raw.isNullOrBlank()) {
         RawLog.log("yesno", "no_reply")
         return VoiceReply.UNKNOWN
@@ -523,6 +532,6 @@ internal fun MayaService.listenForYesNo(client: SarvamClient, apiKey: String): V
     val translated = runCatching { client.translate(raw, sourceLanguageCode = "auto", targetLanguageCode = "en-IN") }
         .onFailure { RawLog.log("yesno", "translate_error type=${it.javaClass.simpleName}") }
         .getOrDefault("")
-    RawLog.log("yesno", "translated rawChars=${raw.length} chars=${translated.length}")
+    RawLog.log("yesno", "translated raw=\"$raw\" translated=\"$translated\"")
     return if (translated.isBlank()) VoiceReply.UNKNOWN else VoiceConfirm.parse(translated)
 }

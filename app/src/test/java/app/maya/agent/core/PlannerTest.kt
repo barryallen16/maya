@@ -498,4 +498,37 @@ class PlannerPlainOpenTest {
         assertTrue(Planner.SYSTEM_PROMPT.contains("Google Tasks"))
         assertTrue(Planner.SYSTEM_PROMPT.contains("Rapido"))
     }
+
+    @Test
+    fun guardsCheckMessagePlayStoreFaresAndRecentCalls() {
+        val names = listOf("Vikram")
+        val apps = setOf("com.whatsapp", DeepLinks.PLAY_STORE, DeepLinks.RAPIDO, "com.android.contacts")
+
+        val checkMsg = Planner.parse(
+            """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"கடைசியா என்ன message அனுப்பிச்சிருக்கேன்னு பாத்து சொல்லு"}]}""",
+            names,
+            apps,
+            "Vikram-க்கு கடைசியா என்ன message அனுப்பிச்சிருக்கேன்னு பாக்க சொல்லு",
+        )!!
+        assertTrue(checkMsg.steps.single() is PlanStep.UiTask)
+        assertEquals("com.whatsapp", (checkMsg.steps.single() as PlanStep.UiTask).app)
+
+        val fare = Planner.parse(
+            """{"steps":[{"tool":"app_search","app":"com.android.vending","query":"CMBT cost"}]}""",
+            emptyList(),
+            apps,
+            "CMBT-க்கு போறதுக்கு எவ்ளோ ஆகும்னு பாரு",
+        )!!
+        assertTrue(fare.steps.single() is PlanStep.UiTask)
+        assertEquals(DeepLinks.RAPIDO, (fare.steps.single() as PlanStep.UiTask).app)
+
+        val recentCalls = Planner.parse(
+            """{"steps":[{"tool":"read_messages","contact":null},{"tool":"ui_task","goal":"check recent calls","app":"com.android.contacts"}]}""",
+            emptyList(),
+            apps,
+            "Naan yaarukku call pannirukkenu paarthu sollu",
+        )!!
+        assertTrue(recentCalls.steps.none { it is PlanStep.ReadMessages })
+        assertTrue(recentCalls.steps.single() is PlanStep.UiTask)
+    }
 }

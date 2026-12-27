@@ -31,6 +31,8 @@ object SetupPermissions {
      */
     val EXACT_ALARMS = listOf(Manifest.permission.SCHEDULE_EXACT_ALARM)
 
+    val BATTERY_OPTIMIZATIONS = listOf(Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+
     /** The entries of [wanted] not granted yet, in order, so one request asks for exactly those. */
     fun missing(wanted: List<String>, isGranted: (String) -> Boolean): List<String> = wanted.filterNot(isGranted)
 }

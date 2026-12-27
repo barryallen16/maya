@@ -93,7 +93,7 @@ internal fun MayaService.runScreenAgent(
 
         override fun askModel(systemPrompt: String, userPrompt: String): String {
             val llmStart = System.currentTimeMillis()
-            RawLog.log("llm_req", "chars=${userPrompt.length}")
+            RawLog.log("llm_req", "chars=${userPrompt.length} prompt=$userPrompt")
             val reply = client.chat(
                 systemPrompt,
                 userPrompt,
@@ -103,7 +103,7 @@ internal fun MayaService.runScreenAgent(
             )
             val llmMs = System.currentTimeMillis() - llmStart
             pushModelTrace("105b-conv ${llmMs}ms")
-            RawLog.log("llm_res", "ms=$llmMs chars=${reply.length}")
+            RawLog.log("llm_res", "ms=$llmMs chars=${reply.length} raw=$reply")
             return reply
         }
 
@@ -114,11 +114,11 @@ internal fun MayaService.runScreenAgent(
             }
             val imageBytes = captureScreenshotJpeg() ?: return null
             val vStart = System.currentTimeMillis()
-            RawLog.log("vision_req", "bytes=${imageBytes.size} chars=${userPrompt.length}")
+            RawLog.log("vision_req", "bytes=${imageBytes.size} chars=${userPrompt.length} prompt=$userPrompt")
             val reply = client.chatWithScreenshot(systemPrompt, userPrompt, imageBytes)
             val vMs = System.currentTimeMillis() - vStart
             pushModelTrace("qwen38-27b ${vMs}ms")
-            RawLog.log("vision_res", "ms=$vMs chars=${reply.length}")
+            RawLog.log("vision_res", "ms=$vMs chars=${reply.length} raw=$reply")
             return reply
         }
 
@@ -141,7 +141,7 @@ internal fun MayaService.runScreenAgent(
                 val pMs = System.currentTimeMillis() - pStart
                 val scoreLabel = score?.let { "%.2f".format(it) } ?: "null"
                 pushModelTrace("prism $scoreLabel ${pMs}ms")
-                RawLog.log("prism", "ms=$pMs score=$score pkg=${tree.packageName}")
+                RawLog.log("prism", "ms=$pMs score=$score pkg=${tree.packageName} state=$state answers=${decision.answers}")
                 if (score == null) {
                     val obj = decision.answers[RISK_QUESTION]
                     val sub = obj?.keys()?.asSequence()?.joinToString(",").orEmpty()

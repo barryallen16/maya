@@ -90,8 +90,8 @@ internal const val TAG = "Maya"
 // as digits ("6:30 AM", not "six thirty a m"), which the instant rules depend on.
 internal const val STT_MODE = "codemix"
 internal const val STREAM_FINAL_WAIT_MS = 2_000L
-internal const val LOCAL_SILENCE_STOP_MS = 1_000L
-internal const val UNFINISHED_SILENCE_STOP_MS = 2_200L
+internal const val LOCAL_SILENCE_STOP_MS = 1_300L
+internal const val UNFINISHED_SILENCE_STOP_MS = 2_500L
 internal const val CONTACTS_TTL_MS = 5 * 60_000L
 internal const val PLAN_MAX_TOKENS = 350
 internal const val PLAN_SETTLE_MS = 1_200L
@@ -107,7 +107,7 @@ internal val EVERYDAY_APPS = setOf(
     "com.android.deskclock", "com.google.android.deskclock", "com.spotify.music", "com.instagram.android",
     "in.swiggy.android", "com.application.zomato", "com.ubercab", "com.olacabs.customer", "com.rapido.passenger",
     "in.amazon.mShop.android.shopping", "com.flipkart.android", "org.telegram.messenger", "com.google.android.calendar",
-    "com.google.android.keep", "com.android.vending", "com.google.android.apps.youtube.music", "com.netflix.mediaclient",
+    "com.google.android.keep", "com.android.vending", "com.google.android.apps.youtube.music", "com.netflix.mediaclient", "app.morphe.android.youtube", "app.morphe.android.apps.youtube.music", "com.google.android.apps.tasks",
 )
 internal const val WHATSAPP_PKG = "com.whatsapp"
 internal const val KEY_RECENT_PEOPLE = "recent_people"
@@ -139,7 +139,7 @@ internal const val YOUTUBE_PKG = "com.google.android.youtube"
 internal const val SETTINGS_PKG = "com.android.settings"
 internal const val RISK_QUESTION = "risky"
 internal const val ACTION_MAX_TOKENS = 64
-internal const val CONFIRM_TTS_PACE = 1.2
+internal const val CONFIRM_TTS_PACE = 1.0
 internal const val WAKE_CUE_KEY = "wake_ack"
 internal const val WAKE_CUE_TEXT = "சொல்லுங்க?"
 internal const val MIC_CHANNEL_ID = "maya_mic"
@@ -164,7 +164,8 @@ internal val FIXED_PHRASES = listOf(
     "step_failed" to "அது முடியல.",
 )
 internal val STT_KEYTERMS = listOf(
-    "YouTube", "WhatsApp", "Instagram", "Rapido", "Spotify",
+    "YouTube", "YouTube Music", "WhatsApp", "Instagram", "Rapido", "Uber", "Spotify",
+    "Swiggy", "Zomato", "Blinkit", "Google Tasks", "CMBT", "Koyambedu", "Notifications",
     "Messages", "Chrome", "Play Store", "Maya", "Settings", "Wi-Fi",
     "Bluetooth", "Google Maps", "PhonePe", "Google Pay", "Gmail", "Camera", "Gallery", "Torch", "Alarm", "Timer",
 )
@@ -509,6 +510,7 @@ class MayaService : AccessibilityService() {
      * and only then the screen agent.
      */
     internal fun runTurn(utterance: String, epoch: Long, ctx: TurnContext): Turn {
+        RawLog.log("turn_in", "utterance=\"$utterance\"")
         val client = ctx.client
         val apiKey = ctx.apiKey
         val wantsSpeech = ctx.wantsSpeech
@@ -525,22 +527,28 @@ class MayaService : AccessibilityService() {
         }
 
         // A message being drafted or edited: the answer is the person or the text, no model needed.
+        // If the user switched to a fresh command instead, escape the stale draft flow.
         val pending = flowState
         if (pending is FlowState.DraftingMessage || pending is FlowState.EditingDraft) {
-            val names = if (ConversationFlow.needsContactMatch(pending, utterance)) flowNames(utterance, ctx) else emptyList()
-            if (stopped.get() || !session.isCurrentEpoch(epoch)) {
-                return Turn(LoopResult("stopped", 0, "Stopped"), "flow", spoken = false)
-            }
-            when (val action = ConversationFlow.reduce(pending, utterance, names)) {
-                FlowAction.CancelAndReset -> return cancelTurn(apiKey)
-                is FlowAction.Ask -> return askFlowQuestion(action, apiKey)
-                is FlowAction.NeedsInput -> {
-                    resetFlow()
-                    RawLog.log("flow", "needs_input state=${pending.javaClass.simpleName}")
-                    return Turn(LoopResult("needs_input", 0, action.question), "flow", spoken = false)
+            if (ConversationFlow.looksLikeFreshCommand(utterance)) {
+                RawLog.log("flow", "escaped state=${pending.javaClass.simpleName} utterance=\"$utterance\"")
+                resetFlow()
+            } else {
+                val names = if (ConversationFlow.needsContactMatch(pending, utterance)) flowNames(utterance, ctx) else emptyList()
+                if (stopped.get() || !session.isCurrentEpoch(epoch)) {
+                    return Turn(LoopResult("stopped", 0, "Stopped"), "flow", spoken = false)
                 }
-                is FlowAction.RunMessage -> return runFlowMessage(action, ctx)
-                is FlowAction.Plan -> Unit
+                when (val action = ConversationFlow.reduce(pending, utterance, names)) {
+                    FlowAction.CancelAndReset -> return cancelTurn(apiKey)
+                    is FlowAction.Ask -> return askFlowQuestion(action, apiKey)
+                    is FlowAction.NeedsInput -> {
+                        resetFlow()
+                        RawLog.log("flow", "needs_input state=${pending.javaClass.simpleName}")
+                        return Turn(LoopResult("needs_input", 0, action.question), "flow", spoken = false)
+                    }
+                    is FlowAction.RunMessage -> return runFlowMessage(action, ctx)
+                    is FlowAction.Plan -> Unit
+                }
             }
         }
 
@@ -552,7 +560,7 @@ class MayaService : AccessibilityService() {
             }.onSuccess {
                 val trMs = System.currentTimeMillis() - trStart
                 pushModelTrace("mayura:v1 ${trMs}ms")
-                RawLog.log("translate", "ok ms=$trMs inChars=${utterance.length} outChars=${it.length}")
+                RawLog.log("translate", "ok ms=$trMs in=\"$utterance\" out=\"$it\"")
             }.onFailure { err ->
                 RawLog.log("translate", "error type=${err.javaClass.simpleName}")
             }.getOrDefault("")
@@ -618,14 +626,24 @@ class MayaService : AccessibilityService() {
 
         // Plain "open X" for an installed app needs no model.
         Planner.plainOpenTarget(utterance)?.let { name ->
-            val app = findInstalledApp(name, currentExecutor)
+            val app = if (name.equals("screen", ignoreCase = true) || name.equals("home screen", ignoreCase = true)) {
+                null
+            } else {
+                app.maya.agent.core.DeepLinks.matchInstalledApp(name, currentExecutor.listLaunchableApps())
+            }
+            RawLog.log("plain_open", "target=\"$name\" matched=${app?.packageName ?: "none"}")
             if (app != null && !SensitiveApps.isSensitive(app.packageName, readExtraSensitiveApps()) &&
                 performDeviceStep(PlanStep.OpenApp(app.packageName))
             ) {
                 pushModelTrace("instant open")
                 endClarifying()
                 session.updateContext(app = app.packageName, outcome = "Opened ${app.label}")
-                if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) speakBlocking(apiKey, Phrases.tamilOutcome("Opened ${app.label}"))
+                val say = if (utterance.any { it in '\u0B80'..'\u0BFF' } || Regex("\\b(pannu|panni|pannunga)\\b", RegexOption.IGNORE_CASE).containsMatchIn(utterance)) {
+                    "என்ன பண்ணணும்?"
+                } else {
+                    "What should I do now?"
+                }
+                if (wantsSpeech && apiKey.isNotEmpty() && !stopped.get()) speakBlocking(apiKey, say, localize = false)
                 return Turn(LoopResult("done", 1, "Opened ${app.label}"), "quick", spoken = true, followUp = true)
             }
         }
@@ -781,11 +799,13 @@ class MayaService : AccessibilityService() {
         speechSeq.incrementAndGet()
         audioIO.stopRecording()
         audioIO.stopPlayback()
+        audioIO.releaseBtMic(this)
         activeClient?.cancel()
         cancelSpeech()
         activeStreamStt?.close()
         overlay?.cancelConfirm()
         overlay?.setMood(MascotMood.PUFF, autoResetMs = 2_000L)
+        if (!wakeEnabled) stopMicForeground()
         resumeWakeWordIfIdle()
     }
 
@@ -807,6 +827,7 @@ class MayaService : AccessibilityService() {
 
     override fun onDestroy() {
         stopTask()
+        audioIO.releaseBtMic(this)
         wakeDetector?.stop()
         wakeDetector = null
         stopMicForeground()

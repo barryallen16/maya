@@ -8,6 +8,7 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.PowerManager
 import android.util.Log
 import app.maya.agent.service.RawLog
 import java.nio.FloatBuffer
@@ -92,7 +93,7 @@ class WakeWordDetector(
             wakeSession = ort.createSession(readAsset("onnx/hey_maya.onnx"), opts)
             opts.close()
             vad = SileroVad.create(context)
-            RawLog.log("wake_init", "ok vad=${vad != null}")
+            RawLog.log("wake_init", "ok vad=${vad != null} ${powerState()}")
             true
         } catch (e: Exception) {
             Log.d(TAG, "wake_init_error type=${e.javaClass.simpleName}")
@@ -116,8 +117,17 @@ class WakeWordDetector(
         melSession = null
     }
 
-    @SuppressLint("MissingPermission")
+    private fun powerState(): String {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return "pm=null"
+        return "interactive=${pm.isInteractive} doze=${pm.isDeviceIdleMode} whitelisted=${pm.isIgnoringBatteryOptimizations(context.packageName)}"
+    }
+
+    @SuppressLint("MissingPermission", "WakelockTimeout")
     private fun loop() {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val wakeLock = runCatching {
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "maya:wake")?.apply { setReferenceCounted(false) }
+        }.getOrNull()
         try {
             if (!ensureSessions()) {
                 running.set(false)
@@ -137,6 +147,7 @@ class WakeWordDetector(
 
             while (running.get()) {
                 if (paused.get()) {
+                    runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
                     ringFilled = 0
                     hitStreak = 0
                     hangoverRemaining = 0
@@ -151,6 +162,7 @@ class WakeWordDetector(
 
                 val bufBytes = maxOf(minBuf * 2, STEP_SAMPLES * 4)
                 synchronized(micLock) { micHeld = true }
+                runCatching { if (wakeLock?.isHeld == false) wakeLock.acquire() }
                 var triggered = false
                 var recorder: AudioRecord? = null
                 try {
@@ -162,6 +174,7 @@ class WakeWordDetector(
                         bufBytes,
                     )
                     if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                        RawLog.log("wake_loop_error", "audio_init_failed ${powerState()}")
                         recorder.release()
                         recorder = null
                         synchronized(micLock) {
@@ -180,7 +193,10 @@ class WakeWordDetector(
                     while (running.get() && !paused.get()) {
                         val read = recorder.read(chunk, 0, chunk.size)
                         if (read <= 0) {
-                            if (read < 0) break
+                            if (read < 0) {
+                                RawLog.log("wake_loop_error", "read=$read ${powerState()}")
+                                break
+                            }
                             continue
                         }
                         if (read < ring.size) {
@@ -229,12 +245,14 @@ class WakeWordDetector(
                         }
                     }
                 } catch (e: Exception) {
+                    RawLog.log("wake_loop_error", "type=${e.javaClass.simpleName} ${powerState()}")
                     Log.d(TAG, "wake_loop_error type=${e.javaClass.simpleName}")
                 } finally {
                     recorder?.let {
                         runCatching { it.stop() }
                         it.release()
                     }
+                    runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
                     synchronized(micLock) {
                         micHeld = false
                         micLock.notifyAll()
@@ -242,11 +260,13 @@ class WakeWordDetector(
                 }
 
                 if (triggered && running.get()) {
+                    RawLog.log("wake", "detected ${powerState()} wakeLock=${wakeLock != null}")
                     Log.d(TAG, "wake_triggered")
                     onDetected()
                 }
             }
         } finally {
+            runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
             closeSessions()
             running.set(false)
             Log.d(TAG, "wake_listen_stop")
