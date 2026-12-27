@@ -52,6 +52,17 @@ class AudioIO {
     }
 
     private val stopFlag = AtomicBoolean(false)
+    private val btLock = Object()
+    private var btHoldCount = 0
+    private var btHoldFailed = false
+    private var btActive = false
+    private var btConnecting = false
+    private var btClaimedByRecord = false
+    private var btTeardownCount = 0
+    private var btWarmUntilMs = 0L
+    private var btWarmReleaseGen = 0L
+    private var btAudioManager: AudioManager? = null
+    private var btDevice: AudioDeviceInfo? = null
     private val playerLock = Any()
     private var activePlayer: MediaPlayer? = null
     private var activeLatch: CountDownLatch? = null
@@ -59,6 +70,183 @@ class AudioIO {
 
     fun stopRecording() {
         stopFlag.set(true)
+        synchronized(btLock) {
+            if (!btClaimedByRecord && btHoldCount == 0) {
+                btWarmReleaseGen++
+            }
+            btLock.notifyAll()
+        }
+    }
+
+    private fun awaitBtTeardown() {
+        val deadline = System.currentTimeMillis() + 500L
+        synchronized(btLock) {
+            while (btTeardownCount > 0) {
+                val remaining = deadline - System.currentTimeMillis()
+                if (remaining <= 0L) break
+                try {
+                    btLock.wait(minOf(remaining, 20L))
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }
+    }
+
+    private fun teardownBtLocked(am: AudioManager?) {
+        if (am == null) return
+        synchronized(btLock) { btTeardownCount++ }
+        try {
+            disableBtMic(am)
+        } finally {
+            synchronized(btLock) {
+                if (btTeardownCount > 0) btTeardownCount--
+                btLock.notifyAll()
+            }
+        }
+    }
+
+    fun warmBtMic(
+        context: Context,
+        ttlMs: Long = BT_WARM_TTL_MS,
+        isCancelled: () -> Boolean = { false },
+    ) {
+        val appCtx = context.applicationContext ?: context
+        val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        if (!hasBtInputDevice(am)) return
+        val gen: Long
+        synchronized(btLock) {
+            if (btActive) {
+                if (btHoldCount == 0 && !btClaimedByRecord) {
+                    btWarmUntilMs = System.currentTimeMillis() + ttlMs
+                    btWarmReleaseGen++
+                    btLock.notifyAll()
+                }
+                return
+            }
+            if (btConnecting) {
+                if (btHoldCount == 0 && !btClaimedByRecord) {
+                    btWarmUntilMs = System.currentTimeMillis() + ttlMs
+                }
+                return
+            }
+            if (isCallActive(am)) return
+            btConnecting = true
+            btAudioManager = am
+            btWarmUntilMs = System.currentTimeMillis() + ttlMs
+            gen = ++btWarmReleaseGen
+        }
+        Thread({
+            awaitBtTeardown()
+            val result = connectBtRoute(appCtx, am) {
+                val unclaimedStale = synchronized(btLock) {
+                    btHoldCount == 0 && !btClaimedByRecord && btWarmReleaseGen != gen
+                }
+                unclaimedStale || (synchronized(btLock) { btHoldCount == 0 && !btClaimedByRecord } && isCancelled())
+            }
+            var toTeardown: AudioManager? = null
+            synchronized(btLock) {
+                btConnecting = false
+                if (result.routed && (btHoldCount > 0 || btClaimedByRecord || btWarmReleaseGen == gen)) {
+                    btActive = true
+                    btDevice = result.device
+                    btLock.notifyAll()
+                    while (btActive && btHoldCount == 0 && !btClaimedByRecord && btWarmReleaseGen == gen) {
+                        val remaining = btWarmUntilMs - System.currentTimeMillis()
+                        if (remaining <= 0L) break
+                        try {
+                            btLock.wait(minOf(remaining, 100L))
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                        if (btHoldCount == 0 && !btClaimedByRecord && isCancelled()) break
+                    }
+                    if (btActive && btHoldCount == 0 && !btClaimedByRecord && btWarmReleaseGen == gen) {
+                        btActive = false
+                        btDevice = null
+                        toTeardown = btAudioManager
+                        btAudioManager = null
+                        btLock.notifyAll()
+                    }
+                } else {
+                    if (result.routed) toTeardown = am
+                    btActive = false
+                    btDevice = null
+                    if (btHoldCount == 0 && !btClaimedByRecord) btAudioManager = null
+                    btLock.notifyAll()
+                }
+            }
+            if (toTeardown != null) teardownBtLocked(toTeardown)
+        }, "maya-bt-warm").apply { isDaemon = true }.start()
+    }
+
+    fun holdBtMic(
+        context: Context,
+        isCancelled: () -> Boolean = { false },
+    ): Boolean {
+        val appCtx = context.applicationContext ?: context
+        val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        if (!hasBtInputDevice(am)) return false
+        val startConnect: Boolean
+        synchronized(btLock) {
+            if (!btActive && !btConnecting && isCallActive(am)) return false
+            btHoldCount++
+            btWarmUntilMs = 0L
+            btWarmReleaseGen++
+            btAudioManager = am
+            startConnect = !btActive && !btConnecting
+            if (startConnect) btConnecting = true
+            btLock.notifyAll()
+        }
+        if (startConnect) {
+            Thread({
+                awaitBtTeardown()
+                val result = connectBtRoute(appCtx, am) {
+                    val dropped = synchronized(btLock) { btHoldCount == 0 && !btClaimedByRecord }
+                    dropped || isCancelled()
+                }
+                var toTeardown: AudioManager? = null
+                synchronized(btLock) {
+                    btConnecting = false
+                    if (result.routed && (btHoldCount > 0 || btClaimedByRecord)) {
+                        btActive = true
+                        btDevice = result.device
+                        btHoldFailed = false
+                    } else {
+                        if (result.routed) toTeardown = am
+                        btActive = false
+                        btDevice = null
+                        if (btHoldCount > 0) btHoldFailed = true
+                        if (btHoldCount == 0 && !btClaimedByRecord) btAudioManager = null
+                    }
+                    btLock.notifyAll()
+                }
+                if (toTeardown != null) teardownBtLocked(toTeardown)
+            }, "maya-bt-hold").apply { isDaemon = true }.start()
+        }
+        return true
+    }
+
+    fun releaseBtMic(context: Context? = null) {
+        val fallbackAm = (context?.applicationContext ?: context)?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        var toTeardown: AudioManager? = null
+        synchronized(btLock) {
+            if (btHoldCount > 0) btHoldCount--
+            if (btHoldCount == 0) {
+                btHoldFailed = false
+                if (!btClaimedByRecord) {
+                    if (btActive) {
+                        toTeardown = btAudioManager ?: fallbackAm
+                        btActive = false
+                        btDevice = null
+                        btWarmReleaseGen++
+                    }
+                    if (!btConnecting) btAudioManager = null
+                }
+            }
+            btLock.notifyAll()
+        }
+        if (toTeardown != null) teardownBtLocked(toTeardown)
     }
 
     fun isPlaying(): Boolean {
@@ -120,7 +308,7 @@ class AudioIO {
         }
     }
 
-    private data class BtRouteResult(val routed: Boolean, val waitMs: Long)
+    private data class BtRouteResult(val routed: Boolean, val waitMs: Long, val device: AudioDeviceInfo? = null)
 
     @SuppressLint("MissingPermission")
     fun recordWav(
@@ -140,64 +328,63 @@ class AudioIO {
         if (isCancelled()) return RecordResult.Cancelled
         val injected = inputOverride?.invoke()
         val audioManager = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        val btResult = if (injected == null && context != null && audioManager != null) {
-            enableBtMic(context, audioManager, isCancelled)
+        val btAttempted = injected == null && context != null && audioManager != null
+        val btResult = if (btAttempted) {
+            acquireBtForRecord(context, audioManager, isCancelled)
         } else {
             BtRouteResult(false, 0L)
         }
-        val btRouted = btResult.routed
-        if (isCancelled()) {
-            if (btRouted) audioManager?.let { disableBtMic(it) }
-            injected?.close()
-            return RecordResult.Cancelled
-        }
-        val minBuf = if (injected != null) INPUT_OVERRIDE_MIN_BUFFER else AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_IN, ENCODING)
-        if (minBuf <= 0) {
-            if (btRouted) audioManager?.let { disableBtMic(it) }
-            injected?.close()
-            return RecordResult.Failed
-        }
-        val bufferSize = maxOf(minBuf * 2, 4096)
-        val audioSource = if (btRouted) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
-        val recorder = if (injected != null) null else runCatching {
-            AudioRecord(
-                audioSource,
-                SAMPLE_RATE,
-                CHANNEL_IN,
-                ENCODING,
-                bufferSize,
-            )
-        }.getOrNull()
-        if (injected == null && (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED)) {
-            recorder?.release()
-            if (btRouted) audioManager?.let { disableBtMic(it) }
-            return RecordResult.Failed
-        }
-        val agc = recorder?.let { rec ->
-            runCatching {
-                if (AutomaticGainControl.isAvailable()) {
-                    AutomaticGainControl.create(rec.audioSessionId)?.apply { enabled = true }
-                } else {
-                    null
-                }
-            }.getOrNull()
-        }
-        val vad = context?.let { SileroVad.create(it) }
-        val preRoll = ByteArrayOutputStream()
-        val pcm = ByteArrayOutputStream()
-        val chunk = ByteArray(bufferSize)
-        var startMs = System.currentTimeMillis()
-        var deadline = startMs + maxDurationMs
-        var heardSpeech = false
-        var lastSpeechMs = startMs
-        var rawCapturedBytes = 0
-        var maxVadSeen = 0f
-        var sumVadMean = 0f
-        var vadChunks = 0
-        var readFailed = false
+        var btRouted = btResult.routed
+        var btFallbackUsed = false
+        var recorder: AudioRecord? = null
+        var agc: AutomaticGainControl? = null
+        var vad: SileroVad? = null
         try {
+            if (isCancelled() || stopFlag.get()) return RecordResult.Cancelled
+            val minBuf = if (injected != null) INPUT_OVERRIDE_MIN_BUFFER else AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_IN, ENCODING)
+            if (minBuf <= 0) return RecordResult.Failed
+            val bufferSize = maxOf(minBuf * 2, 4096)
+            if (injected == null) {
+                val primarySource = if (btRouted) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
+                recorder = createRecorder(primarySource, bufferSize, if (btRouted) audioManager else null)
+                if ((recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) && btRouted) {
+                    recorder?.release()
+                    recorder = null
+                    btRouted = false
+                    btFallbackUsed = true
+                    releaseRecordBtClaim(fallbackUsed = true)
+                    recorder = createRecorder(MediaRecorder.AudioSource.VOICE_RECOGNITION, bufferSize, null)
+                }
+                if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) return RecordResult.Failed
+            }
+            agc = recorder?.let { rec ->
+                runCatching {
+                    if (AutomaticGainControl.isAvailable()) {
+                        AutomaticGainControl.create(rec.audioSessionId)?.apply { enabled = true }
+                    } else {
+                        null
+                    }
+                }.getOrNull()
+            }
+            val useSwAgc = btRouted && agc == null
+            var swAgcGain = 1.0
+            val vadThreshold = speechThresholdVad(btRouted)
+            val rmsThreshold = speechThresholdRms(btRouted)
+            vad = context?.let { SileroVad.create(it) }
+            val preRoll = ByteArrayOutputStream()
+            val pcm = ByteArrayOutputStream()
+            val chunk = ByteArray(bufferSize)
+            var startMs = System.currentTimeMillis()
+            var deadline = startMs + maxDurationMs
+            var heardSpeech = false
+            var lastSpeechMs = startMs
+            var rawCapturedBytes = 0
+            var maxVadSeen = 0f
+            var sumVadMean = 0f
+            var vadChunks = 0
+            var readFailed = false
             onReady?.invoke()
-            if (isCancelled()) return RecordResult.Cancelled
+            if (isCancelled() || stopFlag.get()) return RecordResult.Cancelled
             vad?.reset()
             startMs = System.currentTimeMillis()
             deadline = startMs + maxDurationMs
@@ -210,23 +397,30 @@ class AudioIO {
                 // The caller already knows the turn is over, e.g. streaming STT has the whole command.
                 if (externalStop()) break
                 if (!heardSpeech && now - startMs >= noSpeechTimeoutMs) {
-                    onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech elapsedMs=${now - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null}")
+                    onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech elapsedMs=${now - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null} swAgc=$useSwAgc vadThr=${"%.2f".format(vadThreshold)}")
                     return RecordResult.NoSpeech
                 }
                 val read = injected?.read(chunk, chunk.size) ?: recorder?.read(chunk, 0, chunk.size) ?: -1
                 if (read > 0) {
                     rawCapturedBytes += read
-                    onPcm?.invoke(chunk.copyOf(read))
+                    val processed = if (useSwAgc) {
+                        val (boosted, nextGain) = applySoftwareAgcChunk(chunk, read, swAgcGain)
+                        swAgcGain = nextGain
+                        boosted
+                    } else {
+                        chunk.copyOf(read)
+                    }
+                    onPcm?.invoke(processed)
                     val isSpeech = if (vad != null) {
                         // Sustained speech only: one loud frame (a click, a tap on the phone) must
                         // neither start the turn nor hold the microphone open after the user stopped.
-                        val stats = vad.updateBytesDetailed(chunk, read, VAD_SPEECH_THRESHOLD)
+                        val stats = vad.updateBytesDetailed(processed, processed.size, vadThreshold)
                         if (stats.maxProb > maxVadSeen) maxVadSeen = stats.maxProb
                         sumVadMean += stats.meanProb
                         vadChunks++
                         stats.isSustainedSpeech()
                     } else {
-                        rmsPcm16(chunk, read) >= SPEECH_RMS_THRESHOLD
+                        rmsPcm16(processed, processed.size) >= rmsThreshold
                     }
                     // Silence before the first speech stays out of the uploaded clip, apart from a
                     // short pre-roll that keeps the onset the VAD confirms only a frame or two late.
@@ -256,7 +450,7 @@ class AudioIO {
             if (isCancelled()) return RecordResult.Cancelled
             if (readFailed && !heardSpeech) return RecordResult.Failed
             if (!heardSpeech) {
-                onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech elapsedMs=${System.currentTimeMillis() - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null}")
+                onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech elapsedMs=${System.currentTimeMillis() - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null} swAgc=$useSwAgc vadThr=${"%.2f".format(vadThreshold)}")
                 return RecordResult.NoSpeech
             }
             val raw = pcm.toByteArray()
@@ -266,7 +460,7 @@ class AudioIO {
             val rawMs = rawCapturedBytes / (SAMPLE_RATE * 2 / 1000)
             val vadMean = if (vadChunks > 0) sumVadMean / vadChunks else 0f
             onStats?.invoke(
-                "bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=$audioMs rawMs=$rawMs rms=${stats.rms.toInt()} peak=${stats.peak} gain=${"%.2f".format(stats.gain)} vadMax=${"%.2f".format(maxVadSeen)} vadMean=${"%.2f".format(vadMean)} vad=${vad != null} agc=${agc != null}",
+                "bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=$audioMs rawMs=$rawMs rms=${stats.rms.toInt()} peak=${stats.peak} gain=${"%.2f".format(stats.gain)} vadMax=${"%.2f".format(maxVadSeen)} vadMean=${"%.2f".format(vadMean)} vad=${vad != null} agc=${agc != null} swAgc=$useSwAgc vadThr=${"%.2f".format(vadThreshold)}",
             )
             return RecordResult.Audio(wrapWav(normalized, SAMPLE_RATE, 1, 16))
         } catch (_: Exception) {
@@ -277,29 +471,130 @@ class AudioIO {
             runCatching { agc?.release() }
             recorder?.release()
             runCatching { injected?.close() }
-            if (btRouted) audioManager?.let { disableBtMic(it) }
+            if (btAttempted && !btFallbackUsed) releaseRecordBtClaim(fallbackUsed = false)
         }
     }
 
-    @Suppress("DEPRECATION")
-    private fun enableBtMic(
+    @SuppressLint("MissingPermission")
+    private fun createRecorder(audioSource: Int, bufferSize: Int, btAudioManager: AudioManager?): AudioRecord? {
+        val recorder = runCatching {
+            AudioRecord(audioSource, SAMPLE_RATE, CHANNEL_IN, ENCODING, bufferSize)
+        }.getOrNull() ?: return null
+        if (recorder.state == AudioRecord.STATE_INITIALIZED && btAudioManager != null) {
+            val btInput = runCatching {
+                btAudioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                    .firstOrNull { isBtCommunicationDevice(it) }
+            }.getOrNull()
+            if (btInput != null) runCatching { recorder.setPreferredDevice(btInput) }
+        }
+        return recorder
+    }
+
+    private fun acquireBtForRecord(
         context: Context,
         am: AudioManager,
         isCancelled: () -> Boolean,
     ): BtRouteResult {
-        val hasBt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            am.availableCommunicationDevices.any {
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
+        val waitStart = System.currentTimeMillis()
+        val needConnect: Boolean
+        synchronized(btLock) {
+            btClaimedByRecord = true
+            btWarmReleaseGen++
+            if (btActive) {
+                return BtRouteResult(true, 0L, btDevice)
             }
-        } else {
-            am.getDevices(AudioManager.GET_DEVICES_INPUTS).any {
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            if (btHoldCount > 0 && btHoldFailed && !btConnecting) {
+                btClaimedByRecord = false
+                btLock.notifyAll()
+                return BtRouteResult(false, 0L)
             }
+            if (btConnecting) {
+                val deadline = waitStart + SCO_CONNECT_TIMEOUT_MS
+                while (btConnecting && System.currentTimeMillis() < deadline && !stopFlag.get() && !isCancelled()) {
+                    val remaining = deadline - System.currentTimeMillis()
+                    if (remaining <= 0L) break
+                    runCatching { btLock.wait(minOf(remaining, 40L)) }
+                }
+                val waited = System.currentTimeMillis() - waitStart
+                if (!btConnecting && btActive && !stopFlag.get() && !isCancelled()) {
+                    return BtRouteResult(true, waited, btDevice)
+                }
+                btClaimedByRecord = false
+                btLock.notifyAll()
+                return BtRouteResult(false, waited)
+            }
+            if (!hasBtInputDevice(am) || isCallActive(am)) {
+                btClaimedByRecord = false
+                btLock.notifyAll()
+                return BtRouteResult(false, 0L)
+            }
+            btConnecting = true
+            btAudioManager = am
+            needConnect = true
         }
-        if (!hasBt) return BtRouteResult(false, 0L)
-        // Never take over audio routing during a phone or VoIP call: changing the mode or the
-        // communication device here would move or cut the call's audio.
+        if (!needConnect) return BtRouteResult(false, 0L)
+        awaitBtTeardown()
+        val appCtx = context.applicationContext ?: context
+        val result = connectBtRoute(appCtx, am) { stopFlag.get() || isCancelled() }
+        var toTeardown: AudioManager? = null
+        val accepted: Boolean
+        synchronized(btLock) {
+            btConnecting = false
+            if (result.routed && !stopFlag.get() && !isCancelled()) {
+                btActive = true
+                btDevice = result.device
+                accepted = true
+            } else {
+                if (result.routed) toTeardown = am
+                btActive = false
+                btDevice = null
+                btClaimedByRecord = false
+                if (btHoldCount == 0) btAudioManager = null
+                accepted = false
+            }
+            btLock.notifyAll()
+        }
+        if (toTeardown != null) teardownBtLocked(toTeardown)
+        return if (accepted) result else BtRouteResult(false, result.waitMs)
+    }
+
+    private fun releaseRecordBtClaim(fallbackUsed: Boolean) {
+        var toTeardown: AudioManager? = null
+        synchronized(btLock) {
+            btClaimedByRecord = false
+            if (fallbackUsed && btHoldCount > 0) btHoldFailed = true
+            if (btActive && (fallbackUsed || btHoldCount == 0)) {
+                toTeardown = btAudioManager
+                btActive = false
+                btDevice = null
+                if (btHoldCount == 0) btAudioManager = null
+            }
+            btLock.notifyAll()
+        }
+        if (toTeardown != null) teardownBtLocked(toTeardown)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun hasBtInputDevice(am: AudioManager): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            am.availableCommunicationDevices.any { isBtCommunicationDevice(it) }
+        } else {
+            am.getDevices(AudioManager.GET_DEVICES_INPUTS).any { isBtCommunicationDevice(it) }
+        }
+
+    private fun isBtCommunicationDevice(device: AudioDeviceInfo?): Boolean =
+        device != null && (
+            device.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && device.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+            )
+
+    @Suppress("DEPRECATION")
+    private fun connectBtRoute(
+        context: Context,
+        am: AudioManager,
+        isCancelled: () -> Boolean,
+    ): BtRouteResult {
+        if (!hasBtInputDevice(am)) return BtRouteResult(false, 0L)
         if (isCallActive(am)) return BtRouteResult(false, 0L)
 
         val connectedLatch = CountDownLatch(1)
@@ -319,6 +614,7 @@ class AudioIO {
         val waitStart = System.currentTimeMillis()
         var receiverRegistered = false
         var routeRequested = false
+        var chosenDevice: AudioDeviceInfo? = null
         try {
             val filter = IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED)
             val sticky = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -328,13 +624,13 @@ class AudioIO {
             }
             receiverRegistered = true
             val alreadyConnected = sticky?.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, -1) ==
-                AudioManager.SCO_AUDIO_STATE_CONNECTED
+                AudioManager.SCO_AUDIO_STATE_CONNECTED ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isBtCommunicationDevice(am.communicationDevice))
             routeRequested = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val bt = am.availableCommunicationDevices.firstOrNull {
-                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
-                    } ?: return@runCatching false
+                    val bt = am.availableCommunicationDevices.firstOrNull { isBtCommunicationDevice(it) }
+                        ?: return@runCatching false
+                    chosenDevice = bt
                     am.mode = AudioManager.MODE_IN_COMMUNICATION
                     val ok = am.setCommunicationDevice(bt)
                     if (!ok) am.mode = AudioManager.MODE_NORMAL
@@ -349,17 +645,20 @@ class AudioIO {
             if (!routeRequested) return BtRouteResult(false, 0L)
             if (!alreadyConnected) {
                 val deadline = waitStart + SCO_CONNECT_TIMEOUT_MS
-                while (System.currentTimeMillis() < deadline && !stopFlag.get() && !isCancelled()) {
+                while (System.currentTimeMillis() < deadline && !isCancelled()) {
                     if (connectedLatch.await(40L, TimeUnit.MILLISECONDS)) break
                 }
             }
-            val scoReady = alreadyConnected || (connectedLatch.count == 0L && !failed.get()) || am.isBluetoothScoOn
+            val scoReady = alreadyConnected ||
+                (connectedLatch.count == 0L && !failed.get()) ||
+                am.isBluetoothScoOn ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isBtCommunicationDevice(am.communicationDevice))
             val waitMs = System.currentTimeMillis() - waitStart
-            if (!scoReady || stopFlag.get() || isCancelled()) {
+            if (!scoReady || isCancelled()) {
                 disableBtMic(am)
                 return BtRouteResult(false, waitMs)
             }
-            return BtRouteResult(true, waitMs)
+            return BtRouteResult(true, waitMs, chosenDevice)
         } catch (_: Exception) {
             if (routeRequested) disableBtMic(am)
             return BtRouteResult(false, System.currentTimeMillis() - waitStart)
@@ -373,13 +672,18 @@ class AudioIO {
     @Suppress("DEPRECATION")
     private fun disableBtMic(am: AudioManager) {
         runCatching {
+            val mode = am.mode
+            if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE ||
+                (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mode == AudioManager.MODE_CALL_SCREENING)
+            ) {
+                return
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 am.clearCommunicationDevice()
             } else {
                 am.isBluetoothScoOn = false
                 am.stopBluetoothSco()
             }
-            // Only undo the mode this class set; a call that started meanwhile keeps its own mode.
             if (am.mode == AudioManager.MODE_IN_COMMUNICATION) {
                 am.mode = AudioManager.MODE_NORMAL
             }
@@ -490,7 +794,10 @@ class AudioIO {
         private const val CHANNEL_IN = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
         private const val SPEECH_RMS_THRESHOLD = 350.0
+        private const val BT_SPEECH_RMS_THRESHOLD = 150.0
         private const val VAD_SPEECH_THRESHOLD = 0.50f
+        private const val BT_VAD_SPEECH_THRESHOLD = 0.35f
+        private const val BT_WARM_TTL_MS = 4_000L
         // Default end-of-turn silence. The command turn passes its own value and a
         // silenceStopProvider, which waits longer after an unfinished sentence.
         private const val SILENCE_STOP_MS = 1_100L
@@ -503,10 +810,67 @@ class AudioIO {
         // sample stays under MAX_NORMALIZE_PEAK, which leaves headroom below clipping.
         private const val MIN_NORMALIZE_RMS = 95.0
         private const val TARGET_NORMALIZE_RMS = 6_000.0
+        private const val TARGET_BT_AGC_RMS = 3_500.0
+        private const val BT_AGC_ATTACK = 0.5
+        private const val BT_AGC_RELEASE = 0.85
         private const val BASE_NORMALIZE_GAIN = 8.0
         private const val MAX_NORMALIZE_GAIN = 16.0
         private const val MAX_NORMALIZE_PEAK = 28_000.0
         private const val MAX_PLAYBACK_WAIT_MS = 15_000L
+
+        internal fun speechThresholdRms(btRouted: Boolean): Double =
+            if (btRouted) BT_SPEECH_RMS_THRESHOLD else SPEECH_RMS_THRESHOLD
+
+        internal fun speechThresholdVad(btRouted: Boolean): Float =
+            if (btRouted) BT_VAD_SPEECH_THRESHOLD else VAD_SPEECH_THRESHOLD
+
+        internal fun applySoftwareAgcChunk(
+            pcm: ByteArray,
+            length: Int,
+            currentGain: Double,
+        ): Pair<ByteArray, Double> {
+            val samples = length / 2
+            if (samples <= 0) return ByteArray(0) to currentGain
+            var sumSq = 0.0
+            var peak = 0
+            var i = 0
+            while (i + 1 < length) {
+                val s = ((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 0xFF)).toShort().toInt()
+                val absS = if (s == Short.MIN_VALUE.toInt()) 32767 else kotlin.math.abs(s)
+                if (absS > peak) peak = absS
+                sumSq += s.toDouble() * s.toDouble()
+                i += 2
+            }
+            val rms = kotlin.math.sqrt(sumSq / samples)
+            val nextGain = if (rms < MIN_NORMALIZE_RMS) {
+                (1.0 + (currentGain - 1.0) * BT_AGC_RELEASE).coerceAtLeast(1.0)
+            } else {
+                val desired = (TARGET_BT_AGC_RMS / rms).coerceIn(1.0, MAX_NORMALIZE_GAIN)
+                val smoothed = currentGain + (desired - currentGain) * BT_AGC_ATTACK
+                if (peak > 0) {
+                    val peakCap = (MAX_NORMALIZE_PEAK / peak.toDouble()).coerceAtLeast(1.0)
+                    smoothed.coerceAtMost(peakCap).coerceAtLeast(1.0)
+                } else {
+                    smoothed.coerceIn(1.0, MAX_NORMALIZE_GAIN)
+                }
+            }
+            val effectiveGain = if (peak > 0) {
+                nextGain.coerceAtMost((MAX_NORMALIZE_PEAK / peak.toDouble()).coerceAtLeast(1.0))
+            } else {
+                nextGain
+            }
+            if (effectiveGain <= 1.05) return pcm.copyOf(length) to nextGain
+            val out = ByteArray(length)
+            i = 0
+            while (i + 1 < length) {
+                val s = ((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 0xFF)).toShort().toInt()
+                val scaled = (s * effectiveGain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                out[i] = (scaled and 0xFF).toByte()
+                out[i + 1] = ((scaled ushr 8) and 0xFF).toByte()
+                i += 2
+            }
+            return out to nextGain
+        }
 
         /** An injected input is read in the chunk size most phones get: 4096 bytes, 128 ms. */
         private const val INPUT_OVERRIDE_MIN_BUFFER = 2_048

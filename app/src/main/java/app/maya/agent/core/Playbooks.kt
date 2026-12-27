@@ -16,8 +16,20 @@ class Playbooks(val all: List<Playbook>) {
     fun pick(goal: String, foregroundPackage: String?, max: Int = 2): List<Playbook> {
         val text = " " + norm(goal) + " "
         fun mentioned(terms: (Playbook) -> List<String>) = all.mapNotNull { pb ->
-            terms(pb).mapNotNull { n -> text.indexOf(" ${norm(n)} ").takeIf { it >= 0 } }.minOrNull()?.let { it to pb }
-        }.sortedBy { it.first }.map { it.second }
+            terms(pb).mapNotNull { n ->
+                val cleaned = norm(n)
+                if (cleaned.isEmpty()) return@mapNotNull null
+                val at = text.indexOf(" $cleaned ")
+                if (at >= 0) Triple(at, cleaned.length, pb) else null
+            }.minWithOrNull(compareBy({ it.first }, { -it.second }))
+        }.let { hits ->
+            hits.filter { h ->
+                hits.none { other ->
+                    other.third !== h.third && other.first <= h.first &&
+                        other.first + other.second >= h.first + h.second && other.second > h.second
+                }
+            }
+        }.sortedWith(compareBy({ it.first }, { -it.second })).map { it.third }
         val onScreen = foregroundPackage?.let { pkg -> all.firstOrNull { pkg in it.packages } }
         return (mentioned { it.names } + mentioned { it.words } + listOfNotNull(onScreen)).distinct().take(max)
     }
@@ -54,8 +66,51 @@ class Playbooks(val all: List<Playbook>) {
         @Volatile
         private var loaded: Playbooks? = null
 
+        val BUILT_IN: List<Playbook> = listOfNotNull(
+            parse(
+                "YouTube Music",
+                """
+                title: YouTube Music
+                names: youtube music, yt music, ytmusic
+                words: playlist, album, music
+                packages: com.google.android.apps.youtube.music
+                - If Home is showing instead of search results, tap Search and type the query.
+                - Tap the matching Song or Top result row to play, and dismiss Premium prompts with "Not now".
+                - Reply done once playback starts or once the requested screen is open.
+                """.trimIndent(),
+            ),
+            parse(
+                "Google Tasks",
+                """
+                title: Google Tasks
+                names: google tasks, tasks, gtasks
+                words: packing list, checklist, todo, to do
+                packages: com.google.android.apps.tasks
+                - Switch to the requested list tab if it is not already selected.
+                - Read unchecked items aloud or check off only the item the user confirmed by tapping its circle.
+                - Never delete a task or mark unrelated items complete.
+                """.trimIndent(),
+            ),
+            parse(
+                "Rapido",
+                """
+                title: Rapido
+                names: rapido, rapido bike, rapido auto
+                words: auto, bike taxi, ride
+                packages: com.rapido.passenger
+                - Tap "Turn on" for a Location Accuracy dialog, and "Skip" on ride rating sheets.
+                - Verify the pickup location; if a saved home pin is missing or wrong, search the requested pickup first.
+                - Tap "Where do you want to go?", type at least 4 characters, wait for autocomplete, and pick only a matching suggestion.
+                - Read available vehicle categories and fares, then stop and confirm with the user before booking.
+                """.trimIndent(),
+            ),
+        )
+
+        fun withDefaults(assetBooks: List<Playbook>): Playbooks =
+            Playbooks(assetBooks + BUILT_IN.filter { def -> assetBooks.none { a -> a.packages.any { it in def.packages } } })
+
         fun load(context: Context): Playbooks = loaded ?: synchronized(this) {
-            loaded ?: Playbooks(
+            loaded ?: withDefaults(
                 runCatching {
                     context.assets.list("playbooks").orEmpty().sorted().mapNotNull { file ->
                         val text = context.assets.open("playbooks/$file").bufferedReader().use { it.readText() }

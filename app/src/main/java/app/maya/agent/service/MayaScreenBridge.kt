@@ -17,6 +17,7 @@ import app.maya.agent.core.ConfirmOutcome
 import app.maya.agent.core.ContactMatcher
 import app.maya.agent.core.Playbooks
 import app.maya.agent.core.LoopResult
+import app.maya.agent.core.SafetyGate
 import app.maya.agent.core.ScreenNode
 import app.maya.agent.core.ScreenTree
 import app.maya.agent.core.SensitiveApps
@@ -49,19 +50,30 @@ internal fun MayaService.runScreenAgent(
     }
 
     val deviceContacts = readDeviceContacts()
-    val contactMatch = if (deviceContacts.isNotEmpty() || savedContacts.isNotEmpty()) {
-        ContactMatcher.match(agentGoal, readContactIndex(savedContacts, deviceContacts))
+    val contactIndex = if (deviceContacts.isNotEmpty() || savedContacts.isNotEmpty()) {
+        readContactIndex(savedContacts, deviceContacts)
+    } else {
+        null
+    }
+    val contactMatch = if (contactIndex != null) {
+        ContactMatcher.match(agentGoal, contactIndex)
     } else {
         ContactMatcher.match(agentGoal, emptyList())
     }
     val effectiveGoal = contactMatch.correctedText
-    if (deviceContacts.isNotEmpty() || contactMatch.matchedNames.isNotEmpty()) {
-        RawLog.log("contacts", "localCount=${deviceContacts.size} matched=${contactMatch.matchedNames.size}")
+    val fallbackNames = if (contactMatch.matchedNames.isEmpty() && contactIndex != null && utterance != agentGoal) {
+        ContactMatcher.match(utterance, contactIndex).matchedNames
+    } else {
+        emptyList()
     }
-    val routingContacts = savedContacts + contactMatch.matchedNames
-    // The person the task is about, for the WhatsApp chat guards. Only for person tasks: a
-    // song named like a contact must not make the agent look for a chat.
-    val expectedContact = contactMatch.matchedNames.singleOrNull()?.takeIf { PERSON_TASK.containsMatchIn(effectiveGoal) }
+    val matchedNames = contactMatch.matchedNames.ifEmpty { fallbackNames }
+    if (deviceContacts.isNotEmpty() || matchedNames.isNotEmpty()) {
+        RawLog.log("contacts", "localCount=${deviceContacts.size} matched=${matchedNames.size}")
+    }
+    val routingContacts = savedContacts + matchedNames
+    val isPersonTask = PERSON_TASK.containsMatchIn(effectiveGoal) ||
+        (fallbackNames.isNotEmpty() && PERSON_TASK.containsMatchIn(utterance))
+    val expectedContact = matchedNames.singleOrNull()?.takeIf { isPersonTask }
     // A WhatsApp call: the user already said yes, and the window afterwards must stay shut.
     val callTask = callPreApproved
 
@@ -159,7 +171,7 @@ internal fun MayaService.runScreenAgent(
                 return ConfirmOutcome.Deny
             }
             // The user already said yes to this WhatsApp call; do not ask again at its button.
-            if (callPreApproved && prompt.contains("call", ignoreCase = true)) {
+            if (callPreApproved && SafetyGate.allowsPreApprovedWhatsAppCall(prompt, expectedContact)) {
                 callPreApproved = false
                 RawLog.log("confirm", "pre_approved kind=whatsapp_call")
                 return ConfirmOutcome.Approve
@@ -213,7 +225,12 @@ internal fun MayaService.runScreenAgent(
                 liveNode = live,
                 screenWidth = ctx.screenWidth,
                 screenHeight = ctx.screenHeight,
+                expectedContact = expectedContact,
             )
+            if (!ok && currentExecutor.lastAbortReason == "WRONG_OPEN_CHAT" && !stopped.get()) {
+                val backed = performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                RawLog.log("agent", "wrong_open_chat_back ok=$backed")
+            }
             if (action !is Action.Wait) {
                 RawLog.log(
                     "execute",
@@ -232,19 +249,22 @@ internal fun MayaService.runScreenAgent(
         override fun isStopped(): Boolean = stopped.get()
     }
 
-    val agentResult = AgentLoop(
-        runtime = runtime,
-        trustedContacts = savedContacts,
-        matchedContacts = contactMatch.matchedNames,
-        expectedContact = expectedContact,
-        playbooks = Playbooks.load(this),
-        maxClarifyTurns = session.remainingClarify(),
-        screenWidth = ctx.screenWidth,
-        screenHeight = ctx.screenHeight,
-        settleMs = 350L,
-        // App names are the user's data too: an opened app is logged as a plain "Open".
-        onEvent = { RawLog.log("agent", it.replace(OPEN_EVENT_REGEX, "Open")) },
-    ).run(effectiveGoal)
+    val agentResult = try {
+        AgentLoop(
+            runtime = runtime,
+            trustedContacts = savedContacts,
+            matchedContacts = matchedNames,
+            expectedContact = expectedContact,
+            playbooks = Playbooks.load(this),
+            maxClarifyTurns = session.remainingClarify(),
+            screenWidth = ctx.screenWidth,
+            screenHeight = ctx.screenHeight,
+            settleMs = 350L,
+            onEvent = { RawLog.log("agent", it.replace(OPEN_EVENT_REGEX, "Open")) },
+        ).run(effectiveGoal)
+    } finally {
+        callPreApproved = false
+    }
 
     if (agentResult.status == "revise") {
         // The summary is the user's own words ("change it to ..."): they run as the next turn,

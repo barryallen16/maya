@@ -186,4 +186,21 @@ class PhrasesTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun spokenTamilNormalizesTanglishPromptsAndSupportsNextStepAsk() {
+        assertEquals("What should I do now?", Phrases.say("என்ன பண்ணணும்?", english).plain())
+        assertEquals("अब क्या करना है?", Phrases.say("என்ன பண்ணணும்?", hindi).plain())
+        assertEquals("Opened YouTube. What should I do now?", Phrases.say("YouTube open பண்ணிட்டேன். என்ன பண்ணணும்?", english).plain())
+        assertEquals("YouTube खोल दिया। अब क्या करना है?", Phrases.say("YouTube open பண்ணிட்டேன். என்ன பண்ணணும்?", hindi).plain())
+        assertTrue(Phrases.say("என்ன பண்ணணும்?", bengali).needsTranslation)
+
+        assertEquals("என்ன மாத்தணும்?", Phrases.say("Enna maathanum?", tamil).plain())
+        assertEquals("புரியல, message-அ திரும்ப சொல்லுங்க.", Phrases.say("Puriyala, message-ah thirumba sollunga.", tamil).plain())
+        assertEquals("யாருக்கு அனுப்பணும்?", Phrases.say("Yaarukku anuppanum?", tamil).plain())
+        assertEquals("என்ன message அனுப்பணும்?", Phrases.say("Enna message anuppanum?", tamil).plain())
+        assertEquals("புரியல, என்ன message அனுப்பணும்?", Phrases.say("Puriyala, enna message anuppanum?", tamil).plain())
+        assertEquals("எந்த contact? (Jaya / Jaya Akka)", Phrases.say("Endha contact? (Jaya / Jaya Akka)", tamil).plain())
+        assertEquals("Internet இல்ல, இல்லனா mic error.", Phrases.say("Internet இல்ல, இல்ல mic error.", tamil).plain())
+    }
 }

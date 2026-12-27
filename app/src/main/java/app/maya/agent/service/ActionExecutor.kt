@@ -21,9 +21,12 @@ import app.maya.agent.MainActivity
 import app.maya.agent.core.Action
 import app.maya.agent.core.AppEntry
 import app.maya.agent.core.Bounds
+import app.maya.agent.core.ContactResolver
+import app.maya.agent.core.SafetyGate
 import app.maya.agent.core.ScreenNode
 import app.maya.agent.core.ScreenTree
 import app.maya.agent.core.SensitiveApps
+import app.maya.agent.core.TargetInfo
 import app.maya.agent.core.remapByOldToNewId
 import app.maya.agent.core.selectScreenNodes
 import java.util.concurrent.CountDownLatch
@@ -153,15 +156,16 @@ class ActionExecutor(
         liveNode: AccessibilityNodeInfo?,
         screenWidth: Int,
         screenHeight: Int,
+        expectedContact: String? = null,
     ): Boolean {
         lastSensitiveAbort = false
         lastAbortReason = null
         if (isStopped()) return false
         return when (action) {
-            is Action.Tap -> clickWithGuard(snapshot, liveNode, longPress = false)
-            is Action.LongPress -> clickWithGuard(snapshot, liveNode, longPress = true)
-            is Action.Point -> tapPoint(action.x, action.y, snapshot, screenWidth, screenHeight)
-            is Action.Type -> typeText(snapshot, liveNode, action.text)
+            is Action.Tap -> clickWithGuard(snapshot, liveNode, longPress = false, expectedContact = expectedContact)
+            is Action.LongPress -> clickWithGuard(snapshot, liveNode, longPress = true, expectedContact = expectedContact)
+            is Action.Point -> tapPoint(action.x, action.y, snapshot, screenWidth, screenHeight, expectedContact = expectedContact)
+            is Action.Type -> typeText(snapshot, liveNode, action.text, expectedContact = expectedContact)
             is Action.Scroll -> scroll(snapshot, liveNode, action.direction)
             is Action.Open -> openApp(action.appName)
             is Action.Back -> service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
@@ -233,21 +237,106 @@ class ActionExecutor(
     }
 
     private fun findWhatsAppContact(root: AccessibilityNodeInfo): String? {
-        val matches = root.findAccessibilityNodeInfosByViewId(WHATSAPP_CONTACT_ID)
-        val first = matches.firstOrNull() ?: return null
+        return readHeaderFromViewId(root, WHATSAPP_CONTACT_ID, checkChildren = false)
+            ?: readHeaderFromViewId(root, WHATSAPP_CONTACT_CONTAINER_ID, checkChildren = true)
+    }
+
+    private fun readHeaderFromViewId(root: AccessibilityNodeInfo, viewId: String, checkChildren: Boolean): String? {
+        val matches = root.findAccessibilityNodeInfosByViewId(viewId)
+        if (matches.isEmpty()) return null
         return try {
-            runCatching { first.refresh() }
-            first.text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            var firstTitle: String? = null
+            var firstNorm: String? = null
+            for (node in matches) {
+                runCatching { node.refresh() }
+                if (!node.isVisibleToUser) continue
+                val direct = node.text?.toString()?.trim().orEmpty().ifEmpty { node.contentDescription?.toString()?.trim().orEmpty() }
+                val raw = direct.ifEmpty { if (checkChildren) firstVisibleChildText(node, 0).orEmpty() else "" }
+                val title = SafetyGate.extractWhatsAppHeaderTitle(raw) ?: continue
+                val norm = ContactResolver.normalize(title)
+                if (firstNorm == null) {
+                    firstTitle = title
+                    firstNorm = norm
+                } else if (firstNorm != norm) return null
+            }
+            firstTitle
         } finally {
             matches.forEach { recycleIfNeeded(it) }
         }
+    }
+
+    private fun firstVisibleChildText(node: AccessibilityNodeInfo, depth: Int): String? {
+        if (depth >= 2) return null
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            try {
+                if (!child.isVisibleToUser) continue
+                val text = child.text?.toString()?.trim().orEmpty()
+                if (text.isNotEmpty()) return text
+                firstVisibleChildText(child, depth + 1)?.let { return it }
+            } finally {
+                recycleIfNeeded(child)
+            }
+        }
+        return null
+    }
+
+    private fun hasVisibleWhatsAppChatHeader(): Boolean {
+        val root = service.rootInActiveWindow ?: return false
+        return try { findWhatsAppContact(root) != null } finally { recycleIfNeeded(root) }
+    }
+
+    private fun isWhatsAppCallAction(target: TargetInfo): Boolean {
+        if (target.packageName != WHATSAPP_PACKAGE || SafetyGate.isWhatsAppChatRow(target.viewId)) return false
+        val vid = target.viewId?.substringAfterLast('/')?.lowercase().orEmpty()
+        return vid.contains("call") || WHATSAPP_CALL_LABEL_REGEX.containsMatchIn(target.label.trim())
+    }
+
+    private fun checkWhatsAppTarget(
+        stage: String, pkg: String, target: TargetInfo?, expectedContact: String?,
+        isComposerOrSend: Boolean, isCallAction: Boolean = false,
+    ): Boolean {
+        if (pkg != WHATSAPP_PACKAGE) return true
+        val root = service.rootInActiveWindow
+        val liveHeader = if (root == null) null else try { findWhatsAppContact(root) } finally { recycleIfNeeded(root) }
+        val reason = when {
+            isComposerOrSend && liveHeader == null -> "MISSING_CHAT_HEADER"
+            isComposerOrSend && expectedContact != null && !SafetyGate.matchesExpectedRecipient(liveHeader, expectedContact) -> "WRONG_OPEN_CHAT"
+            else -> SafetyGate.verifyWhatsAppRecipient(target?.copy(packageName = pkg, activeContact = liveHeader), expectedContact)
+                ?: if (isCallAction && expectedContact != null) {
+                    if (liveHeader == null) "MISSING_CHAT_HEADER"
+                    else if (!SafetyGate.matchesExpectedRecipient(liveHeader, expectedContact)) "WRONG_OPEN_CHAT"
+                    else null
+                } else null
+        }
+        if (reason == null) return true
+        lastAbortReason = reason
+        RawLog.log(stage, "reason=$reason")
+        return false
+    }
+
+    private fun canPasteInto(target: AccessibilityNodeInfo, snapshot: ScreenNode?, expectedContact: String?, requireWhatsAppHeader: Boolean): Boolean {
+        if (isStopped() || isForegroundSensitive() || !target.refresh() || target.isPassword) return false
+        if (snapshot != null && hasWhatsAppContactChanged(snapshot)) {
+            lastAbortReason = "CONTACT_CHANGED"
+            return false
+        }
+        if (!requireWhatsAppHeader) return true
+        val pkg = target.packageName?.toString().orEmpty()
+        return checkWhatsAppTarget("type_abort", pkg, snapshotOf(snapshot?.id ?: 0, pkg, target).toTargetInfo(), expectedContact, isComposerOrSend = true)
     }
 
     private fun hasWhatsAppContactChanged(snapshot: ScreenNode): Boolean {
         if (snapshot.packageName != WHATSAPP_PACKAGE) return false
         val root = service.rootInActiveWindow ?: return true
         return try {
-            snapshot.activeContact != findWhatsAppContact(root)
+            val live = findWhatsAppContact(root)
+            val snapTitle = SafetyGate.extractWhatsAppHeaderTitle(snapshot.activeContact)
+            when {
+                snapTitle == null && live == null -> false
+                snapTitle == null || live == null -> true
+                else -> !SafetyGate.matchesExpectedRecipient(live, snapTitle)
+            }
         } finally {
             recycleIfNeeded(root)
         }
@@ -325,6 +414,7 @@ class ActionExecutor(
         snapshot: ScreenNode?,
         liveNode: AccessibilityNodeInfo?,
         longPress: Boolean,
+        expectedContact: String? = null,
     ): Boolean {
         if (snapshot == null || liveNode == null) {
             lastAbortReason = "NULL_TARGET"
@@ -407,6 +497,11 @@ class ActionExecutor(
                 RawLog.log("tap_abort", "reason=contact_changed")
                 return false
             }
+            val liveTarget = current.toTargetInfo()
+            val composer = expectedContact != null && SafetyGate.isWhatsAppComposerTarget(liveTarget)
+            if (!checkWhatsAppTarget("tap_abort", livePkg, liveTarget, expectedContact, composer, isWhatsAppCallAction(liveTarget))) {
+                return false
+            }
             val verb = if (longPress) {
                 AccessibilityNodeInfo.ACTION_LONG_CLICK
             } else {
@@ -487,28 +582,47 @@ class ActionExecutor(
     }
 
     private fun tapPoint(
-        normX: Int,
-        normY: Int,
-        snapshot: ScreenNode?,
-        screenWidth: Int,
-        screenHeight: Int,
+        normX: Int, normY: Int, snapshot: ScreenNode?, screenWidth: Int, screenHeight: Int, expectedContact: String? = null,
     ): Boolean {
         if (screenWidth <= 0 || screenHeight <= 0) return false
         if (isForegroundSensitive()) {
             lastSensitiveAbort = true
+            lastAbortReason = "SENSITIVE"
             RawLog.log("tap_abort", "reason=fg_sensitive")
             return false
         }
         val px = (normX.coerceIn(0, 1000) * screenWidth) / 1000
         val py = (normY.coerceIn(0, 1000) * screenHeight) / 1000
-        if (snapshot != null) {
-            val current = captureScreen().tree.findAtPoint(px, py) ?: return false
-            if (!snapshot.matchesSnapshot(current)) return false
+        if (snapshot != null || expectedContact != null || currentPackageName() == WHATSAPP_PACKAGE) {
+            val captured = captureScreen()
+            try {
+                if (captured.tree.sensitiveMasked) {
+                    lastSensitiveAbort = true
+                    lastAbortReason = "SENSITIVE"
+                    RawLog.log("tap_abort", "reason=fg_sensitive")
+                    return false
+                }
+                val current = captured.tree.findAtPoint(px, py)
+                if (snapshot != null && (current == null || !snapshot.matchesSnapshot(current))) {
+                    lastAbortReason = "MISMATCH"
+                    RawLog.log("tap_abort", "reason=point_mismatch")
+                    return false
+                }
+                if (captured.tree.packageName == WHATSAPP_PACKAGE) {
+                    val target = (current ?: snapshot)?.toTargetInfo()
+                    val blindInChat = target == null && expectedContact != null && captured.tree.nodes.any { !it.activeContact.isNullOrBlank() }
+                    val composer = (target != null && SafetyGate.isWhatsAppComposerTarget(target)) || blindInChat
+                    if (!checkWhatsAppTarget("tap_abort", WHATSAPP_PACKAGE, target, expectedContact, composer, target != null && isWhatsAppCallAction(target))) {
+                        return false
+                    }
+                }
+            } finally {
+                recycleLiveNodes(captured.liveNodes.values)
+            }
         }
         val path = Path().apply { moveTo(px.toFloat(), py.toFloat()) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
-        val gesture = GestureDescription.Builder().addStroke(stroke).build()
-        return dispatchGestureAndWait(gesture)
+        return dispatchGestureAndWait(GestureDescription.Builder().addStroke(stroke).build())
     }
 
     private fun dispatchGestureAndWait(gesture: GestureDescription, timeoutMs: Long = 1_500L): Boolean {
@@ -550,11 +664,7 @@ class ActionExecutor(
         }
     }
 
-    private fun typeText(
-        snapshot: ScreenNode?,
-        liveNode: AccessibilityNodeInfo?,
-        text: String,
-    ): Boolean {
+    private fun typeText(snapshot: ScreenNode?, liveNode: AccessibilityNodeInfo?, text: String, expectedContact: String? = null): Boolean {
         if (isForegroundSensitive()) {
             lastSensitiveAbort = true
             RawLog.log("type_abort", "reason=fg_sensitive")
@@ -588,7 +698,14 @@ class ActionExecutor(
             return false
         }
         if (snapshot != null && hasWhatsAppContactChanged(snapshot)) {
+            lastAbortReason = "CONTACT_CHANGED"
             RawLog.log("type_abort", "reason=contact_changed")
+            return false
+        }
+        val liveTarget = if (pkg == WHATSAPP_PACKAGE) snapshotOf(snapshot?.id ?: 0, pkg, target).toTargetInfo() else null
+        val requireWhatsAppHeader = liveTarget != null && !isSearchInput(snapshot, target) &&
+            (SafetyGate.isWhatsAppComposerTarget(liveTarget) || expectedContact != null || hasVisibleWhatsAppChatHeader())
+        if (requireWhatsAppHeader && !checkWhatsAppTarget("type_abort", pkg, liveTarget, expectedContact, isComposerOrSend = true)) {
             return false
         }
         target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
@@ -597,7 +714,7 @@ class ActionExecutor(
         }
         var ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         if (!ok && target.isEditable) {
-            ok = pasteViaNodeOrChip(target, snapshot, text)
+            ok = pasteViaNodeOrChip(target, snapshot, text, expectedContact, requireWhatsAppHeader)
         }
         if (ok && isSearchInput(snapshot, target) && sleepInterruptible(120L)) {
             target.refresh()
@@ -606,7 +723,9 @@ class ActionExecutor(
         return ok
     }
 
-    private fun pasteViaNodeOrChip(target: AccessibilityNodeInfo, snapshot: ScreenNode?, text: String): Boolean {
+    private fun pasteViaNodeOrChip(
+        target: AccessibilityNodeInfo, snapshot: ScreenNode?, text: String, expectedContact: String? = null, requireWhatsAppHeader: Boolean = false,
+    ): Boolean {
         val cm = service.getSystemService(ClipboardManager::class.java) ?: return false
         val clip = ClipData.newPlainText("maya", text).apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -618,8 +737,7 @@ class ActionExecutor(
         cm.setPrimaryClip(clip)
         var pasted = false
         try {
-            if (isStopped() || isForegroundSensitive() || !target.refresh() || target.isPassword) return false
-            if (snapshot != null && hasWhatsAppContactChanged(snapshot)) return false
+            if (!canPasteInto(target, snapshot, expectedContact, requireWhatsAppHeader)) return false
             if (!target.isFocused) target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
             if (target.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
                 pasted = verifyPastedText(target, text)
@@ -628,8 +746,7 @@ class ActionExecutor(
             val needle = text.trim().lowercase()
             val deadline = System.currentTimeMillis() + 900L
             while (System.currentTimeMillis() < deadline && !isStopped()) {
-                if (isForegroundSensitive() || !target.refresh() || target.isPassword) return false
-                if (snapshot != null && hasWhatsAppContactChanged(snapshot)) return false
+                if (!canPasteInto(target, snapshot, expectedContact, requireWhatsAppHeader)) return false
                 val imeRoot = runCatching {
                     service.windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }?.root
                 }.getOrNull()
@@ -649,8 +766,7 @@ class ActionExecutor(
                             if (label.isNotEmpty() && (exactNeedle || pasteChip)) {
                                 val bounds = Rect().also(node::getBoundsInScreen)
                                 if (node.isVisibleToUser && bounds.width() > 0 && bounds.height() > 0) {
-                                    if (isStopped() || isForegroundSensitive() || !target.refresh() || target.isPassword) return false
-                                    if (snapshot != null && hasWhatsAppContactChanged(snapshot)) return false
+                                    if (!canPasteInto(target, snapshot, expectedContact, requireWhatsAppHeader)) return false
                                     var triggered = node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                                     if (!triggered) {
                                         var parent = node.parent
@@ -714,18 +830,13 @@ class ActionExecutor(
 
     private fun isSearchInput(snapshot: ScreenNode?, target: AccessibilityNodeInfo): Boolean {
         val viewId = snapshot?.viewId ?: target.viewIdResourceName.orEmpty()
+        if (viewId.endsWith(":id/entry", ignoreCase = true) || viewId.endsWith(":id/compose", ignoreCase = true)) return false
         val label = snapshot?.label ?: target.text?.toString().orEmpty()
         val hint = target.hintText?.toString().orEmpty()
-        return viewId.contains("search", ignoreCase = true) ||
-            label.contains("search", ignoreCase = true) ||
-            hint.contains("search", ignoreCase = true)
+        return viewId.contains("search", ignoreCase = true) || label.contains("search", ignoreCase = true) || hint.contains("search", ignoreCase = true)
     }
 
-    private fun scroll(
-        snapshot: ScreenNode?,
-        liveNode: AccessibilityNodeInfo?,
-        direction: String,
-    ): Boolean {
+    private fun scroll(snapshot: ScreenNode?, liveNode: AccessibilityNodeInfo?, direction: String): Boolean {
         if (isForegroundSensitive()) {
             lastSensitiveAbort = true
             RawLog.log("scroll_abort", "reason=fg_sensitive")
@@ -748,9 +859,7 @@ class ActionExecutor(
             RawLog.log("scroll_abort", "reason=live_pkg_sensitive")
             return false
         }
-        if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) {
-            return false
-        }
+        if (snapshot != null && !snapshot.matchesSnapshot(snapshotOf(snapshot.id, pkg, target))) return false
         if (snapshot != null && hasWhatsAppContactChanged(snapshot)) {
             RawLog.log("scroll_abort", "reason=contact_changed")
             return false
@@ -763,23 +872,18 @@ class ActionExecutor(
         var best: AccessibilityNodeInfo? = null
         var bestArea = -1L
         val rect = Rect()
-
         fun visit(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > MAX_DEPTH) return
-            if (!node.isVisibleToUser) return
+            if (node == null || depth > MAX_DEPTH || !node.isVisibleToUser) return
             if (node.isScrollable) {
                 node.getBoundsInScreen(rect)
-                val area = (rect.width().coerceAtLeast(0)).toLong() * (rect.height().coerceAtLeast(0)).toLong()
+                val area = rect.width().coerceAtLeast(0).toLong() * rect.height().coerceAtLeast(0).toLong()
                 if (area > bestArea) {
                     best = node
                     bestArea = area
                 }
             }
-            for (i in 0 until node.childCount) {
-                visit(node.getChild(i), depth + 1)
-            }
+            for (i in 0 until node.childCount) visit(node.getChild(i), depth + 1)
         }
-
         visit(root, 0)
         return best
     }
@@ -793,8 +897,7 @@ class ActionExecutor(
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val matches = pm.queryIntentActivities(launcher, 0).filter { info ->
             val pkg = info.activityInfo?.packageName?.lowercase().orEmpty()
-            val label = info.loadLabel(pm).toString().trim().lowercase()
-            pkg == query || label == query
+            pkg == query || info.loadLabel(pm).toString().trim().lowercase() == query
         }
         if (matches.any { SensitiveApps.isSensitive(it.activityInfo.packageName, extra) }) return true
         val directPkg = pm.getLaunchIntentForPackage(query)?.component?.packageName
@@ -812,9 +915,7 @@ class ActionExecutor(
             pkg != service.packageName && !SensitiveApps.isSensitive(pkg, extra)
         }
         val match = candidates.firstOrNull { info ->
-            val label = info.loadLabel(pm).toString().trim().lowercase()
-            val pkg = info.activityInfo.packageName.lowercase()
-            label == query || pkg == query
+            info.loadLabel(pm).toString().trim().lowercase() == query || info.activityInfo.packageName.lowercase() == query
         }
         if (match != null && launchResolveInfo(match)) return true
         val direct = pm.getLaunchIntentForPackage(query) ?: return false
@@ -822,17 +923,12 @@ class ActionExecutor(
         if (SensitiveApps.isSensitive(resolvedPkg, extra)) return false
         direct.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         if (resolvedPkg == SETTINGS_PACKAGE) direct.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        return runCatching {
-            service.startActivity(direct)
-            true
-        }.getOrDefault(false)
+        return runCatching { service.startActivity(direct); true }.getOrDefault(false)
     }
 
     @Suppress("DEPRECATION")
     private fun recycleIfNeeded(node: AccessibilityNodeInfo?) {
-        if (node != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            runCatching { node.recycle() }
-        }
+        if (node != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) runCatching { node.recycle() }
     }
 
     private fun launchResolveInfo(info: ResolveInfo): Boolean {
@@ -858,6 +954,8 @@ class ActionExecutor(
         private const val SETTINGS_PACKAGE = "com.android.settings"
         private const val WHATSAPP_PACKAGE = "com.whatsapp"
         private const val WHATSAPP_CONTACT_ID = "com.whatsapp:id/conversation_contact_name"
+        private const val WHATSAPP_CONTACT_CONTAINER_ID = "com.whatsapp:id/conversation_contact"
+        private val WHATSAPP_CALL_LABEL_REGEX = Regex("(^|[^\\p{L}\\p{M}])(voice call|video call|call)([^\\p{L}\\p{M}]|$)", RegexOption.IGNORE_CASE)
         private val PASTE_WORD_REGEX = Regex("\\bpaste\\b")
     }
 }

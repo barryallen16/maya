@@ -376,4 +376,126 @@ class PlannerPlainOpenTest {
         assertTrue(timer.steps.single() is PlanStep.Ask)
         assertEquals(null, timer.awaiting)
     }
+
+    @Test
+    fun plainOpenHandlesVariantsAndEnforcesStrictBoundary() {
+        assertEquals("YT Music", Planner.plainOpenTarget("just open YT Music app"))
+        assertEquals("Google Tasks", Planner.plainOpenTarget("open Google Tasks."))
+        assertEquals("Rapido", Planner.plainOpenTarget("open Rapido, please"))
+        assertEquals("YouTube", Planner.plainOpenTarget("YouTube-ஐ open pannu"))
+        assertEquals("YouTube", Planner.plainOpenTarget("YouTube ஓபன் பண்ணு"))
+        assertEquals("YouTube", Planner.plainOpenTarget("YouTube திற"))
+
+        val apps = setOf(DeepLinks.YOUTUBE, DeepLinks.YOUTUBE_MUSIC, DeepLinks.GOOGLE_TASKS, DeepLinks.RAPIDO)
+        val overacting = """{"say":"Playing top video","steps":[{"tool":"open_app","app":"com.google.android.youtube"},{"tool":"youtube_search","query":"music"},{"tool":"media","action":"play"},{"tool":"ui_task","goal":"play first video","app":null,"hint":null}]}"""
+        val en = Planner.parse(overacting, emptyList(), apps, "Open YouTube")!!
+        assertEquals(listOf(PlanStep.OpenApp(DeepLinks.YOUTUBE)), en.steps)
+        assertEquals("What should I do now?", en.say)
+
+        val ta = Planner.parse(
+            """{"say":"","steps":[{"tool":"open_app","app":"com.google.android.youtube"},{"tool":"ui_task","goal":"play a video"}]}""",
+            emptyList(),
+            apps,
+            "YouTube open pannu",
+        )!!
+        assertEquals(listOf(PlanStep.OpenApp(DeepLinks.YOUTUBE)), ta.steps)
+        assertEquals("என்ன பண்ணணும்?", ta.say)
+    }
+
+    @Test
+    fun indirectMessageRewritesWorkAndLiteralInstructionsAreRejected() {
+        val names = listOf("Vikram", "Amma")
+        val apps = setOf("com.whatsapp")
+
+        val enOk = Planner.parse("""{"steps":[{"tool":"whatsapp_message","contact":1,"text":"Did you reach home?"}]}""", names, apps, "ask Vikram if he reached home")!!
+        assertEquals(listOf(PlanStep.WhatsAppMessage(0, "Did you reach home?")), enOk.steps)
+
+        val taOk = Planner.parse("""{"steps":[{"tool":"whatsapp_message","contact":1,"text":"வீட்டுக்கு வந்துட்டியா?"}]}""", names, apps, "Vikram கிட்ட வீட்டுக்கு வந்துட்டானா கேளு")!!
+        assertEquals(listOf(PlanStep.WhatsAppMessage(0, "வீட்டுக்கு வந்துட்டியா?")), taOk.steps)
+
+        val tanglishOk = Planner.parse("""{"steps":[{"tool":"whatsapp_message","contact":1,"text":"veetukku vandhutiya?"}]}""", names, apps, "Vikram-kitta veetukku vandhutaana kelu")!!
+        assertEquals(listOf(PlanStep.WhatsAppMessage(0, "veetukku vandhutiya?")), tanglishOk.steps)
+
+        val thirdPersonForOther = Planner.parse("""{"steps":[{"tool":"whatsapp_message","contact":2,"text":"Vikram வீட்டுக்கு வந்துட்டானா?"}]}""", names, apps, "Amma கிட்ட Vikram வீட்டுக்கு வந்துட்டானா கேளு")!!
+        assertEquals(listOf(PlanStep.WhatsAppMessage(1, "Vikram வீட்டுக்கு வந்துட்டானா?")), thirdPersonForOther.steps)
+
+        val literalCases = listOf(
+            "ask Vikram if he reached home" to "ask Vikram if he reached home",
+            "ask Vikram if he reached home" to "if he reached home",
+            "ask Vikram if he reached home" to "he reached home",
+            "Vikram கிட்ட வீட்டுக்கு வந்துட்டானா கேளு" to "வீட்டுக்கு வந்துட்டானா கேளு",
+            "Vikram கிட்ட வீட்டுக்கு வந்துட்டானா கேளு" to "வீட்டுக்கு வந்துட்டானா?",
+            "வீட்டுக்கு வந்துட்டானா கேளு" to "வீட்டுக்கு வந்துட்டானா?",
+            "Vikram-kitta veetukku vandhutaana kelu" to "veetukku vandhutaana",
+            "Vikram கிட்ட வீட்டுக்கு வந்துட்டானா கேளு" to "Did you reach home?",
+        )
+        for ((transcript, badText) in literalCases) {
+            val res = Planner.parse("""{"steps":[{"tool":"whatsapp_message","contact":1,"text":"$badText"}]}""", names, apps, transcript)!!
+            assertTrue("$transcript -> $badText should ask", res.steps.single() is PlanStep.Ask)
+        }
+
+        val stale = Planner.parse(
+            """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"naan late-aa varen"}]}""",
+            names,
+            apps,
+            "ask Vikram if he reached home",
+            previous = "Vikram-kku message pannu naan late-aa varen",
+        )!!
+        assertTrue(stale.steps.single() is PlanStep.Ask)
+    }
+
+    @Test
+    fun resolvesAliasesAndTrimsBloatedAppListSafely() {
+        val installed = setOf(DeepLinks.YOUTUBE_MUSIC, DeepLinks.GOOGLE_TASKS, DeepLinks.RAPIDO, "com.whatsapp")
+        assertEquals(
+            listOf(PlanStep.OpenApp(DeepLinks.YOUTUBE_MUSIC)),
+            Planner.parse("""{"steps":[{"tool":"open_app","app":"yt music"}]}""", emptyList(), installed, "open yt music")!!.steps,
+        )
+        assertEquals(
+            listOf(PlanStep.OpenApp(DeepLinks.GOOGLE_TASKS)),
+            Planner.parse("""{"steps":[{"tool":"open_app","app":"google tasks"}]}""", emptyList(), installed, "open google tasks")!!.steps,
+        )
+        assertEquals(
+            listOf(PlanStep.OpenApp(DeepLinks.RAPIDO)),
+            Planner.parse("""{"steps":[{"tool":"open_app","app":"rapido"}]}""", emptyList(), installed, "open rapido")!!.steps,
+        )
+        assertNull(Planner.parse("""{"steps":[{"tool":"open_app","app":"com.evil.app"}]}""", emptyList(), installed, "open evil"))
+
+        val manyApps = buildList {
+            add(AppEntry("WhatsApp", "com.whatsapp"))
+            add(AppEntry("YouTube Music", DeepLinks.YOUTUBE_MUSIC))
+            add(AppEntry("Google Tasks", DeepLinks.GOOGLE_TASKS))
+            add(AppEntry("Rapido", DeepLinks.RAPIDO))
+            add(AppEntry("CustomNote", "com.example.customnote"))
+            add(AppEntry("ActiveGame", "com.example.activegame"))
+            repeat(103) { i -> add(AppEntry("FillerApp$i", "com.example.filler$i")) }
+        }
+        assertEquals(109, manyApps.size)
+        val prompt = Planner.buildUserPrompt(
+            transcript = "open CustomNote and check yt music",
+            english = null,
+            foregroundPackage = "com.example.activegame",
+            apps = manyApps,
+            contacts = emptyList(),
+        )
+        val listedApps = prompt.substringAfter("Installed apps:\n").lines()
+        assertTrue(listedApps.size <= Planner.DEFAULT_PROMPT_APPS)
+        assertTrue(prompt.contains("com.whatsapp"))
+        assertTrue(prompt.contains(DeepLinks.YOUTUBE_MUSIC))
+        assertTrue(prompt.contains(DeepLinks.GOOGLE_TASKS))
+        assertTrue(prompt.contains(DeepLinks.RAPIDO))
+        assertTrue(prompt.contains("com.example.customnote"))
+        assertTrue(prompt.contains("com.example.activegame"))
+    }
+
+    @Test
+    fun systemPromptCoversRewritingBoundarySpokenTamilAndTargetApps() {
+        assertTrue(Planner.SYSTEM_PROMPT.contains("Did you reach home?"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("வீட்டுக்கு வந்துட்டியா?"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("Strict task boundary"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("never formal/literary Tamil or Romanized Tanglish"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("YouTube Music"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("Google Tasks"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("Rapido"))
+    }
 }

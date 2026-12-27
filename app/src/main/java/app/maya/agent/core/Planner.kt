@@ -111,9 +111,9 @@ Tools (use these whenever they fit; they are instant and reliable):
 {"tool":"call","contact":<contact number from the list>}
 {"tool":"whatsapp_call","contact":<n>}
 {"tool":"call_number","number":"<digits the user said, or 112/108/100/101 for an emergency>"}
-{"tool":"whatsapp_message","contact":<n>,"text":"<the message exactly in the words and language the user said>"}
+{"tool":"whatsapp_message","contact":<n>,"text":"<natural recipient-facing message in the user's language and script>"}
 {"tool":"read_messages","contact":<n, or null for everyone>}
-{"tool":"reply_message","contact":<n>,"text":"<the reply exactly in the words and language the user said>"}
+{"tool":"reply_message","contact":<n>,"text":"<natural recipient-facing reply in the user's language and script>"}
 {"tool":"open_app","app":"<package from the app list>"}
 {"tool":"set_timer","seconds":<int>}
 {"tool":"set_alarm","hour":<0-23>,"minute":<0-59>}
@@ -136,8 +136,10 @@ Tools (use these whenever they fit; they are instant and reliable):
 Rules:
 - Only use contact numbers and app packages from the lists given. If the person is not in the contact list, use "ask".
 - Emergency (ambulance, police, fire, "help", accident) = call_number 112 (108 ambulance, 100 police, 101 fire) right away.
-- "message"/"text"/"tell"/"sollu"/"kelu" (ask) someone means whatsapp_message unless SMS is named; for "kelu"/"ask", the text is the question in the user's own language. "call"/"koopdu" means a phone call; whatsapp_call only when WhatsApp or video is said.
-- Keep message text verbatim in the user's language and script; never translate, shorten or add words.
+- "message"/"text"/"tell"/"sollu"/"kelu" (ask) someone means whatsapp_message unless SMS is named. "call"/"koopdu" means a phone call; whatsapp_call only when WhatsApp or video is said.
+- Direct quotes or dictated messages ("saying ...", "... nu sollu/anuppu"): keep the user's words, language and script; never translate or add filler.
+- Indirect instructions ("ask Vikram if he reached home", "Vikram கிட்ட வீட்டுக்கு வந்துட்டானா கேளு", "tell Vikram I'll call him"): rewrite into natural, short, recipient-facing phrasing in the user's language and script ("Did you reach home?", "வீட்டுக்கு வந்துட்டியா?", "I'll call you"). If asking someone else about a third person (e.g. ask Amma if Vikram reached home), keep the third person ("Did Vikram reach home?"). Never copy instruction words (ask, kelu, கேளு, "if he...").
+- Strict task boundary: for plain open requests ("Open YouTube", "YouTube open pannu"), output ONLY open_app (never add ui_task, youtube_search, or media). Set "say" to "What should I do now?" (English) or "என்ன பண்ணணும்?" (Tamil).
 - Never guess: if the person, the message text or the request itself is missing or unclear (fragments, noise, a lone number), use one "ask" step.
 - The user cannot tap. Settings toggles (Wi-Fi, Bluetooth, mobile data, hotspot, airplane mode, dark mode...) = settings, then ui_task "turn <it> on/off with its switch; finish if it already is".
 - Use ui_task only when no tool fits (liking a post, replying inside an app, reading a chat, changing an in-app setting). Give a concrete hint that uses search when the target may not be visible.
@@ -149,13 +151,13 @@ Rules:
 - A named profile, channel or chat (Instagram user, Telegram username, YouTube channel handle), an email to an address, or an Uber ride to a place = app_open, then a short ui_task for what is left.
 - Ordering food, groceries, shopping, booking rides or tickets = app_search (or open_app when there is nothing to search), then ui_task in that app up to the final "Place order"/"Book"/"Pay" button, which Maya asks the user about.
 - If the command continues, answers or corrects the previous command ("continue", "again", "kaalai anju manikku", "illa, ..."), plan the full corrected request with the same action: a call stays a call, an alarm stays a set_alarm at the new time.
-- "say", "ask" and spoken answers: Tamil script with English words kept in English (e.g. "சரி, alarm வச்சிட்டேன்."), or plain English if the user spoke only English. Keep "say" under 8 words.
+- "say", "ask" and spoken answers: short, natural spoken Tamil in Tamil script with English nouns kept in English (e.g. "சரி, alarm வச்சிட்டேன்.", "என்ன பண்ணணும்?"), never formal/literary Tamil or Romanized Tanglish. Use plain English if the user spoke only English. Keep "say" under 6 words.
 - Tamil numbers: onnu 1, rendu 2, moonu 3, naalu 4, anju 5, aaru 6, ezhu 7, ettu 8, onbadhu 9, pathu 10; ara/arai = half (ara mani = 30 minutes), kaal = quarter, mukkal = three quarters; saayangalam/raathiri = pm.
 - Several steps are allowed, in order. Never add steps the user did not ask for (no extra home or back).
 - A question you can answer from general knowledge or simple arithmetic, or a joke or short story = one "say" step only, no search, no app.
 - Directions or a route to a place = navigate (never a ui_task in Maps). Nearby places ("pakkathula petrol bunk", "nearest ATM") = navigate "<place> near me"; home ("veetukku", "ghar") = navigate "home"; travel time or traffic to a place = navigate.
 - Bare "paatu podu"/"play music"/"resume" with no song, artist or app = media play; "adutha"/"next" = next, "munthaiya"/"previous" = previous.
-- youtube_search is only for the YouTube app; for Spotify, YouTube Music, JioSaavn and others use their search tool if one is listed, else open_app, then ui_task "search <X> and play it".
+- youtube_search is only for YouTube. For YouTube Music, Spotify, Swiggy, Zomato, Blinkit, Netflix, Maps, Play Store, Chrome and Google App use app_search; for apps without search links (like Google Tasks, Rapido, JioSaavn) use open_app then ui_task.
 - In hints, quote screen labels with single quotes, never double quotes.
 - "About the user" lists places and people the user taught Maya: "veedu"/"home", "office" and relations such as "en friend" mean those (e.g. "veetukku vazhi kaattu" = navigate to the home place). Use them only when the command refers to them.
 - A photo or selfie = open_app camera, then ui_task "switch to the front camera if it is a selfie, then tap the shutter button".
@@ -164,6 +166,10 @@ Examples (contact numbers refer to that example's list):
 "Jaya-kku message pannu naan late-aa varen" (1. Jaya) -> {"say":"","steps":[{"tool":"whatsapp_message","contact":1,"text":"naan late-aa varen"}]}
 "Amma kitta sollu saapadu vendam nu" (1. Amma) -> {"say":"","steps":[{"tool":"whatsapp_message","contact":1,"text":"saapadu vendam"}]}
 "send a message to Vikram saying I will be late" (1. Vikram) -> {"say":"","steps":[{"tool":"whatsapp_message","contact":1,"text":"I will be late"}]}
+"ask Vikram if he reached home" (1. Vikram) -> {"say":"","steps":[{"tool":"whatsapp_message","contact":1,"text":"Did you reach home?"}]}
+"Vikram கிட்ட வீட்டுக்கு வந்துட்டானா கேளு" (1. Vikram) -> {"say":"","steps":[{"tool":"whatsapp_message","contact":1,"text":"வீட்டுக்கு வந்துட்டியா?"}]}
+"Open YouTube" -> {"say":"What should I do now?","steps":[{"tool":"open_app","app":"com.google.android.youtube"}]}
+"YouTube open pannu" -> {"say":"என்ன பண்ணணும்?","steps":[{"tool":"open_app","app":"com.google.android.youtube"}]}
 "Vikram-kku message pannu" -> {"say":"","steps":[{"tool":"ask","question":"Vikram-க்கு என்ன message அனுப்பணும்?"}]}
 "message pannu" or "2" or "And" -> {"say":"","steps":[{"tool":"ask","question":"என்ன பண்ணணும்? திரும்ப சொல்லுங்க."}]}
 "10 nimishathula alarm vai" -> {"say":"சரி, alarm வச்சிட்டேன்.","steps":[{"tool":"alarm_in","minutes":10}]}
@@ -171,7 +177,7 @@ Examples (contact numbers refer to that example's list):
 "India capital enna" -> {"say":"","steps":[{"tool":"say","text":"India-வோட capital New Delhi."}]}
 Previous "Jaya-kku message pannu naan late-aa varen", now "illa, Jaya Akka-kku anuppu" (2. Jaya Akka) -> {"say":"","steps":[{"tool":"whatsapp_message","contact":2,"text":"naan late-aa varen"}]}
 Previous "Vikram-kku message pannu", now "naan late-aa varen" (1. Vikram) -> {"say":"","steps":[{"tool":"whatsapp_message","contact":1,"text":"naan late-aa varen"}]}
-In a message, "text" is only what should be sent: drop the person's name, the command words (message pannu, sollu, anuppu, send, tell, saying) and a closing "nu".
+In a message, "text" is only what should be sent: drop the person's name, the command words (message pannu, sollu, anuppu, kelu, ask, send, tell, saying, கேளு, சொல்லு, அனுப்பு) and a closing "nu".
 """.trimIndent()
 
     fun buildUserPrompt(
@@ -184,7 +190,12 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         about: String? = null,
         replyLanguage: ReplyLanguage? = null,
     ): String {
-        val appLines = apps.joinToString("\n") { "- ${it.label}: ${it.packageName}" }
+        val selectedApps = selectAppsForPrompt(
+            apps = apps,
+            queryTexts = listOfNotNull(transcript, english, previous),
+            foregroundPackage = foregroundPackage,
+        )
+        val appLines = selectedApps.joinToString("\n") { "- ${it.label}: ${it.packageName}" }
         val contactLines = if (contacts.isEmpty()) {
             "(no matching contacts)"
         } else {
@@ -232,7 +243,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         previous: String? = null,
     ): Plan? {
         val json = extractJson(raw) ?: return null
-        val say = json.optString("say").trim().take(120)
+        var say = json.optString("say").trim().take(120)
         val arr = json.optJSONArray("steps") ?: JSONArray()
         val steps = ArrayList<PlanStep>()
         // An app search with no link became a screen task; the screen task after it must not be lost.
@@ -286,21 +297,22 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 step = PlanStep.Call(step.contactIndex)
             }
             if (step is PlanStep.WhatsAppMessage) {
-                // Tamil quotes end with "nu" ("saapadu ready nu anuppu"); it is not part of the message.
                 step = step.copy(text = stripQuoteMarker(step.text))
             }
-            if (step is PlanStep.WhatsAppMessage && transcript != null && isWholeCommand(step.text, transcript)) {
+            if (step is PlanStep.WhatsAppMessage && transcript != null &&
+                (isWholeCommand(step.text, transcript) || isLiteralIndirectFragment(step.text, transcript, contactNames, step.contactIndex))
+            ) {
                 step = askFor("என்ன message அனுப்பணும்?", step.contactIndex, null)
             }
-            // The text must be what the user just said. Only an explicit correction ("illa, Akka-kku
-            // anuppu") may reuse the previous command's text; anything else would send old words.
-            if (step is PlanStep.WhatsAppMessage && transcript != null && !textCameFrom(step.text, transcript) &&
+            if (step is PlanStep.WhatsAppMessage && transcript != null && !isValidMessageText(step.text, transcript, previous) &&
                 !(previous != null && CORRECTION.containsMatchIn(transcript) && textCameFrom(step.text, previous))
             ) {
                 step = askFor("என்ன message அனுப்பணும்?", step.contactIndex, null)
             }
             if (step is PlanStep.ReplyMessage) step = step.copy(text = stripQuoteMarker(step.text))
-            if (step is PlanStep.ReplyMessage && transcript != null && isWholeCommand(step.text, transcript)) {
+            if (step is PlanStep.ReplyMessage && transcript != null &&
+                (isWholeCommand(step.text, transcript) || isLiteralIndirectFragment(step.text, transcript, contactNames, step.contactIndex))
+            ) {
                 step = PlanStep.Ask("என்ன reply அனுப்பணும்?")
             }
             steps.add(step)
@@ -327,9 +339,14 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 !PAYMENT_REQUEST.containsMatchIn(outsideBodies)
             if (!inBody && (!onlyTalking || PAYMENT_APP.containsMatchIn(transcript))) return Plan("", listOf(PlanStep.Say(PAYMENT_REFUSAL)))
         }
-        // "Instagram open pannu" means open it, nothing more; models sometimes add a screen task.
         if (transcript != null && plainOpenTarget(transcript) != null && steps.any { it is PlanStep.OpenApp }) {
-            steps.removeAll { it is PlanStep.UiTask }
+            steps.removeAll {
+                it is PlanStep.UiTask || it is PlanStep.Media || it is PlanStep.YouTubeSearch ||
+                    it is PlanStep.WebSearch || it is PlanStep.AppLink
+            }
+            if (say.isBlank() || OVERACTING_SAY.containsMatchIn(say)) {
+                say = if (usesTamilStyle(transcript)) "என்ன பண்ணணும்?" else "What should I do now?"
+            }
         }
         // A WhatsApp-style message with nobody named is a question, not a screen task that guesses.
         if (transcript != null && MESSAGE_VERB.containsMatchIn(transcript) &&
@@ -393,20 +410,19 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         transcript != null && Regex("\\b(home|back|pinnadi|veliya|thirumba)\\b", RegexOption.IGNORE_CASE).containsMatchIn(transcript)
 
     private val PLAIN_OPEN = Regex(
-        "^(?:please\\s+)?(?:open|launch|start)\\s+[\\p{L}\\p{N} .'&-]{2,30}$|^[\\p{L}\\p{N} .'&-]{2,30}\\s+(?:open|launch)(?:\\s+(?:pannu|panni|pannunga|karo|kar do|பண்ணு|பண்ணுங்க))?$",
+        "^(?:(?:please|just)\\s+)?(?:open|launch|start)\\s+[\\p{L}\\p{N} .'&-]{2,30}(?:[, ]+(?:please|now))?$" +
+            "|^[\\p{L}\\p{N} .'&-]{2,30}(?:-(?:ஐ|a|ai))?\\s+(?:open|launch|ஓபன்|திற)(?:\\s+(?:pannu|panni|pannunga|karo|kar do|பண்ணு|பண்ணுங்க))?$",
         RegexOption.IGNORE_CASE,
     )
-    /**
-     * The app named in a plain "open X" command ("open YouTube", "Instagram open pannu"), or null.
-     * Lets Maya open an installed app by its exact name without a model call.
-     */
+
     fun plainOpenTarget(transcript: String): String? {
         val t = transcript.trim().trimEnd('.', '!')
         if (!PLAIN_OPEN.matches(t)) return null
-        val name = t.replace(Regex("^(?:please\\s+)?(?:open|launch|start)\\s+", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("\\s+(?:open|launch)(?:\\s+(?:pannu|panni|pannunga|karo|kar do|பண்ணு|பண்ணுங்க))?$", RegexOption.IGNORE_CASE), "")
+        val name = t.replace(Regex("^(?:(?:please|just)\\s+)?(?:open|launch|start)\\s+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("[, ]+(?:please|now)$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("(?:-(?:ஐ|a|ai))?\\s+(?:open|launch|ஓபன்|திற)(?:\\s+(?:pannu|panni|pannunga|karo|kar do|பண்ணு|பண்ணுங்க))?$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s+app$", RegexOption.IGNORE_CASE), "")
             .trim()
-        // "open the door and call amma" is not an app name.
         val words = name.lowercase().split(Regex("\\s+"))
         if (words.size > 3 || words.any { it in NOT_APP_WORDS }) return null
         return name.takeIf { it.length >= 2 }
@@ -414,9 +430,90 @@ In a message, "text" is only what should be sent: drop the person's name, the co
 
     private val NOT_APP_WORDS = setOf("and", "then", "call", "message", "send", "play", "search", "the", "my", "to", "for", "with")
 
+    private val OVERACTING_SAY = Regex(
+        "\\b(play|playing|started|watching|searching|video|song|music)\\b|பாட்டு|வீடியோ|play\\s+பண்ற",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val TAMIL_STYLE_WORDS = Regex(
+        "\\b(pannu|panni|pannunga|sollu|podu|vai|kattu|kaattu|anuppu|kelu)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun hasTamilScript(text: String): Boolean = text.any { it in '\u0B80'..'\u0BFF' }
+
+    private fun usesTamilStyle(text: String): Boolean = hasTamilScript(text) || TAMIL_STYLE_WORDS.containsMatchIn(text)
+
+    private val INDIRECT_ASK_EN = Regex("\\bask\\b", RegexOption.IGNORE_CASE)
+    private val INDIRECT_REQUEST = Regex(
+        "\\b(?:ask|kelu|kelunga)\\b|கேளு|கேளுங்க|கேள்" +
+            "|(?=.*(?:\\b(?:tell|sollu|sollunga)\\b|சொல்லு|சொல்லுங்க))(?=.*(?:\\b(?:he|him|his|she|her|they|them|their|avan|aval|avanga|avargal)\\b|அவன்|அவள்|அவங்க|அவர்))",
+        RegexOption.IGNORE_CASE,
+    )
+    private val LITERAL_COMMAND_WORDS = Regex(
+        "\\b(?:message|msg|pannu|pannunga|sollu|sollunga|anuppu|anuppunga|kelu|kelunga|ask|send|tell|whatsapp|reply|kitta)\\b|கேளு|கேளுங்க|சொல்லு|சொல்லுங்க|அனுப்பு|அனுப்புங்க|பண்ணு|பண்ணுங்க|மெசேஜ்|வாட்ஸ்அப்|கிட்ட",
+    )
+    private val TRAILING_COMMAND_VERB = Regex(
+        "(?:^|\\s)(?:kelu|kelunga|ask|கேளு|கேளுங்க|சொல்லு|சொல்லுங்க|அனுப்பு|அனுப்புங்க)$",
+    )
+    private val LITERAL_EN_FRAGMENT = Regex("^(?:if|whether|ask|tell)\\s+|^(?:he|she)\\s+")
+    private val TAMIL_THIRD_PERSON_Q = Regex("(?:ட்டானா|ட்டாளா|ானா|ாளா|utana|uttaana|dhutana|dhutaana|vantaana|vandhutaana|saapitana|sappitana|sapitana|poitana|poyitana)$")
+    private val EN_QUESTION_START = Regex("^(?:did|do|does|are|is|have|has|will|would|can|could|when|where|what|why|how)\\b", RegexOption.IGNORE_CASE)
+
+    fun isIndirectRequest(transcript: String): Boolean = INDIRECT_REQUEST.containsMatchIn(transcript)
+
+    fun isLiteralIndirectFragment(
+        text: String,
+        transcript: String,
+        contactNames: List<String> = emptyList(),
+        contactIndex: Int = -1,
+    ): Boolean {
+        if (!isIndirectRequest(transcript)) return false
+        val t = ContactResolver.normalize(text)
+        val c = ContactResolver.normalize(transcript)
+        if (t.isEmpty()) return false
+        if (TRAILING_COMMAND_VERB.containsMatchIn(t) && c.contains(t)) return true
+        if (INDIRECT_ASK_EN.containsMatchIn(transcript) && LITERAL_EN_FRAGMENT.containsMatchIn(t)) return true
+        if (TAMIL_THIRD_PERSON_Q.containsMatchIn(t) && c.contains(t)) {
+            val otherContactMentioned = contactNames.withIndex().any { (idx, name) ->
+                idx != contactIndex && name.isNotBlank() &&
+                    ContactResolver.normalize(name).split(' ').any { part -> part.length >= 3 && t.contains(part) }
+            }
+            if (!otherContactMentioned && t.split(' ').size <= 3) return true
+        }
+        return false
+    }
+
+    private fun isValidMessageText(text: String, transcript: String, previous: String?): Boolean {
+        if (textCameFrom(text, transcript)) return true
+        if (!isIndirectRequest(transcript)) return false
+        if (hasTamilScript(transcript) && !hasTamilScript(text)) return false
+        if (previous != null && textCameFrom(text, previous) && !sharesStem(text, transcript)) return false
+        return sharesStem(text, transcript) ||
+            text.trim().endsWith("?") ||
+            EN_QUESTION_START.containsMatchIn(text.trim())
+    }
+
+    private fun sharesStem(text: String, transcript: String): Boolean {
+        val textWords = ContactResolver.normalize(text).split(' ').filter { it.length >= 3 }
+        val spokenWords = ContactResolver.normalize(transcript).split(' ').filter { it.length >= 3 }
+        if (textWords.isEmpty() || spokenWords.isEmpty()) return false
+        return textWords.any { tw ->
+            spokenWords.any { sw ->
+                tw == sw || commonPrefixLen(tw, sw) >= 4
+            }
+        }
+    }
+
+    private fun commonPrefixLen(a: String, b: String): Int {
+        val limit = minOf(a.length, b.length)
+        var i = 0
+        while (i < limit && a[i] == b[i]) i++
+        return i
+    }
+
     private val CORRECTION = Regex("^(?:illa|illai|no|not|nahi|instead|vendam|appadiye|athe|same|maathi)\\b|\\binstead\\b", RegexOption.IGNORE_CASE)
 
-    /** Most of the message's words were spoken in [source] (light clean-up by the model is fine). */
     fun textCameFrom(text: String, source: String): Boolean {
         val words = ContactResolver.normalize(text).split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return true
@@ -424,15 +521,12 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         return words.count { it in spoken }.toDouble() / words.size >= 0.75
     }
 
-    /** The model copied the spoken command (or nearly all of it) instead of extracting the message. */
     fun isWholeCommand(text: String, transcript: String): Boolean {
         val t = ContactResolver.normalize(text)
         val c = ContactResolver.normalize(transcript)
-        // Emoji-only text ("❤️") normalizes to nothing but is a real message.
         if (t.isEmpty()) return !text.codePoints().anyMatch { Character.getType(it) == Character.OTHER_SYMBOL.toInt() }
         if (t == c) return true
-        val commandWords = Regex("\\b(message|msg|pannu|pannunga|sollu|anuppu|send|tell|whatsapp|reply)\\b")
-        return commandWords.containsMatchIn(t) && t.length >= c.length * 0.8
+        return LITERAL_COMMAND_WORDS.containsMatchIn(t) && t.length >= c.length * 0.8
     }
 
     private fun parseStep(o: JSONObject, contactNames: List<String>, apps: Set<String>): PlanStep? {
@@ -448,6 +542,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             return best.index.takeIf { ContactResolver.score(str, best.value) >= 0.9 }
         }
         fun str(key: String): String? = o.optString(key).trim().takeIf { it.isNotEmpty() && it != "null" }
+        fun appPkg(key: String): String? = str(key)?.let { DeepLinks.resolvePackageAlias(it, apps) }
         return when (o.optString("tool").trim().lowercase()) {
             "call" -> contact()?.let { PlanStep.Call(it) }
             "whatsapp_call" -> contact()?.let { PlanStep.WhatsAppCall(it) }
@@ -463,7 +558,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 val c = contact() ?: return null
                 str("text")?.let { PlanStep.ReplyMessage(c, it.take(1000)) }
             }
-            "open_app" -> str("app")?.takeIf { it in apps }?.let { PlanStep.OpenApp(it) }
+            "open_app" -> appPkg("app")?.let { PlanStep.OpenApp(it) }
             // A timer or alarm without a usable time is a question, not a step to drop.
             "set_timer" -> o.optInt("seconds", 0).takeIf { it in 1..86_400 }?.let { PlanStep.SetTimer(it) }
                 ?: PlanStep.Ask("எவ்வளவு நேரத்துக்கு timer வைக்கணும்?")
@@ -481,7 +576,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             "youtube_search" -> str("query")?.let { PlanStep.YouTubeSearch(it.take(200)) }
             "web_search" -> str("query")?.let { PlanStep.WebSearch(it.take(200)) }
             "app_search", "app_open" -> {
-                val app = str("app")?.takeIf { it in apps } ?: return null
+                val app = appPkg("app") ?: return null
                 val action = if (o.optString("tool").trim().lowercase() == "app_search") LinkAction.SEARCH else LinkAction.ENTITY
                 val query = (str("query") ?: str("target"))?.take(200) ?: return null
                 // No reliable link for this app or this target: drive the app's own search instead.
@@ -502,7 +597,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             "say" -> str("text")?.let { PlanStep.Say(it.take(300)) }
             "ask" -> str("question")?.let { PlanStep.Ask(it.take(200)) }
             "ui_task" -> str("goal")?.let { goal ->
-                PlanStep.UiTask(goal.take(300), str("app")?.takeIf { it in apps }, str("hint")?.take(300))
+                PlanStep.UiTask(goal.take(300), appPkg("app"), str("hint")?.take(300))
             }
             else -> null
         }
@@ -547,6 +642,45 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         "anuppu", "naan", "nee", "enakku", "unakku", "ellam", "hi", "hello", "whatsappla", "msg", "da", "di",
     )
 
+    fun selectAppsForPrompt(
+        apps: List<AppEntry>,
+        queryTexts: List<String>,
+        foregroundPackage: String = "",
+        maxApps: Int = DEFAULT_PROMPT_APPS,
+    ): List<AppEntry> {
+        val unique = apps.distinctBy { it.packageName }
+        if (unique.size <= maxApps) return unique
+        val mentionedPkgs = DeepLinks.mentionedPackages(queryTexts, unique)
+        val mentioned = unique.filter { it.packageName in mentionedPkgs }
+        val foreground = unique.filter { foregroundPackage.isNotBlank() && it.packageName == foregroundPackage }
+        val core = unique.filter { it.packageName in CORE_APP_PACKAGES }.sortedBy { it.label.lowercase() }
+        return (mentioned + foreground + core + unique.sortedBy { it.label.lowercase() })
+            .distinctBy { it.packageName }
+            .take(maxApps)
+    }
+
+    private val CORE_APP_PACKAGES: Set<String> = (DeepLinks.PACKAGES - setOf(DeepLinks.DIALER, DeepLinks.SMS)) + setOf(
+        "com.whatsapp",
+        "com.whatsapp.w4b",
+        DeepLinks.GOOGLE_TASKS,
+        DeepLinks.RAPIDO,
+        "com.olacabs.customer",
+        "in.amazon.mShop.android.shopping",
+        "com.flipkart.android",
+        "com.android.settings",
+        "com.android.deskclock",
+        "com.google.android.deskclock",
+        "com.google.android.dialer",
+        "com.android.contacts",
+        "com.google.android.apps.messaging",
+        "com.android.mms",
+        "com.android.camera",
+        "com.google.android.apps.photos",
+        "com.google.android.calendar",
+        "com.google.android.keep",
+    )
+
+    const val DEFAULT_PROMPT_APPS = 36
     const val MAX_STEPS = 6
     private const val MAX_ABOUT_CHARS = 1_200
 }

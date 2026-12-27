@@ -11,7 +11,13 @@ internal fun triggerMayaFromAssistant(context: Context, source: String) {
     val service = MayaService.instance
     RawLog.log("assist", "source=$source active=${service != null}")
     if (service != null) {
-        service.listenIfIdle()
+        val started = service.listenIfIdle()
+        if (started && (source == "voice_command" || source == "assist") && service.recording.get()) {
+            service.audioIO.warmBtMic(
+                context = service.applicationContext,
+                isCancelled = { service.stopped.get() || !service.recording.get() },
+            )
+        }
         return
     }
     Toast.makeText(context, "Enable Maya in Accessibility settings", Toast.LENGTH_SHORT).show()

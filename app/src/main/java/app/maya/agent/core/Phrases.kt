@@ -85,7 +85,14 @@ object Phrases {
      */
     fun say(text: String, lang: ReplyLanguage): Spoken {
         val clean = text.trim()
-        if (lang == ReplyLanguages.TAMIL || clean.isEmpty()) return Spoken(clean)
+        if (clean.isEmpty()) return Spoken(clean)
+        if (lang == ReplyLanguages.TAMIL) {
+            SPOKEN_TAMIL_OVERRIDES[clean]?.let { return Spoken(it) }
+            if (clean.startsWith("Endha contact?")) {
+                return Spoken("எந்த contact?" + clean.removePrefix("Endha contact?"))
+            }
+            return Spoken(clean)
+        }
         FIXED[clean]?.let { return line(it, lang) }
         for (template in TEMPLATES) {
             val m = template.pattern.matchEntire(clean) ?: continue
@@ -192,6 +199,9 @@ object Phrases {
         template("^(.+?)-க்கு வழி காட்டுறேன்\\.$") { g, lang ->
             written("Showing the way to ${g[1]}.", "${g[1]} का रास्ता दिखा रहे हैं।", lang)
         },
+        template("^(.+) open பண்ணிட்டேன்\\. என்ன பண்ணணும்\\?$") { g, lang ->
+            written("Opened ${g[1]}. What should I do now?", "${g[1]} खोल दिया। अब क्या करना है?", lang)
+        },
         template("^(.+) open பண்ணிட்டேன்\\.$") { g, lang -> written("Opened ${g[1]}.", "${g[1]} खोल दिया।", lang) },
         template("^இன்னைக்கு (.+)\\.$") { g, lang -> written("Today is ${g[1]}.", "आज ${g[1]} है।", lang) },
         template("^இப்போ மணி (.+)\\.$") { g, lang -> written("It's ${g[1]} now.", "अभी समय ${g[1]} है।", lang) },
@@ -259,6 +269,7 @@ object Phrases {
         Line("எவ்வளவு நேரத்துக்கு timer வைக்கணும்?", "How long should the timer be?", "Timer कितनी देर का लगाना है?"),
         Line("எத்தனை மணிக்கு alarm வைக்கணும்?", "What time should the alarm be for?", "Alarm कितने बजे का लगाना है?"),
         Line("எத்தனை மணிக்கு remind பண்ணணும்?", "What time should I remind you?", "कितने बजे याद दिलाना है?"),
+        Line("என்ன பண்ணணும்?", "What should I do now?", "अब क्या करना है?"),
         Line("என்ன பண்ணணும்? திரும்ப சொல்லுங்க.", "What should I do? Please say it again.", "क्या करना है? फिर से बोलिए।"),
         Line("Enna maathanum?", "What should I change?", "क्या बदलना है?"),
         Line("Puriyala, message-ah thirumba sollunga.", "I didn't get that. Please say the message again.", "समझ नहीं आया, message फिर से बोलिए।"),
@@ -290,6 +301,14 @@ object Phrases {
         Line("Reminder நேரம் ஆச்சு.", "It's time for your reminder.", "Reminder का समय हो गया।"),
     ).associateBy { it.ta }
 
-    /** Every fixed Tamil line [say] knows; for tests that check no spoken phrase is left out. */
+    private val SPOKEN_TAMIL_OVERRIDES: Map<String, String> = mapOf(
+        "Enna maathanum?" to "என்ன மாத்தணும்?",
+        "Puriyala, message-ah thirumba sollunga." to "புரியல, message-அ திரும்ப சொல்லுங்க.",
+        "Yaarukku anuppanum?" to "யாருக்கு அனுப்பணும்?",
+        "Enna message anuppanum?" to "என்ன message அனுப்பணும்?",
+        "Puriyala, enna message anuppanum?" to "புரியல, என்ன message அனுப்பணும்?",
+        "Internet இல்ல, இல்ல mic error." to "Internet இல்ல, இல்லனா mic error.",
+    )
+
     internal val fixedTamilLines: Set<String> get() = FIXED.keys
 }

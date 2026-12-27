@@ -167,28 +167,42 @@ internal fun MayaService.runConfirmInteraction(
         cancelSpeech()
         audioIO.stopPlayback()
         if (voiceGrace) {
-            audioIO.playTone(AudioIO.Tone.CONFIRM)
-            val spokenOk = speakBlocking(
-                apiKey = apiKey,
-                text = spokenPrompt,
-                fallbackTone = AudioIO.Tone.CONFIRM,
-                stopIf = { !overlayCtrl.isConfirmPending() || !session.isCurrentEpoch(epoch) },
-                pace = CONFIRM_TTS_PACE,
-            )
-            if (!overlayCtrl.isConfirmPending() || isCancelled()) {
-                return handleOverlayChoice(overlayCtrl, client, canRevise, epoch)
+            var btHeld = audioIO.holdBtMic(this, isCancelled)
+            try {
+                audioIO.playTone(AudioIO.Tone.CONFIRM)
+                val spokenOk = speakBlocking(
+                    apiKey = apiKey,
+                    text = spokenPrompt,
+                    fallbackTone = AudioIO.Tone.CONFIRM,
+                    stopIf = { !overlayCtrl.isConfirmPending() || !session.isCurrentEpoch(epoch) },
+                    pace = CONFIRM_TTS_PACE,
+                )
+                if (!overlayCtrl.isConfirmPending() || isCancelled()) {
+                    return handleOverlayChoice(overlayCtrl, client, canRevise, epoch)
+                }
+                Thread.sleep(150L)
+                if (!overlayCtrl.isConfirmPending() || isCancelled()) {
+                    return handleOverlayChoice(overlayCtrl, client, canRevise, epoch)
+                }
+                if (!spokenOk) {
+                    if (btHeld) {
+                        audioIO.releaseBtMic(this)
+                        btHeld = false
+                    }
+                    RawLog.log("confirm", "speech_failed_manual_wait")
+                    val choice = overlayCtrl.awaitConfirmChoice(isCancelled, timeoutMs = 30_000L)
+                    RawLog.log("confirm", "end source=manual_no_speech choice=$choice")
+                    return resolveChoice(choice, client, canRevise, epoch)
+                }
+                waitCancelOrAutoSend(overlayCtrl, client, savedContacts, canRevise, epoch) {
+                    if (btHeld) {
+                        audioIO.releaseBtMic(this)
+                        btHeld = false
+                    }
+                }
+            } finally {
+                if (btHeld) audioIO.releaseBtMic(this)
             }
-            Thread.sleep(150L)
-            if (!overlayCtrl.isConfirmPending() || isCancelled()) {
-                return handleOverlayChoice(overlayCtrl, client, canRevise, epoch)
-            }
-            if (!spokenOk) {
-                RawLog.log("confirm", "speech_failed_manual_wait")
-                val choice = overlayCtrl.awaitConfirmChoice(isCancelled, timeoutMs = 30_000L)
-                RawLog.log("confirm", "end source=manual_no_speech choice=$choice")
-                return resolveChoice(choice, client, canRevise, epoch)
-            }
-            waitCancelOrAutoSend(overlayCtrl, client, savedContacts, canRevise, epoch)
         } else {
             audioIO.playTone(AudioIO.Tone.CONFIRM)
             if (wantsSpeech && apiKey.isNotEmpty() && !isCancelled()) {
@@ -258,17 +272,22 @@ internal fun MayaService.waitCancelOrAutoSend(
     savedContacts: Set<String>,
     allowRevise: Boolean,
     epoch: Long,
+    onMicDone: () -> Unit = {},
 ): ConfirmOutcome {
     val isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) }
     RawLog.log("confirm_mic", "start maxMs=5500 noSpeechMs=3500")
-    val result = audioIO.recordWav(
-        context = this,
-        maxDurationMs = 5_500L,
-        noSpeechTimeoutMs = 3_500L,
-        silenceStopMs = SHORT_SILENCE_STOP_MS,
-        isCancelled = { isCancelled() || !overlayCtrl.isConfirmPending() },
-        onStats = { RawLog.log("confirm_mic_stats", it) },
-    )
+    val result = try {
+        audioIO.recordWav(
+            context = this,
+            maxDurationMs = 5_500L,
+            noSpeechTimeoutMs = 3_500L,
+            silenceStopMs = SHORT_SILENCE_STOP_MS,
+            isCancelled = { isCancelled() || !overlayCtrl.isConfirmPending() },
+            onStats = { RawLog.log("confirm_mic_stats", it) },
+        )
+    } finally {
+        onMicDone()
+    }
     val audio = result as? AudioIO.RecordResult.Audio
     RawLog.log("confirm_mic", "end bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName} pending=${overlayCtrl.isConfirmPending()}")
     if (!overlayCtrl.isConfirmPending()) {
@@ -350,6 +369,7 @@ internal fun MayaService.promptAndListenUser(
         showReplyButton = true,
         isStopped = isCancelled,
     )
+    val btHeld = if (canRecord) audioIO.holdBtMic(this, isCancelled) else false
     try {
         if (wantsSpeech && apiKey.isNotEmpty() && !isCancelled()) {
             speakBlocking(
@@ -385,6 +405,7 @@ internal fun MayaService.promptAndListenUser(
         if (overlayCtrl != null && overlayCtrl.wasCancelPressed()) return null
         return transcript?.takeIf { it.isNotBlank() }
     } finally {
+        if (btHeld) audioIO.releaseBtMic(this)
         overlayCtrl?.cancelConfirm()
     }
 }
@@ -432,31 +453,38 @@ internal fun MayaService.captureAndTranscribe(
  */
 internal fun MayaService.askYesNo(question: String, client: SarvamClient, apiKey: String, overlayCtrl: OverlayController?): Boolean {
     overlayCtrl?.setMood(MascotMood.CONFIRM)
-    audioIO.playTone(AudioIO.Tone.CONFIRM)
-    speakBlocking(apiKey, question, fallbackTone = AudioIO.Tone.CONFIRM, stopIf = { stopped.get() }, pace = CONFIRM_TTS_PACE)
-    if (stopped.get()) return false
-    debugConfirm?.let { answer ->
-        RawLog.log("yesno", "debug answer=$answer")
-        overlayCtrl?.setMood(MascotMood.THINKING)
-        return answer
-    }
-    // Two chances: a headset mic can take most of a second to switch on, so an answer given
-    // right after the question is often lost. Only a clear yes counts.
-    for (attempt in 1..2) {
-        if (attempt == 2) {
-            speakBlocking(apiKey, Phrases.YES_OR_NO, fallbackTone = AudioIO.Tone.CONFIRM, stopIf = { stopped.get() }, pace = CONFIRM_TTS_PACE)
-            if (stopped.get()) return false
+    val canHoldBt = debugConfirm == null &&
+        checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+    val btHeld = if (canHoldBt) audioIO.holdBtMic(this) { stopped.get() } else false
+    return try {
+        audioIO.playTone(AudioIO.Tone.CONFIRM)
+        speakBlocking(apiKey, question, fallbackTone = AudioIO.Tone.CONFIRM, stopIf = { stopped.get() }, pace = CONFIRM_TTS_PACE)
+        if (stopped.get()) return false
+        debugConfirm?.let { answer ->
+            RawLog.log("yesno", "debug answer=$answer")
+            overlayCtrl?.setMood(MascotMood.THINKING)
+            return answer
         }
-        val reply = listenForYesNo(client, apiKey)
-        overlayCtrl?.setMood(MascotMood.THINKING)
-        RawLog.log("yesno", "attempt=$attempt parsed=$reply")
-        when (reply) {
-            VoiceReply.ALLOW -> return true
-            VoiceReply.DENY -> return false
-            else -> if (stopped.get()) return false
+        // Two chances: a headset mic can take most of a second to switch on, so an answer given
+        // right after the question is often lost. Only a clear yes counts.
+        for (attempt in 1..2) {
+            if (attempt == 2) {
+                speakBlocking(apiKey, Phrases.YES_OR_NO, fallbackTone = AudioIO.Tone.CONFIRM, stopIf = { stopped.get() }, pace = CONFIRM_TTS_PACE)
+                if (stopped.get()) return false
+            }
+            val reply = listenForYesNo(client, apiKey)
+            overlayCtrl?.setMood(MascotMood.THINKING)
+            RawLog.log("yesno", "attempt=$attempt parsed=$reply")
+            when (reply) {
+                VoiceReply.ALLOW -> return true
+                VoiceReply.DENY -> return false
+                else -> if (stopped.get()) return false
+            }
         }
+        false
+    } finally {
+        if (btHeld) audioIO.releaseBtMic(this)
     }
-    return false
 }
 
 /** One listening window for a yes/no answer; UNKNOWN when nothing clear was heard. */

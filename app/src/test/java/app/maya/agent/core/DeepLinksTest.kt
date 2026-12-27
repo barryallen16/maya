@@ -218,4 +218,37 @@ class DeepLinksTest {
             DeepLinks.fallbackGoal(LinkAction.ENTITY, "  @veritasium  "),
         )
     }
+
+    @Test
+    fun resolvesAliasesForYoutubeMusicGoogleTasksRapidoAndMorphe() {
+        val apps = listOf(
+            AppEntry("YouTube Music", DeepLinks.YOUTUBE_MUSIC),
+            AppEntry("YouTube Morphe", DeepLinks.YOUTUBE_MORPHE),
+            AppEntry("Google Tasks", DeepLinks.GOOGLE_TASKS),
+            AppEntry("Rapido - Bike Taxi & Auto", DeepLinks.RAPIDO),
+            AppEntry("WhatsApp", "com.whatsapp"),
+        )
+        val pkgs = apps.map { it.packageName }.toSet()
+
+        assertEquals(DeepLinks.YOUTUBE_MUSIC, DeepLinks.resolvePackageAlias("yt music", pkgs))
+        assertEquals(DeepLinks.YOUTUBE_MUSIC, DeepLinks.resolvePackageAlias("YT Music app", pkgs))
+        assertEquals(DeepLinks.YOUTUBE_MORPHE, DeepLinks.resolvePackageAlias("youtube", pkgs))
+        assertEquals(DeepLinks.GOOGLE_TASKS, DeepLinks.resolvePackageAlias("tasks", pkgs))
+        assertEquals(DeepLinks.GOOGLE_TASKS, DeepLinks.resolvePackageAlias("google tasks", pkgs))
+        assertEquals(DeepLinks.RAPIDO, DeepLinks.resolvePackageAlias("rapido bike", pkgs))
+        assertNull(DeepLinks.resolvePackageAlias("com.evil.app", pkgs))
+
+        assertEquals(DeepLinks.YOUTUBE_MUSIC, DeepLinks.matchInstalledApp("yt music", apps)?.packageName)
+        assertEquals(DeepLinks.GOOGLE_TASKS, DeepLinks.matchInstalledApp("gtasks", apps)?.packageName)
+        assertEquals(DeepLinks.RAPIDO, DeepLinks.matchInstalledApp("Rapido", apps)?.packageName)
+        assertNull(DeepLinks.matchInstalledApp("NonExistentApp", apps))
+
+        val mentioned = DeepLinks.mentionedPackages(listOf("check tasks then open yt music and rapido"), apps)
+        assertTrue(DeepLinks.YOUTUBE_MUSIC in mentioned)
+        assertTrue(DeepLinks.GOOGLE_TASKS in mentioned)
+        assertTrue(DeepLinks.RAPIDO in mentioned)
+
+        assertNull(DeepLinks.build(DeepLinks.RAPIDO, LinkAction.SEARCH, "CMBT Metro"))
+        assertNull(DeepLinks.build(DeepLinks.GOOGLE_TASKS, LinkAction.SEARCH, "packing list"))
+    }
 }

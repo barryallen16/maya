@@ -82,4 +82,25 @@ class PlaybooksTest {
         assertNull(Playbooks.parse("Empty", "title: Empty\nnames: empty"))
         assertNull(Playbooks.parse("NoTarget", "title: NoTarget\n- Some note."))
     }
+
+    @Test
+    fun builtInDefaultsCoverTargetAppsAndPreferLongestNameMatch() {
+        val youtube = Playbooks.parse(
+            "YouTube",
+            """
+            title: YouTube
+            names: youtube
+            packages: com.google.android.youtube
+            - Tap Search.
+            """.trimIndent(),
+        )!!
+        val combined = Playbooks.withDefaults(listOf(youtube, rapido))
+        assertEquals(listOf("YouTube Music"), combined.pick("open youtube music", null).map { it.title })
+        assertEquals(listOf("YouTube Music"), combined.pick("open yt music", null).map { it.title })
+        assertEquals(listOf("Google Tasks"), combined.pick("check my packing list", null).map { it.title })
+        assertEquals(listOf("Google Tasks"), combined.pick("open google tasks", null).map { it.title })
+        assertEquals(listOf("Rapido"), combined.pick("open rapido", null).map { it.title })
+        assertEquals(1, combined.all.count { "com.rapido.passenger" in it.packages })
+        assertEquals(listOf("Confirm before booking."), combined.all.first { "com.rapido.passenger" in it.packages }.notes)
+    }
 }

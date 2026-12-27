@@ -38,6 +38,8 @@ object DeepLinks {
     /** Morphe-patched YouTube: same app and same links under its own package name. */
     const val YOUTUBE_MORPHE = "app.morphe.android.youtube"
     const val YOUTUBE_MUSIC = "com.google.android.apps.youtube.music"
+    const val RAPIDO = "com.rapido.passenger"
+    const val GOOGLE_TASKS = "com.google.android.apps.tasks"
     const val NETFLIX = "com.netflix.mediaclient"
     const val INSTAGRAM = "com.instagram.android"
     const val TELEGRAM = "org.telegram.messenger"
@@ -63,6 +65,86 @@ object DeepLinks {
 
     /** Packages with at least one link, for the planner's app list check. */
     val PACKAGES: Set<String> = SEARCH_APPS + ENTITY_APPS
+
+    private val PACKAGE_ALIAS_PHRASES: Map<String, List<String>> = linkedMapOf(
+        YOUTUBE_MUSIC to listOf("youtube music", "yt music", "ytmusic", "ytm"),
+        YOUTUBE to listOf("youtube", "yt"),
+        YOUTUBE_MORPHE to listOf("youtube", "youtube morphe", "morphe youtube", "yt"),
+        GOOGLE_TASKS to listOf("google tasks", "tasks", "gtasks", "to do list", "todo list"),
+        RAPIDO to listOf("rapido", "rapido bike", "rapido auto", "rapido cab"),
+        SPOTIFY to listOf("spotify"),
+        SWIGGY to listOf("swiggy"),
+        ZOMATO to listOf("zomato"),
+        BLINKIT to listOf("blinkit"),
+        UBER to listOf("uber"),
+        NETFLIX to listOf("netflix"),
+        INSTAGRAM to listOf("instagram", "insta", "ig"),
+        TELEGRAM to listOf("telegram", "tg"),
+        GMAIL to listOf("gmail", "mail"),
+        MAPS to listOf("google maps", "maps", "gmaps"),
+        PLAY_STORE to listOf("play store", "google play"),
+        CHROME to listOf("chrome"),
+        "com.whatsapp" to listOf("whatsapp", "whats app"),
+        "com.whatsapp.w4b" to listOf("whatsapp business", "wa business"),
+        "com.android.settings" to listOf("settings", "setting"),
+    )
+
+    private val ALIAS_TO_PACKAGES: Map<String, List<String>> by lazy {
+        val map = LinkedHashMap<String, MutableList<String>>()
+        for ((pkg, phrases) in PACKAGE_ALIAS_PHRASES) {
+            for (phrase in phrases) {
+                map.getOrPut(compactAppKey(phrase)) { ArrayList() }.add(pkg)
+            }
+        }
+        map
+    }
+
+    private fun compactAppKey(spoken: String): String =
+        ContactResolver.normalize(spoken)
+            .replace(Regex("\\s+app$"), "")
+            .replace(" ", "")
+
+    fun resolvePackageAlias(spoken: String, availablePackages: Set<String>): String? {
+        val raw = spoken.trim()
+        if (raw.isEmpty()) return null
+        if (raw in availablePackages) return raw
+        val key = compactAppKey(raw)
+        if (key.length < 2) return null
+        return ALIAS_TO_PACKAGES[key]?.firstOrNull { it in availablePackages }
+    }
+
+    fun matchInstalledApp(spoken: String, apps: List<AppEntry>): AppEntry? {
+        val want = compactAppKey(spoken)
+        if (want.length < 2) return null
+        val unique = apps.distinctBy { it.packageName }
+        unique.filter { compactAppKey(it.label) == want }.singleOrNull()?.let { return it }
+        val byPkg = unique.associateBy { it.packageName }
+        resolvePackageAlias(spoken, byPkg.keys)?.let { pkg -> return byPkg[pkg] }
+        val normWant = ContactResolver.normalize(spoken).replace(Regex("\\s+app$"), "").trim()
+        if (normWant.length < 3) return null
+        return unique.filter { app ->
+            val label = ContactResolver.normalize(app.label)
+            label == normWant || label.startsWith("$normWant ")
+        }.singleOrNull()
+    }
+
+    fun mentionedPackages(texts: List<String>, apps: List<AppEntry>): Set<String> {
+        val combined = texts.joinToString(" ") { " " + ContactResolver.normalize(it) + " " }
+        if (combined.isBlank()) return emptySet()
+        val found = LinkedHashSet<String>()
+        for (app in apps) {
+            val label = ContactResolver.normalize(app.label)
+            if (label.length >= 3 && combined.contains(" $label ")) {
+                found.add(app.packageName)
+                continue
+            }
+            val aliases = PACKAGE_ALIAS_PHRASES[app.packageName].orEmpty()
+            if (aliases.any { alias -> combined.contains(" ${ContactResolver.normalize(alias)} ") }) {
+                found.add(app.packageName)
+            }
+        }
+        return found
+    }
 
     /** The intent for [query] in [packageName], or null when there is no reliable link or the query does not fit it. */
     fun build(packageName: String, action: LinkAction, query: String): IntentSpec? {

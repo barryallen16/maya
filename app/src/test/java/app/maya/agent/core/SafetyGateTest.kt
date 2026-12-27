@@ -496,4 +496,85 @@ class SafetyGateTest {
         assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.9))
         assertNull(SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.1))
     }
+
+    @Test
+    fun matchesExpectedRecipientWithSafeNormalization() {
+        assertTrue(SafetyGate.matchesExpectedRecipient("Vikram", "vikram"))
+        assertTrue(SafetyGate.matchesExpectedRecipient("  Vikram!! ", "Vikram"))
+        assertTrue(SafetyGate.matchesExpectedRecipient("~Vikram ❤️", "Vikram"))
+        assertTrue(SafetyGate.matchesExpectedRecipient("Vikram \u00b7 online", "Vikram"))
+        assertTrue(SafetyGate.matchesExpectedRecipient("Vikram\ntyping...", "Vikram"))
+        assertTrue(SafetyGate.matchesExpectedRecipient("R. K. Sharma", "RK Sharma"))
+        assertTrue(SafetyGate.matchesExpectedRecipient("Aakash", "Akash"))
+        assertTrue(SafetyGate.matchesExpectedRecipient("Vickram", "Vikram"))
+        assertTrue(SafetyGate.matchesExpectedRecipient("அம்மா", "அம்மா"))
+    }
+
+    @Test
+    fun rejectsMismatchedOrMissingWhatsAppRecipientHeader() {
+        assertFalse(SafetyGate.matchesExpectedRecipient("Amma", "Vikram"))
+        assertFalse(SafetyGate.matchesExpectedRecipient("Amma Work", "Amma"))
+        assertFalse(SafetyGate.matchesExpectedRecipient("Amma", "Amma Work"))
+        assertFalse(SafetyGate.matchesExpectedRecipient("Vikramaditya", "Vikram"))
+        assertFalse(SafetyGate.matchesExpectedRecipient("Room 101", "Room 102"))
+        assertFalse(SafetyGate.matchesExpectedRecipient("விக்ரம்", "அம்மா"))
+        assertFalse(SafetyGate.matchesExpectedRecipient(null, "Vikram"))
+        assertFalse(SafetyGate.matchesExpectedRecipient("   ", "Vikram"))
+        assertFalse(SafetyGate.matchesExpectedRecipient("❤️", "Vikram"))
+        assertFalse(SafetyGate.matchesExpectedRecipient("Vikram", null))
+
+        val matchingSend = TargetInfo("com.whatsapp", "Send", activeContact = "Vikram", viewId = "com.whatsapp:id/send")
+        val wrongSend = TargetInfo("com.whatsapp", "Send", activeContact = "Amma", viewId = "com.whatsapp:id/send")
+        val missingSend = TargetInfo("com.whatsapp", "Send", activeContact = null, viewId = "com.whatsapp:id/send")
+        val wrongEntry = TargetInfo("com.whatsapp", "", role = "EditText", activeContact = "Amma", viewId = "com.whatsapp:id/entry")
+        val missingEntry = TargetInfo("com.whatsapp", "", role = "EditText", activeContact = null, viewId = "com.whatsapp:id/entry")
+        val chatListRow = TargetInfo("com.whatsapp", "Vikram \u00b7 Send me the file", role = "LinearLayout", activeContact = null, viewId = "com.whatsapp:id/contact_row_container")
+
+        assertNull(SafetyGate.verifyWhatsAppRecipient(matchingSend, "Vikram"))
+        assertEquals("WRONG_OPEN_CHAT", SafetyGate.verifyWhatsAppRecipient(wrongSend, "Vikram"))
+        assertEquals("MISSING_CHAT_HEADER", SafetyGate.verifyWhatsAppRecipient(missingSend, "Vikram"))
+        assertEquals("WRONG_OPEN_CHAT", SafetyGate.verifyWhatsAppRecipient(wrongEntry, "Vikram"))
+        assertEquals("MISSING_CHAT_HEADER", SafetyGate.verifyWhatsAppRecipient(missingEntry, "Vikram"))
+        assertNull(SafetyGate.verifyWhatsAppRecipient(chatListRow, "Vikram"))
+        assertFalse(SafetyGate.isWhatsAppSendTarget(chatListRow))
+
+        assertTrue(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), matchingSend, setOf("Vikram"), expectedContact = "Vikram"))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), wrongSend, setOf("Amma", "Vikram"), expectedContact = "Vikram"))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), missingSend, setOf("Vikram"), expectedContact = "Vikram"))
+
+        val wrongPrompt = SafetyGate.reasonToConfirm(Action.Tap(1), wrongSend, setOf("Amma"), expectedContact = "Vikram")
+        assertTrue(wrongPrompt.orEmpty().contains("does not match"))
+        val missingPrompt = SafetyGate.reasonToConfirm(Action.Tap(1), missingSend, setOf("Vikram"), expectedContact = "Vikram")
+        assertTrue(missingPrompt.orEmpty().contains("missing"))
+        assertFalse(SafetyGate.isMessageSend(TargetInfo("com.whatsapp", "Send", activeContact = "❤️", viewId = "com.whatsapp:id/send")))
+    }
+
+    @Test
+    fun enforcesCallHandoffAndPaymentSafetyRules() {
+        val validPrompt = "[whatsapp] Allow tap on \"Voice call\" for Vikram?\nTask: Call Vikram"
+        val wrongContactPrompt = "[whatsapp] Allow tap on \"Voice call\" for Amma?\nTask: Call Vikram"
+        val wrongAppPrompt = "[incallui] Allow tap on \"Call\" for Vikram?\nTask: Call Vikram"
+        val payCallPrompt = "[whatsapp] Allow tap on \"Call & Pay\" for Vikram?\nTask: Call Vikram"
+        val sendPrompt = "[whatsapp] Allow tap on \"Send\" for Vikram?\nTask: Call Vikram"
+        val noContactPrompt = "[whatsapp] Allow tap on \"Call\"?\nTask: Call Vikram"
+
+        assertTrue(SafetyGate.allowsPreApprovedWhatsAppCall(validPrompt, "Vikram"))
+        assertFalse(SafetyGate.allowsPreApprovedWhatsAppCall(wrongContactPrompt, "Vikram"))
+        assertFalse(SafetyGate.allowsPreApprovedWhatsAppCall(wrongAppPrompt, "Vikram"))
+        assertFalse(SafetyGate.allowsPreApprovedWhatsAppCall(payCallPrompt, "Vikram"))
+        assertFalse(SafetyGate.allowsPreApprovedWhatsAppCall(sendPrompt, "Vikram"))
+        assertFalse(SafetyGate.allowsPreApprovedWhatsAppCall(noContactPrompt, "Vikram"))
+
+        for (pkg in listOf("com.xiaomi.incallui", "com.oneplus.dialer")) {
+            val target = TargetInfo(pkg, "End", activeContact = "Vikram")
+            assertFalse(pkg, SafetyGate.needsPrismScore(Action.Tap(1), target))
+            assertNotNull(pkg, SafetyGate.reasonToConfirm(Action.Tap(1), target, setOf("Vikram"), prismRiskScore = 0.0))
+        }
+
+        for (label in listOf("Pay via GPay", "PhonePe", "Paytm", "BHIM UPI", "Netbanking", "INR 250")) {
+            val target = TargetInfo("com.rapido.passenger", label)
+            assertFalse(label, SafetyGate.needsPrismScore(Action.Tap(1), target))
+            assertNotNull(label, SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.0))
+        }
+    }
 }
