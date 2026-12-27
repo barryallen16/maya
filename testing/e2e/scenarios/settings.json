@@ -1,0 +1,55 @@
+{
+ "suite": "settings",
+ "about": "Settings requests that the instant rules do not cover, so the planner picks the panel.",
+ "defaults": {
+  "category": "settings",
+  "model_calls": 1,
+  "requires": [
+   "settings"
+  ],
+  "timeout": 45
+ },
+ "scenarios": [
+  {
+   "id": "settings.planner.battery",
+   "say": "battery saver settings kaattu",
+   "expect": [
+    {
+     "check": "foreground",
+     "pkg": "com.android.settings",
+     "activity": "(?i)battery|SubSettings"
+    }
+   ],
+   "setup": [
+    "home",
+    "force_stop:com.android.settings",
+    "shell:cmd power set-mode 0"
+   ],
+   "cleanup": [
+    "shell:cmd power set-mode 0",
+    "force_stop:com.android.settings",
+    "home"
+   ],
+   "notes": "Battery saver is reset before and after, so a run never sees the state a previous run left."
+  },
+  {
+   "id": "settings.planner.bluetooth.tanglish",
+   "say": "bluetooth settings open pannu",
+   "expect": [
+    {
+     "check": "foreground",
+     "pkg": "com.android.settings",
+     "activity": "(?i)bluetooth|connected|SubSettings"
+    }
+   ],
+   "setup": [
+    "home",
+    "force_stop:com.android.settings"
+   ],
+   "cleanup": [
+    "force_stop:com.android.settings",
+    "home"
+   ]
+  }
+ ]
+}

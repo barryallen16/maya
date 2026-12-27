@@ -1,0 +1,151 @@
+package app.maya.agent.core
+
+/** One incoming chat message taken from a notification. Held in memory only. */
+data class IncomingMessage(
+    /** Notification key: the reply action is looked up again by it when the user answers. */
+    val key: String,
+    val app: String,
+    val sender: String,
+    val text: String,
+    val timeMs: Long,
+    /** Group or thread name when it differs from the sender. */
+    val conversation: String? = null,
+)
+
+/** A notification action reduced to what is needed to pick the direct-reply one. */
+data class ReplyActionInfo(val title: String, val isReplySemantic: Boolean, val hasFreeFormInput: Boolean)
+
+/**
+ * Recent message notifications, newest first. Nothing is written to disk: entries expire after
+ * [ttlMs] and at most [capacity] are kept, so private chats never pile up on the phone.
+ */
+class MessageStore(
+    private val capacity: Int = DEFAULT_CAPACITY,
+    private val ttlMs: Long = DEFAULT_TTL_MS,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val items = ArrayList<IncomingMessage>()
+
+    /** Adds a message; returns false for a re-post of one already held (apps re-post the whole thread). */
+    @Synchronized
+    fun add(msg: IncomingMessage): Boolean {
+        prune()
+        if (msg.text.isBlank() || msg.sender.isBlank()) return false
+        val duplicate = items.any {
+            it.app == msg.app && it.sender == msg.sender && it.text == msg.text &&
+                kotlin.math.abs(it.timeMs - msg.timeMs) <= DUPLICATE_WINDOW_MS
+        }
+        if (duplicate) return false
+        items.add(msg)
+        items.sortByDescending { it.timeMs }
+        while (items.size > capacity) items.removeAt(items.size - 1)
+        return true
+    }
+
+    /** Newest messages, optionally only from people whose name matches [sender]. */
+    @Synchronized
+    fun recent(sender: String? = null, limit: Int = DEFAULT_READ_LIMIT): List<IncomingMessage> {
+        prune()
+        val matching = if (sender.isNullOrBlank()) items else items.filter { matchesSender(sender, it) }
+        return matching.take(limit)
+    }
+
+    /** The conversation a reply to [sender] should go to: the newest one that still has a reply action. */
+    @Synchronized
+    fun latestFrom(sender: String, canReply: (String) -> Boolean = { true }): IncomingMessage? {
+        prune()
+        return items.firstOrNull { matchesSender(sender, it) && canReply(it.key) }
+    }
+
+    /** The user read or dismissed the notification, so its reply action is gone too. */
+    @Synchronized
+    fun removeKey(key: String) {
+        items.removeAll { it.key == key }
+    }
+
+    @Synchronized
+    fun size(): Int {
+        prune()
+        return items.size
+    }
+
+    private fun prune() {
+        val cutoff = clock() - ttlMs
+        items.removeAll { it.timeMs < cutoff }
+    }
+
+    companion object {
+        const val DEFAULT_CAPACITY = 50
+        const val DEFAULT_TTL_MS = 6 * 60 * 60_000L
+        const val DEFAULT_READ_LIMIT = 5
+        private const val DUPLICATE_WINDOW_MS = 2 * 60_000L
+        private const val SENDER_MATCH = 0.8
+
+        /** Apps whose notifications are chat messages Maya may read aloud. */
+        val MESSAGE_APPS = mapOf(
+            "com.whatsapp" to "WhatsApp",
+            "com.whatsapp.w4b" to "WhatsApp",
+            "com.google.android.apps.messaging" to "SMS",
+            "com.android.mms" to "SMS",
+            "com.samsung.android.messaging" to "SMS",
+            "org.telegram.messenger" to "Telegram",
+            "org.telegram.messenger.web" to "Telegram",
+            "com.instagram.android" to "Instagram",
+            "com.google.android.gm" to "Gmail",
+        )
+
+        fun appLabel(pkg: String): String = MESSAGE_APPS[pkg] ?: pkg
+
+        fun matchesSender(spoken: String, msg: IncomingMessage): Boolean =
+            ContactResolver.score(spoken, msg.sender) >= SENDER_MATCH ||
+                (msg.conversation != null && ContactResolver.score(spoken, msg.conversation) >= SENDER_MATCH)
+
+        /**
+         * Picks the inline reply action: the one marked as reply, else one that takes free text.
+         * Returns its index, or null when the app offers no direct reply (Gmail opens the app).
+         */
+        fun pickReplyAction(actions: List<ReplyActionInfo>): Int? {
+            val withInput = actions.withIndex().filter { it.value.hasFreeFormInput }
+            return (withInput.firstOrNull { it.value.isReplySemantic } ?: withInput.firstOrNull())?.index
+        }
+
+        /**
+         * Lines to speak, oldest first so the conversation reads in order. Each line stays under the
+         * speech limit; message text is read as written.
+         */
+        fun spokenLines(
+            messages: List<IncomingMessage>,
+            maxChars: Int = MAX_SPOKEN_CHARS,
+            lang: ReplyLanguage = ReplyLanguages.DEFAULT,
+        ): List<String> {
+            if (messages.isEmpty()) return listOf(noMessages(lang))
+            val intro = if (messages.size == 1) null else when (lang) {
+                ReplyLanguages.TAMIL -> "${messages.size} messages இருக்கு."
+                ReplyLanguages.HINDI -> "${messages.size} messages हैं।"
+                else -> "${messages.size} messages."
+            }
+            val lines = messages.reversed().map { m ->
+                val group = m.conversation?.takeIf { it != m.sender }
+                val app = appLabel(m.app)
+                val head = when (lang) {
+                    ReplyLanguages.TAMIL -> "${m.sender}, ${group?.let { "$it group-ல " }.orEmpty()}$app-ல: "
+                    ReplyLanguages.HINDI -> "${m.sender}, ${group?.let { "$it group में, " }.orEmpty()}$app पर: "
+                    // Names and app labels read the same in every language; only the frame differs.
+                    else -> "${m.sender}, ${group?.let { "$it, " }.orEmpty()}$app: "
+                }
+                head + m.text.replace(Regex("\\s+"), " ").trim().take((maxChars - head.length).coerceAtLeast(20))
+            }
+            return listOfNotNull(intro) + lines
+        }
+
+        /** Said when there is nothing new; other languages hear Maya's translated line. */
+        fun noMessages(lang: ReplyLanguage): String = when (lang) {
+            ReplyLanguages.HINDI -> "कोई नया message नहीं है।"
+            ReplyLanguages.ENGLISH -> "No new messages."
+            else -> NO_MESSAGES
+        }
+
+        const val NO_MESSAGES = "புது messages எதுவும் இல்ல."
+        private const val MAX_SPOKEN_CHARS = 250
+    }
+}

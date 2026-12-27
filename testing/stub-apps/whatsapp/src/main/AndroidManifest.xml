@@ -1,0 +1,72 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Optional: with it (adb install -g) chats show saved contact names instead of numbers. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@android:drawable/sym_action_chat"
+        android:label="${stubLabel}"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name="app.maya.stubs.whatsapp.HomeActivity"
+            android:exported="false"
+            android:launchMode="singleTask" />
+
+        <!-- The real app's launcher component name. -->
+        <activity-alias
+            android:name="com.whatsapp.Main"
+            android:exported="true"
+            android:targetActivity="app.maya.stubs.whatsapp.HomeActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Chat links: api.whatsapp.com/send?phone=&text=, wa.me/<phone>?text=, whatsapp://send. -->
+        <activity
+            android:name="app.maya.stubs.whatsapp.ChatActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize|stateHidden">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="api.whatsapp.com" />
+                <data android:host="whatsapp.com" />
+                <data android:host="www.whatsapp.com" />
+                <data android:host="web.whatsapp.com" />
+                <data android:pathPrefix="/send" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="wa.me" />
+                <data android:host="www.wa.me" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="whatsapp" />
+                <data android:host="send" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="app.maya.stubs.whatsapp.CallActivity"
+            android:exported="false" />
+
+        <activity
+            android:name="app.maya.stubs.whatsapp.ContactInfoActivity"
+            android:exported="false" />
+    </application>
+</manifest>

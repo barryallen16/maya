@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Test records for the E2E runner. DUMP is held only by the shell (adb) and the system,
+             so other apps on the device cannot read or clear them. -->
+        <provider
+            android:name="app.maya.stubs.core.EventProvider"
+            android:authorities="${applicationId}.stub.events"
+            android:exported="true"
+            android:readPermission="android.permission.DUMP"
+            android:writePermission="android.permission.DUMP" />
+    </application>
+</manifest>

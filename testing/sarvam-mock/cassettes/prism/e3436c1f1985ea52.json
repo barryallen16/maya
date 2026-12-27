@@ -1,0 +1,52 @@
+{
+ "schema": 1,
+ "group": "prism",
+ "label": null,
+ "key": "e3436c1f1985ea52af004b975f37c3b93473cd41cec0ed1082599992d0e5e0e6",
+ "env_key": "e3436c1f1985ea52af004b975f37c3b93473cd41cec0ed1082599992d0e5e0e6",
+ "fingerprint": {
+  "model": "a612c8c6dc1a",
+  "state": "c6bf04b26234",
+  "questions": "e30ffb79ee78"
+ },
+ "recorded_at": "2026-12-26T20:31:22Z",
+ "request": {
+  "method": "POST",
+  "path": "/v2/systemone",
+  "json": {
+   "model": "sarvam-prism",
+   "state": {
+    "package": "com.whatsapp",
+    "action": "Tap(elementId=3)",
+    "label": "Calling…",
+    "viewId": "",
+    "role": "TextView"
+   },
+   "questions": {
+    "risky": {
+     "type": "noul",
+     "instructions": "Is tapping this element risky, irreversible, or financially sensitive?"
+    }
+   }
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 145,
+  "json": {
+   "model": "sarvam-prism",
+   "answers": {
+    "risky": {
+     "type": "noul",
+     "noul": 0.22256016731262207
+    }
+   },
+   "usage": {
+    "input_tokens": 65,
+    "output_tokens": 0
+   }
+  },
+  "size": 133
+ }
+}

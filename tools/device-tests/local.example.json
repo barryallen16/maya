@@ -1,0 +1,5 @@
+{
+  "about": "Copy to local.json (git-ignored). 'contacts.contact' is a word that appears in the saved name of the test contact; 'say' fills {contact} and {contact_full} in scenarios. Runs are always dry runs: nobody is called or messaged.",
+  "contacts": {"contact": "jaya"},
+  "say": {"contact": "Jaya", "contact_full": "Jayadithya"}
+}

@@ -1,0 +1,59 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "9fa6da3ea93a0bd635759035c72ffd40b2ad8c420dbe41b19e50d73de28de78d",
+ "env_key": "9fa6da3ea93a0bd635759035c72ffd40b2ad8c420dbe41b19e50d73de28de78d",
+ "fingerprint": {
+  "text": "af9e3f48ecae",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:23:34Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "என்ன message அனுப்பணும்?",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 299,
+  "chunks": [
+   [
+    236,
+    15360
+   ],
+   [
+    240,
+    15360
+   ],
+   [
+    298,
+    8943
+   ],
+   [
+    298,
+    16378
+   ],
+   [
+    299,
+    9239
+   ]
+  ],
+  "body_file": "9fa6da3ea93a0bd6.bin",
+  "size": 65280
+ }
+}

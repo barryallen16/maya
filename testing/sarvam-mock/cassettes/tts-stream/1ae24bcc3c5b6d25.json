@@ -1,0 +1,63 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "1ae24bcc3c5b6d25355359908129283c3b8dfae1cad90bd48eed2e78fbc17ad3",
+ "env_key": "1ae24bcc3c5b6d25355359908129283c3b8dfae1cad90bd48eed2e78fbc17ad3",
+ "fingerprint": {
+  "text": "795acc112ab0",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "77ac319bfe19",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:18:21Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Ravi Kumar Office-க்கு call பண்ணட்டுமா?",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.2,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 405,
+  "chunks": [
+   [
+    271,
+    12800
+   ],
+   [
+    375,
+    12800
+   ],
+   [
+    402,
+    16378
+   ],
+   [
+    404,
+    16384
+   ],
+   [
+    405,
+    16376
+   ],
+   [
+    405,
+    372
+   ]
+  ],
+  "body_file": "1ae24bcc3c5b6d25.bin",
+  "size": 75110
+ }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nothing in Maya depends on these ids; they give tests stable handles. -->
+    <item name="search_omnibox_text_box" type="id" />
+    <item name="destination" type="id" />
+    <item name="results" type="id" />
+</resources>

@@ -7,6 +7,7 @@ sealed class Action {
     data class Type(val elementId: Int?, val text: String) : Action()
     data class Scroll(val direction: String, val elementId: Int? = null) : Action()
     data class Open(val appName: String) : Action()
+    data class Ask(val question: String) : Action()
     data object Look : Action()
     data object Back : Action()
     data object Home : Action()
@@ -14,6 +15,12 @@ sealed class Action {
     data class Done(val summary: String) : Action()
 
     companion object {
+        private val VALID_SCROLL_DIRS = setOf("up", "down", "left", "right", "forward", "backward")
+        private val UNIT_WORDS = setOf(
+            "min", "mins", "minute", "minutes", "sec", "secs", "second", "seconds",
+            "hr", "hrs", "hour", "hours", "day", "days", "am", "pm", "rs", "rupees", "kg", "km",
+        )
+
         private fun parseId(token: String?): Int? {
             return token?.trim('[', ']', '(', ')', ',', '.', '!', ':')?.toIntOrNull()
         }
@@ -36,7 +43,13 @@ sealed class Action {
                     val id = parseId(second)
                     if (id != null) {
                         val text = parts.getOrNull(2)?.trim().orEmpty()
-                        if (text.isEmpty()) null else Type(id, text)
+                        if (text.isEmpty()) return null
+                        val firstWord = text.substringBefore(' ').lowercase().trimEnd('.', ',', '!', '?')
+                        if (!second.startsWith("[") && firstWord in UNIT_WORDS) {
+                            Type(null, trimmed.substringAfter(' ').trim())
+                        } else {
+                            Type(id, text)
+                        }
                     } else if (second.startsWith("#") || second.startsWith("[")) {
                         null
                     } else {
@@ -48,12 +61,14 @@ sealed class Action {
                     val id = parseId(second)
                     if (id != null) {
                         val dir = parts.getOrNull(2)?.lowercase() ?: return null
-                        Scroll(dir, id)
+                        if (dir !in VALID_SCROLL_DIRS) null else Scroll(dir, id)
                     } else {
-                        Scroll(second.lowercase(), null)
+                        val dir = second.lowercase()
+                        if (dir !in VALID_SCROLL_DIRS) null else Scroll(dir, null)
                     }
                 }
                 "open" -> trimmed.substringAfter(' ', "").trim().takeIf { it.isNotEmpty() }?.let { Open(it) }
+                "ask" -> trimmed.substringAfter(' ', "").trim().takeIf { it.isNotEmpty() }?.let { Ask(it) }
                 "look" -> Look
                 "back" -> Back
                 "home" -> Home

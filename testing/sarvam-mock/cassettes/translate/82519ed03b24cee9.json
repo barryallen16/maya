@@ -1,0 +1,35 @@
+{
+ "schema": 1,
+ "group": "translate",
+ "label": null,
+ "key": "82519ed03b24cee9d5bb3f4d69a03896f0ec79de17b2dcd2cdd244c41cdf6031",
+ "env_key": "82519ed03b24cee9d5bb3f4d69a03896f0ec79de17b2dcd2cdd244c41cdf6031",
+ "fingerprint": {
+  "input": "86f1562abc30",
+  "source_language_code": "634635a2166e",
+  "target_language_code": "478b90b2ff0d",
+  "model": "ae61cbee0d84"
+ },
+ "recorded_at": "2026-12-26T18:28:20Z",
+ "request": {
+  "method": "POST",
+  "path": "/translate",
+  "json": {
+   "input": "Jaya-க்கு message பண்ணு. நான் late-ஆ வரேன்.",
+   "source_language_code": "auto",
+   "target_language_code": "en-IN",
+   "model": "mayura:v1"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 1286,
+  "json": {
+   "request_id": "20261226_5bde1578-18f2-4e5c-838b-0d5d8510150d",
+   "translated_text": "Message to Jaya. I'll be late.",
+   "source_language_code": "ta-IN"
+  },
+  "size": 144
+ }
+}

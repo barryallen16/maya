@@ -1,0 +1,35 @@
+{
+ "schema": 1,
+ "group": "translate",
+ "label": null,
+ "key": "81dd8f3338aaf107f22d253b6af06f790d58bbbbf28f292b18879acf799ed56f",
+ "env_key": "81dd8f3338aaf107f22d253b6af06f790d58bbbbf28f292b18879acf799ed56f",
+ "fingerprint": {
+  "input": "7365ad915e9d",
+  "source_language_code": "634635a2166e",
+  "target_language_code": "478b90b2ff0d",
+  "model": "ae61cbee0d84"
+ },
+ "recorded_at": "2026-12-26T18:24:54Z",
+ "request": {
+  "method": "POST",
+  "path": "/translate",
+  "json": {
+   "input": "இன்னைக்கு என்ன கிழமை",
+   "source_language_code": "auto",
+   "target_language_code": "en-IN",
+   "model": "mayura:v1"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 1215,
+  "json": {
+   "request_id": "20261226_ed200307-da6d-4c34-b18c-7bfc6d8a7445",
+   "translated_text": "What day is it today",
+   "source_language_code": "ta-IN"
+  },
+  "size": 134
+ }
+}

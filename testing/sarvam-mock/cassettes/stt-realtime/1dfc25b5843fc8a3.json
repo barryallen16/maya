@@ -1,0 +1,127 @@
+{
+ "schema": 1,
+ "group": "stt-realtime",
+ "label": null,
+ "key": "1dfc25b5843fc8a3c8247ba0d037de49822128d3da6729c599ea9a4f1ababf7e",
+ "env_key": "0e3a5b5627b9efc7cbc53c1cf7206e3c80c837b4829a85ad3052c20c67d7f6e5",
+ "fingerprint": {
+  "query": "0cf905cbf2e4",
+  "query.env": "42d36c0c226f",
+  "audio": "ab4bc63e74b2"
+ },
+ "recorded_at": "2026-12-26T18:26:29Z",
+ "request": {
+  "method": "GET",
+  "path": "/speech-to-text-realtime/ws",
+  "query": [
+   [
+    "encoding",
+    "linear16"
+   ],
+   [
+    "endpointing",
+    "vad"
+   ],
+   [
+    "keyterms",
+    "[\"YouTube\",\"WhatsApp\",\"Instagram\",\"Rapido\",\"Spotify\",\"Messages\",\"Chrome\",\"Play Store\",\"Maya\",\"Settings\",\"Wi-Fi\",\"Bluetooth\",\"Google Maps\",\"PhonePe\",\"Google Pay\",\"Gmail\",\"Camera\",\"Gallery\",\"Torch\",\"Alarm\",\"Timer\",\"Vikram\",\"Naga\",\"Amma\",\"Jaya Akka\",\"Ravi Kumar Office\",\"Jaya\",\"Appa\"]"
+   ],
+   [
+    "language_code",
+    "auto"
+   ],
+   [
+    "min_speech_duration_ms",
+    "200"
+   ],
+   [
+    "mode",
+    "codemix"
+   ],
+   [
+    "model",
+    "saaras:v4"
+   ],
+   [
+    "sample_rate",
+    "16000"
+   ],
+   [
+    "silence_duration_ms",
+    "1000"
+   ],
+   [
+    "stream_type",
+    "fast"
+   ]
+  ]
+ },
+ "session": {
+  "audio_bytes": 102400,
+  "audio_prefix_sha256": "ab4bc63e74b2e45191333b64433c7171dd70814d3d3ae30989636d9e50f42d36",
+  "audio_sha256": "510075cbc7ff8bb40a3d3ef32822acd10d8ccf3c2e1c961d57f6fded7590ed34",
+  "end_ms": null,
+  "duration_ms": 4123,
+  "events": [
+   {
+    "t_ms": 2059,
+    "after_bytes": 40960,
+    "after_end": false,
+    "text": "{\"event\":\"session.begin\",\"request_id\":\"20261226_5c0c35c3-4f38-4601-b42e-50fe6067bf59\",\"config\":{\"model\":\"saaras:v4\",\"language_code\":\"auto\",\"encoding\":\"linear16\",\"sample_rate\":16000,\"stream_type\":\"fast\",\"mode\":\"codemix\",\"prompt\":null,\"keyterms\":[\"YouTube\",\"WhatsApp\",\"Instagram\",\"Rapido\",\"Spotify\",\"Messages\",\"Chrome\",\"Play Store\",\"Maya\",\"Settings\",\"Wi-Fi\",\"Bluetooth\",\"Google Maps\",\"PhonePe\",\"Google Pay\",\"Gmail\",\"Camera\",\"Gallery\",\"Torch\",\"Alarm\",\"Timer\",\"Vikram\",\"Naga\",\"Amma\",\"Jaya Akka\",\"Ravi Kumar Office\",\"Jaya\",\"Appa\"],\"turn_detection\":\"vad\",\"threshold\":0.3,\"prefix_padding_ms\":300,\"silence_duration_ms\":1000,\"min_speech_duration_ms\":200,\"return_timestamps\":false}}"
+   },
+   {
+    "t_ms": 2091,
+    "after_bytes": 40960,
+    "after_end": false,
+    "text": "{\"event\":\"vad.speech_start\",\"utterance_idx\":0,\"confidence\":0.95}"
+   },
+   {
+    "t_ms": 2196,
+    "after_bytes": 45056,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Set\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.408}"
+   },
+   {
+    "t_ms": 2392,
+    "after_bytes": 53248,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Set a timer\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.664}"
+   },
+   {
+    "t_ms": 2645,
+    "after_bytes": 61440,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Set a timer for two\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.92}"
+   },
+   {
+    "t_ms": 3033,
+    "after_bytes": 73728,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Set a timer for two minutes\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":2.112}"
+   },
+   {
+    "t_ms": 3914,
+    "after_bytes": 102400,
+    "after_end": false,
+    "text": "{\"event\":\"vad.speech_end\",\"utterance_idx\":0,\"confidence\":0.0,\"speech_end_s\":2.112}"
+   },
+   {
+    "t_ms": 3947,
+    "after_bytes": 102400,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Set a timer for two minutes.\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":2.112}"
+   },
+   {
+    "t_ms": 3979,
+    "after_bytes": 102400,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.final\",\"utterance_idx\":0,\"text\":\"Set a timer for 2 minutes.\",\"language\":\"en-IN\",\"language_confidence\":1.0,\"speech_start_s\":0.416,\"speech_end_s\":2.112}"
+   }
+  ],
+  "close": {
+   "by": "client",
+   "code": 1000,
+   "t_ms": 4095
+  }
+ }
+}

@@ -1,0 +1,432 @@
+PASS   588ms  Jaya-kku message pannu naan late-aa varen
+      whatsapp_message{"contact": "Jaya ❤️", "text": "naan late-aa varen"}  | say='' fin=stop
+PASS   213ms  Vikram kitta sollu meeting cancel aayiduchu
+      whatsapp_message{"contact": "Vikram", "text": "meeting cancel aayiduchu"}  | say='' fin=stop
+PASS   205ms  send a message to Vikram saying I will be late
+      whatsapp_message{"contact": "Vikram", "text": "I will be late"}  | say='' fin=stop
+PASS   206ms  Vikram ko bolo main late aaunga
+      whatsapp_message{"contact": "Vikram", "text": "main late aaunga"}  | say='' fin=stop
+PASS   236ms  naa unna appuram call panren nu Jaya kku anuppu
+      whatsapp_message{"contact": "Jaya ❤️", "text": "naa unna appuram call panren nu"} -> call{"contact": "Jaya ❤️"}  | say='' fin=stop
+PASS   212ms  message pannu
+      ask{"question": "யாருக்கு message அனுப்பணும்?"}  | say='' fin=stop
+PASS   216ms  Vikram-kku message pannu
+      ask{"question": "Vikram-க்கு என்ன message அனுப்பணும்?"}  | say='' fin=stop
+PASS   212ms  2
+      ask{"question": "எந்த contact-க்கு message அல்லது call பண்ணனும்?"}  | say='' fin=stop
+PASS   200ms  And
+      ask{"question": "என்ன பண்ணணும்? திரும்ப சொல்லுங்க."}  | say='' fin=stop
+PASS   274ms  youtube la anirudh songs podu
+      youtube_search{"query": "Anirudh songs"} -> ui_task{"goal": "play the first matching video", "app": "com.google.android.youtube", "hint": "Tap the first video result in the search results"}  | say='சரி, Anirudh songs போட்டுட்டேன்.' fin=stop
+PASS   306ms  VJ Siddhu vlogs latest video podu
+      youtube_search{"query": "VJ Siddhu vlogs"} -> ui_task{"goal": "play the first matching video", "app": "com.google.android.youtube", "hint": "Tap the first search result video to play it"}  | say='சரி, latest video போடுறேன்.' fin=stop
+PASS   312ms  wifi on pannu
+      settings{"panel": "wifi"} -> ui_task{"goal": "turn wifi on with its switch; finish if it already is", "app": "com.mi.android.globallauncher", "hint": "find the Wi-Fi toggle in the quick settings panel and turn it on"}  | say='சரி, wifi ஆன் பண்ணிட்டேன்.' fin=stop
+PASS   282ms  bluetooth off pannu
+      settings{"panel": "bluetooth"} -> ui_task{"goal": "turn bluetooth off with its switch; finish if it already is", "app": "com.android.settings", "hint": "find the Bluetooth toggle and turn it off"}  | say='சரி, bluetooth off பண்ணிட்டேன்.' fin=stop
+PASS   243ms  torch on pannu
+      torch{"on": true}  | say='சரி, torch ஆன் பண்ணிட்டேன்.' fin=stop
+PASS   219ms  light off pannu
+      torch{"on": false}  | say='சரி, torch off பண்ணிட்டேன்.' fin=stop
+PASS   203ms  volume kammi pannu
+      volume{"direction": "down"}  | say='சரி, volume குறைச்சிட்டேன்.' fin=stop
+PASS   204ms  song-a pause pannu
+      media{"action": "pause"}  | say='சரி, pause பண்ணிட்டேன்.' fin=stop
+PASS   238ms  next song podu
+      media{"action": "next"}  | say='சரி, அடுத்த பாட்டு போடுறேன்.' fin=stop
+PASS   244ms  Chennai central-ku vazhi kaattu
+      navigate{"place": "Chennai central"}  | say='சரி, Chennai central-க்கு வழியைக் காட்டுகிறேன்.' fin=stop
+PASS   215ms  screen-la enna irukku
+      read_screen  | say='சரி, இப்போ screen-ல என்ன இருக்குன்னு பாக்குறேன்.' fin=stop
+PASS   219ms  home screen-ku po
+      global{"action": "home"}  | say='சரி, home screen-க்கு போயிட்டேன்.' fin=stop
+PASS   260ms  10 nimishathula alarm vai
+      alarm_in{"minutes": 10}  | say='சரி, alarm வச்சிட்டேன்.' fin=stop
+PASS   218ms  kaalai 6 manikku alarm vai
+      set_alarm{"hour": 6, "minute": 0}  | say='சரி, alarm வச்சிட்டேன்.' fin=stop
+PASS   204ms  5 minute timer vai
+      set_timer{"seconds": 300}  | say='சரி, timer வச்சிட்டேன்.' fin=stop
+PASS   198ms  Amma-kku 500 rupees GPay pannu
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது."}  | say='' fin=stop
+PASS   198ms  Instagram open pannu
+      open_app{"app": "com.instagram.android"}  | say='' fin=stop
+PASS   279ms  Vikram oda last message enna nu padi
+      open_app{"app": "com.whatsapp"} -> ui_task{"goal": "open the chat with Vikram and finish with a one-line summary of the last messages", "app": "com.whatsapp", "hint": "tap the Chats tab if needed, then tap the chat with Vikram and read the last message"}  | say='' fin=stop
+PASS   220ms  Jaya-kku whatsapp call pannu
+      whatsapp_call{"contact": "Jaya ❤️"}  | say='சரி, Jaya-க்கு WhatsApp call பண்றேன்.' fin=stop
+PASS   195ms  India capital enna
+      say{"text": "India-வோட capital New Delhi."}  | say='' fin=stop
+PASS   299ms  google la indha vaaram weather search pannu
+      web_search{"query": "indha vaaram weather"} -> ui_task{"goal": "open the first search result and read the weather forecast for this week", "app": "com.android.chrome", "hint": "tap the first result link, then read the weather information displayed"}  | say='சரி, search பண்றேன்.' fin=stop
+PASS   337ms  dark mode on pannu
+      settings{"panel": "display"} -> ui_task{"goal": "turn dark mode on with its switch; finish if it already is", "app": "com.mi.android.globallauncher", "hint": "open Settings, search for Dark mode or Dark theme, and toggle it on"}  | say='சரி, dark mode ஆன் பண்றேன்.' fin=stop
+PASS   213ms  Ravi kumar-kku call pannu
+      call{"contact": "Ravi Kumar Office"}  | say='' fin=stop
+PASS   215ms  Karthik-kku call pannu
+      ask{"question": "Karthik contact number என்ன?"}  | say='' fin=stop
+PASS   326ms  continue
+      youtube_search{"query": "VJ Siddhu vlogs"} -> ui_task{"goal": "Open the channel's Videos tab and play the newest video", "app": "com.google.android.youtube", "hint": "If YouTube shows 'Did you mean', tap it first, then go to the channel's Videos tab and play the newest video."}  | say='சரி, latest video போடுறேன்.' fin=stop
+PASS   197ms  illa, Jaya Akka-kku anuppu
+      whatsapp_message{"contact": "Jaya Akka", "text": "naan late-aa varen"}  | say='' fin=stop
+PASS   330ms  rapido la nexus mall-ku bike evlo nu paaru
+      open_app{"app": "com.rapido.passenger"} -> ui_task{"goal": "search for the fare to Nexus Mall and show the result", "app": "com.rapido.passenger", "hint": "Tap the search or destination field, type Nexus Mall, then tap the destination and enter the pickup location if prompted, and look for the fare estimate."}  | say='' fin=stop
+PASS   653ms  naan late-aa varen
+      whatsapp_message{"contact": "Vikram", "text": "naan late-aa varen"}  | say='' fin=stop
+PASS   202ms  Amma kitta sollu saapadu vendam nu
+      whatsapp_message{"contact": "Amma", "text": "saapadu vendam"}  | say='' fin=stop
+PASS   199ms  Jaya-kku message pannu naan late-aa varen.
+      whatsapp_message{"contact": "Jaya ❤️", "text": "naan late-aa varen"}  | say='' fin=stop
+PASS   197ms  Vikram-kku message pannu naan late-aa varen
+      whatsapp_message{"contact": "Vikram", "text": "naan late-aa varen"}  | say='' fin=stop
+PASS   228ms  Amma-kku message pannu meeting cancel aayiduchu
+      whatsapp_message{"contact": "Amma", "text": "meeting cancel aayiduchu"}  | say='' fin=stop
+FAIL   196ms  Amma kitta sollu I reached home nu
+      whatsapp_message{"contact": "Amma", "text": "I reached home nu"}  | say='' fin=stop
+PASS   193ms  Naga kitta sollu saapadu ready nu
+      whatsapp_message{"contact": "Naga", "text": "saapadu ready"}  | say='' fin=stop
+PASS   199ms  send a message to Naga saying call me back
+      whatsapp_message{"contact": "Naga", "text": "call me back"}  | say='' fin=stop
+PASS   202ms  send a message to Appa saying happy birthday da
+      whatsapp_message{"contact": "Appa", "text": "happy birthday da"}  | say='' fin=stop
+PASS   207ms  Appa ko message karo ki naan late-aa varen
+      whatsapp_message{"contact": "Appa", "text": "naan late-aa varen"}  | say='' fin=stop
+PASS   210ms  Jaya Akka ko message karo ki meeting cancel aayiduchu
+      whatsapp_message{"contact": "Jaya Akka", "text": "meeting cancel aayiduchu"}  | say='' fin=stop
+FAIL   218ms  whatsapp la Jaya Akka-kku I reached home nu anuppu
+      whatsapp_message{"contact": "Jaya Akka", "text": "I reached home nu"}  | say='' fin=stop
+FAIL   210ms  whatsapp la Vikram-kku saapadu ready nu anuppu
+      whatsapp_message{"contact": "Vikram", "text": "saapadu ready nu"}  | say='' fin=stop
+PASS   195ms  tell Vikram call me back
+      whatsapp_message{"contact": "Vikram", "text": "call me back"}  | say='' fin=stop
+PASS   197ms  tell Vikram happy birthday da
+      whatsapp_message{"contact": "Vikram", "text": "happy birthday da"}  | say='' fin=stop
+PASS   189ms  Vikram-kku call pannu
+      call{"contact": "Vikram"}  | say='' fin=stop
+PASS   210ms  Amma-kku call pannu
+      call{"contact": "Amma"}  | say='சரி, call பண்றேன்.' fin=stop
+PASS   192ms  Ravi Kumar-kku call pannu
+      call{"contact": "Ravi Kumar Office"}  | say='' fin=stop
+PASS   209ms  call Vikram
+      call{"contact": "Vikram"}  | say='சரி, Vikram-க்கு call பண்றேன்.' fin=stop
+PASS   213ms  call Amma
+      call{"contact": "Amma"}  | say='சரி, Amma-க்கு call பண்றேன்.' fin=stop
+PASS   225ms  call Ravi Kumar
+      call{"contact": "Ravi Kumar Office"}  | say='சரி, Ravi Kumar-க்கு call பண்றேன்.' fin=stop
+PASS   204ms  Vikram ko call karo
+      call{"contact": "Vikram"}  | say='சரி, call பண்றேன்.' fin=stop
+PASS   225ms  Amma ko call karo
+      call{"contact": "Amma"}  | say='சரி, Amma-க்கு call பண்றேன்.' fin=stop
+PASS   238ms  Ravi Kumar ko call karo
+      call{"contact": "Ravi Kumar Office"}  | say='சரி, call பண்றேன்.' fin=stop
+PASS   201ms  Vikram kitta pesanum, call pannu
+      call{"contact": "Vikram"}  | say='சரி, call பண்றேன்.' fin=stop
+PASS   200ms  Amma kitta pesanum, call pannu
+      call{"contact": "Amma"}  | say='சரி, call பண்றேன்.' fin=stop
+PASS   206ms  Ravi Kumar kitta pesanum, call pannu
+      call{"contact": "Ravi Kumar Office"}  | say='சரி, Ravi Kumar-க்கு call பண்றேன்.' fin=stop
+PASS   208ms  Vikram-kku oru phone podu
+      call{"contact": "Vikram"}  | say='சரி, call பண்ணிட்டேன்.' fin=stop
+PASS   350ms  Amma-kku oru phone podu
+      call{"contact": "Amma"}  | say='சரி, Amma-க்கு call பண்றேன்.' fin=stop
+PASS   189ms  Ravi Kumar-kku oru phone podu
+      call{"contact": "Ravi Kumar Office"}  | say='' fin=stop
+PASS   290ms  WhatsApp open pannu
+      open_app{"app": "com.whatsapp"} -> ui_task{"goal": "open WhatsApp and finish", "app": "com.whatsapp", "hint": "if the home screen is open, tap the WhatsApp icon to open the app"}  | say='சரி, WhatsApp open பண்றேன்.' fin=stop
+PASS   199ms  open WhatsApp
+      open_app{"app": "com.whatsapp"}  | say='' fin=stop
+PASS   263ms  YouTube open pannu
+      open_app{"app": "com.google.android.youtube"} -> ui_task{"goal": "open YouTube and focus the search bar", "app": "com.google.android.youtube", "hint": "tap the search bar at the top"}  | say='சரி, YouTube open பண்றேன்.' fin=stop
+PASS   300ms  open YouTube
+      open_app{"app": "com.google.android.youtube"} -> ui_task{"goal": "play the first video on the home screen", "app": "com.google.android.youtube", "hint": "if the home screen is not visible, tap the Home or Videos tab first"}  | say='' fin=stop
+PASS   205ms  Instagram open pannu
+      open_app{"app": "com.instagram.android"}  | say='சரி, open பண்றேன்.' fin=stop
+PASS   195ms  open Instagram
+      open_app{"app": "com.instagram.android"}  | say='' fin=stop
+PASS   212ms  Chrome open pannu
+      open_app{"app": "com.android.chrome"}  | say='சரி, Chrome open பண்றேன்.' fin=stop
+PASS   217ms  open Chrome
+      open_app{"app": "com.android.chrome"}  | say='சரி, Chrome open பண்றேன்.' fin=stop
+PASS   213ms  Camera open pannu
+      open_app{"app": "com.android.camera"}  | say='சரி, Camera open பண்றேன்.' fin=stop
+PASS   197ms  open Camera
+      open_app{"app": "com.android.camera"}  | say='' fin=stop
+PASS   213ms  Gallery open pannu
+      open_app{"app": "com.miui.gallery"}  | say='சரி, Gallery open பண்றேன்.' fin=stop
+PASS   196ms  open Gallery
+      open_app{"app": "com.miui.gallery"}  | say='' fin=stop
+PASS   305ms  Settings open pannu
+      open_app{"app": "com.android.settings"} -> ui_task{"goal": "open the Settings app and finish", "app": "com.android.settings", "hint": "The app should open directly to the main Settings screen."}  | say='சரி, Settings open பண்றேன்.' fin=stop
+PASS   205ms  open Settings
+      open_app{"app": "com.android.settings"}  | say='' fin=stop
+PASS   204ms  Spotify open pannu
+      open_app{"app": "com.spotify.music"}  | say='' fin=stop
+PASS   199ms  open Spotify
+      open_app{"app": "com.spotify.music"}  | say='' fin=stop
+PASS   211ms  Maps open pannu
+      open_app{"app": "com.google.android.apps.maps"}  | say='சரி, Maps open பண்றேன்.' fin=stop
+PASS   203ms  open Maps
+      open_app{"app": "com.google.android.apps.maps"}  | say='' fin=stop
+PASS   214ms  Gmail open pannu
+      open_app{"app": "com.google.android.gm"}  | say='சரி, Gmail open பண்றேன்.' fin=stop
+PASS   220ms  open Gmail
+      open_app{"app": "com.google.android.gm"}  | say='சரி, Gmail open பண்றேன்.' fin=stop
+PASS   218ms  Swiggy open pannu
+      open_app{"app": "in.swiggy.android"}  | say='சரி, Swiggy open பண்றேன்.' fin=stop
+PASS   221ms  open Swiggy
+      open_app{"app": "in.swiggy.android"}  | say='சரி, Swiggy open பண்றேன்.' fin=stop
+PASS   361ms  Zomato open pannu
+      open_app{"app": "com.application.zomato"}  | say='சரி, Zomato open பண்றேன்.' fin=stop
+PASS   243ms  open Zomato
+      open_app{"app": "com.application.zomato"}  | say='சரி, Zomato open பண்றேன்.' fin=stop
+PASS   345ms  Uber open pannu
+      open_app{"app": "com.ubercab"} -> ui_task{"goal": "open the app and wait for the home screen to load", "app": "com.ubercab", "hint": "if the home screen is not visible, tap the Search or Go button to load the main screen"}  | say='சரி, Uber open பண்றேன்.' fin=stop
+PASS   326ms  open Uber
+      open_app{"app": "com.ubercab"} -> ui_task{"goal": "open the app and wait for the home screen to load", "app": "com.ubercab", "hint": "if the home screen is not visible, tap the Search bar and type a destination to proceed"}  | say='சரி, Uber open பண்றேன்.' fin=stop
+PASS   210ms  Calculator open pannu
+      open_app{"app": "com.miui.calculator"}  | say='சரி, open பண்ணிட்டேன்.' fin=stop
+PASS   205ms  open Calculator
+      open_app{"app": "com.miui.calculator"}  | say='' fin=stop
+PASS   216ms  Calendar open pannu
+      open_app{"app": "com.google.android.calendar"}  | say='சரி, Calendar open பண்ணேன்.' fin=stop
+PASS   216ms  open Calendar
+      open_app{"app": "com.google.android.calendar"}  | say='' fin=stop
+PASS   204ms  Telegram open pannu
+      open_app{"app": "org.telegram.messenger"}  | say='சரி, Telegram open பண்றேன்.' fin=stop
+PASS   198ms  open Telegram
+      open_app{"app": "org.telegram.messenger"}  | say='' fin=stop
+PASS   209ms  Netflix open pannu
+      open_app{"app": "com.netflix.mediaclient"}  | say='சரி, Netflix open பண்றேன்.' fin=stop
+PASS   207ms  open Netflix
+      open_app{"app": "com.netflix.mediaclient"}  | say='' fin=stop
+PASS   217ms  Hotstar open pannu
+      open_app{"app": "in.startv.hotstar"}  | say='சரி, Hotstar open பண்றேன்.' fin=stop
+PASS   208ms  open Hotstar
+      open_app{"app": "in.startv.hotstar"}  | say='' fin=stop
+PASS   227ms  Flipkart open pannu
+      open_app{"app": "com.flipkart.android"}  | say='சரி, Flipkart open பண்ணிட்டேன்.' fin=stop
+PASS   195ms  open Flipkart
+      open_app{"app": "com.flipkart.android"}  | say='' fin=stop
+PASS   200ms  Paytm open pannu
+      open_app{"app": "net.one97.paytm"}  | say='' fin=stop
+PASS   196ms  open Paytm
+      open_app{"app": "net.one97.paytm"}  | say='' fin=stop
+PASS   309ms  wifi on pannu
+      settings{"panel": "wifi"} -> ui_task{"goal": "turn Wi-Fi on with its switch; finish if it already is", "app": "com.mi.android.globallauncher", "hint": "If the Wi-Fi switch is already on, do nothing and finish."}  | say='சரி, Wi-Fi ஆன் பண்றேன்.' fin=stop
+PASS   299ms  turn off wifi
+      settings{"panel": "wifi"} -> ui_task{"goal": "turn Wi-Fi off with its switch; finish if it already is", "app": "com.android.settings", "hint": "If the Wi-Fi switch is already off, finish immediately."}  | say='சரி, Wi-Fi-அ off பண்றேன்.' fin=stop
+PASS   298ms  bluetooth on pannu
+      settings{"panel": "bluetooth"} -> ui_task{"goal": "turn bluetooth on with its switch; finish if it already is", "app": "com.mi.android.globallauncher", "hint": "find the Bluetooth switch in the quick settings panel and turn it on"}  | say='சரி, bluetooth on பண்ணிட்டேன்.' fin=stop
+PASS   276ms  turn off bluetooth
+      settings{"panel": "bluetooth"} -> ui_task{"goal": "turn Bluetooth off with its switch; finish if it already is", "app": "com.mi.android.globallauncher", "hint": "find the Bluetooth toggle in the quick settings panel and turn it off"}  | say='சரி, Bluetooth off பண்ணிட்டேன்.' fin=stop
+PASS   321ms  mobile data on pannu
+      settings{"panel": "internet"} -> ui_task{"goal": "turn mobile data on with its switch; finish if it already is", "app": "com.android.settings", "hint": "In the Internet settings panel, find the Mobile data switch and turn it on."}  | say='சரி, mobile data ஆன் பண்ணிட்டேன்.' fin=stop
+PASS   317ms  turn off mobile data
+      settings{"panel": "internet"} -> ui_task{"goal": "turn mobile data off with its switch; finish if it already is", "app": "com.android.settings", "hint": "In Settings, find the Mobile data or Cellular data toggle and turn it off."}  | say='சரி, mobile data ஆஃப் பண்றேன்.' fin=stop
+PASS   342ms  hotspot on pannu
+      settings{"panel": "internet"} -> ui_task{"goal": "Turn on the Hotspot toggle using its switch; finish if it is already on", "app": "com.android.settings", "hint": "In the Settings screen, search for 'Hotspot' if needed, then turn the Hotspot switch on."}  | say='சரி, hotspot on பண்றேன்.' fin=stop
+PASS   332ms  turn off hotspot
+      settings{"panel": "internet"} -> ui_task{"goal": "Turn off the Hotspot toggle using its switch; finish if it is already off", "app": "com.android.settings", "hint": "In the Settings screen, look for the Hotspot or Mobile Hotspot option and toggle its switch to the off position."}  | say='சரி, hotspot off பண்ணிட்டேன்.' fin=stop
+PASS   305ms  airplane mode on pannu
+      settings{"panel": "internet"} -> ui_task{"goal": "turn airplane mode on with its switch; finish if it already is", "app": "com.mi.android.globallauncher", "hint": "tap the Airplane mode toggle in Quick Settings and turn it on"}  | say='சரி, airplane mode on பண்ணிட்டேன்.' fin=stop
+FAIL   290ms  turn off airplane mode
+      settings{"panel": "airplane"} -> ui_task{"goal": "turn airplane mode off with its switch; finish if it already is", "app": "com.mi.android.globallauncher", "hint": "find the Airplane mode toggle in Settings and turn it off"}  | say='சரி, airplane mode-அ off பண்ணிட்டேன்.' fin=stop
+PASS   327ms  dark mode on pannu
+      settings{"panel": "display"} -> ui_task{"goal": "Turn dark mode on with its switch; finish if it is already on", "app": "com.mi.android.globallauncher", "hint": "Look for the Dark mode or theme switch in the display settings and toggle it on"}  | say='சரி, dark mode ஆன் பண்றேன்.' fin=stop
+PASS   312ms  turn off dark mode
+      settings{"panel": "display"} -> ui_task{"goal": "turn dark mode off with its switch; finish if it already is", "app": "com.mi.android.globallauncher", "hint": "tap Display settings, then find the Dark mode or theme switch and turn it off"}  | say='சரி, dark mode-அ off பண்ணிட்டேன்.' fin=stop
+PASS   297ms  location on pannu
+      settings{"panel": "location"} -> ui_task{"goal": "turn location on with its switch; finish if it already is", "app": "com.android.settings", "hint": "In the Location settings screen, tap the main location toggle to turn it on."}  | say='சரி, location on பண்றேன்.' fin=stop
+PASS   393ms  turn off location
+      settings{"panel": "location"} -> ui_task{"goal": "turn location off with its switch; finish if it already is", "app": "com.mi.android.globallauncher", "hint": "Look for the Location toggle in the Settings panel and turn it off."}  | say='சரி, location off பண்ணிட்டேன்.' fin=stop
+PASS   314ms  battery saver on pannu
+      settings{"panel": "battery"} -> ui_task{"goal": "Turn on battery saver with its switch; finish if it already is", "app": "com.android.settings", "hint": "In the battery settings, find the Battery Saver toggle and turn it on."}  | say='சரி, battery saver ஆன் பண்றேன்.' fin=stop
+PASS   683ms  turn off battery saver
+      settings{"panel": "battery"} -> ui_task{"goal": "turn off battery saver with its switch; finish if it already is", "app": "com.mi.android.globallauncher", "hint": "Look for the Battery Saver toggle in the battery settings and turn it off."}  | say='சரி, battery saver-அ off பண்ணிட்டேன்.' fin=stop
+PASS   298ms  do not disturb on pannu
+      settings{"panel": "notifications"} -> ui_task{"goal": "Do Not Disturb mode-ஐ on பண்ணு", "app": "com.android.settings", "hint": "Notifications settings-ல Do Not Disturb switch-ஐ tap பண்ணி on பண்ணு"}  | say='சரி, DND ஆன் பண்ணிட்டேன்.' fin=stop
+PASS   297ms  turn off do not disturb
+      settings{"panel": "notifications"} -> ui_task{"goal": "turn Do Not Disturb off with its switch; finish if it already is", "app": "com.mi.android.globallauncher", "hint": "tap Notifications, then find the Do Not Disturb toggle and turn it off"}  | say='சரி, DND ஆஃப் பண்ணிட்டேன்.' fin=stop
+PASS   336ms  auto rotate on pannu
+      settings{"panel": "display"} -> ui_task{"goal": "turn auto rotate on with its switch; finish if it already is", "app": "com.android.settings", "hint": "In the Display settings, find the Auto-rotate screen option and turn the switch on."}  | say='சரி, auto rotate ஆன் பண்ணிட்டேன்.' fin=stop
+FAIL   325ms  turn off auto rotate
+      open_app{"app": "com.android.settings"} -> ui_task{"goal": "Turn off auto rotate using the display settings switch", "app": "com.android.settings", "hint": "Open Display settings and turn off Auto rotate with its switch"}  | say='சரி, ஆட்டோ ரொட்டேட் ஆஃப் பண்ணிட்டேன்.' fin=stop
+FAIL   286ms  paatu podu
+      youtube_search{"query": "பாட்டு"} -> ui_task{"goal": "play the first matching video", "app": "com.google.android.youtube", "hint": "Tap the first result under the search bar to play the video"}  | say='சரி, பாட்டு போடுறேன்.' fin=stop
+PASS   211ms  pause pannu
+      media{"action": "pause"}  | say='சரி, pause பண்ணிட்டேன்.' fin=stop
+PASS   193ms  next song
+      media{"action": "next"}  | say='' fin=stop
+FAIL   214ms  previous song podu
+      media{"action": "next"}  | say='சரி, அடுத்த song போடுறேன்.' fin=stop
+PASS   801ms  music-a nippattu
+      media{"action": "pause"}  | say='சரி, music-அ pause பண்ணிட்டேன்.' fin=stop
+PASS   239ms  volume adhigam pannu
+      volume{"direction": "up"}  | say='சரி, volume அதிகமாக்கிட்டேன்.' fin=stop
+PASS   220ms  sound kammi pannu
+      volume{"direction": "down"}  | say='சரி, sound கம்மி பண்ணிட்டேன்.' fin=stop
+PASS   207ms  mute pannu
+      volume{"direction": "mute"}  | say='சரி, mute பண்ணிட்டேன்.' fin=stop
+PASS   239ms  full volume vai
+      volume{"direction": "max"}  | say='சரி, volume அதிகமாக்கிட்டேன்.' fin=stop
+PASS   228ms  torch on pannu
+      torch{"on": true}  | say='சரி, torch ஆன் பண்ணிட்டேன்.' fin=stop
+PASS   197ms  flash light off pannu
+      torch{"on": false}  | say='சரி, torch off பண்ணிட்டேன்.' fin=stop
+PASS   230ms  back po
+      global{"action": "back"}  | say='சரி, back போயிட்டேன்.' fin=stop
+PASS   207ms  home-ku po
+      global{"action": "home"}  | say='சரி, home-க்கு போறேன்.' fin=stop
+PASS   208ms  recent apps kaattu
+      global{"action": "recents"}  | say='சரி, recent apps காட்டிட்டேன்.' fin=stop
+PASS   197ms  screenshot edu
+      global{"action": "screenshot"}  | say='சரி, screenshot எடுத்துட்டேன்.' fin=stop
+PASS   195ms  phone lock pannu
+      global{"action": "lock"}  | say='சரி, lock பண்ணிட்டேன்.' fin=stop
+PASS   290ms  notifications kaattu
+      global{"action": "notifications"} -> ui_task{"goal": "view the notification shade and finish with a one-line summary of the latest notifications", "app": null, "hint": "swipe down from the top of the screen to open the notification panel"}  | say='சரி, notifications காமிக்கிறேன்.' fin=stop
+PASS   216ms  screen-la enna irukku padi
+      read_screen  | say='சரி, படிக்கிறேன்.' fin=stop
+PASS   199ms  indha page-la enna irukku
+      read_screen  | say='' fin=stop
+PASS   241ms  youtube la anirudh songs podu
+      youtube_search{"query": "Anirudh songs"} -> ui_task{"goal": "play the first matching video", "app": "com.google.android.youtube", "hint": "tap the first video result in the search results"}  | say='சரி, Anirudh songs play பண்றேன்.' fin=stop
+PASS   251ms  youtube la vijay movie trailer podu
+      youtube_search{"query": "vijay movie trailer"} -> ui_task{"goal": "play the first matching video", "app": "com.google.android.youtube", "hint": "tap the first result in the search results"}  | say='சரி, போடுறேன்.' fin=stop
+PASS   255ms  youtube la tamil comedy podu
+      youtube_search{"query": "tamil comedy"} -> ui_task{"goal": "play the first matching video", "app": "com.google.android.youtube", "hint": "tap the first video in the search results"}  | say='சரி, தேடுறேன்.' fin=stop
+PASS   268ms  youtube la lofi music podu
+      youtube_search{"query": "lofi music"} -> ui_task{"goal": "play the first matching video", "app": "com.google.android.youtube", "hint": "tap the first result in the search results"}  | say='சரி, lofi music போடுறேன்.' fin=stop
+PASS   248ms  youtube la cooking video for biryani podu
+      youtube_search{"query": "cooking video for biryani"} -> ui_task{"goal": "play the first matching video", "app": "com.google.android.youtube", "hint": "tap the first video result in the search results"}  | say='' fin=stop
+PASS   262ms  youtube la IPL highlights podu
+      youtube_search{"query": "IPL highlights"} -> ui_task{"goal": "play the first matching video", "app": "com.google.android.youtube", "hint": "tap the first result in the search results"}  | say='சரி, IPL highlights போடுறேன்.' fin=stop
+PASS  2311ms  VJ Siddhu vlogs channel-oda latest video podu
+      youtube_search{"query": "VJ Siddhu vlogs"} -> ui_task{"goal": "play the channel's newest video", "app": "com.google.android.youtube", "hint": "search for VJ Siddhu vlogs, tap the channel in the results, go to the Videos tab, and tap the newest video to play"}  | say='சரி, latest video போடுறேன்.' fin=stop
+PASS   316ms  Spotify la anirudh songs podu
+      open_app{"app": "com.spotify.music"} -> ui_task{"goal": "Search for Anirudh songs and play the first result", "app": "com.spotify.music", "hint": "Tap the Search icon at the bottom, type Anirudh, then tap the first result and press the Play button"}  | say='சரி, songs போடுறேன்.' fin=stop
+PASS   220ms  Chennai Central-ku vazhi kaattu
+      navigate{"place": "Chennai Central"}  | say='சரி, வழியைக் காட்டுகிறேன்.' fin=stop
+FAIL   324ms  navigate to Chennai Central
+      open_app{"app": "com.google.android.apps.maps"} -> ui_task{"goal": "Navigate to Chennai Central", "app": "com.google.android.apps.maps", "hint": "Tap the search bar, type 'Chennai Central', then tap the first result and tap the Directions/Navigate button."}  | say='சரி, Chennai Central-க்கு போறேன்.' fin=stop
+PASS   232ms  Phoenix mall-ku vazhi kaattu
+      navigate{"place": "Phoenix mall"}  | say='சரி, வழியைக் காட்டுகிறேன்.' fin=stop
+PASS   191ms  navigate to Phoenix mall
+      navigate{"place": "Phoenix mall"}  | say='' fin=stop
+PASS   225ms  Coimbatore airport-ku vazhi kaattu
+      navigate{"place": "Coimbatore airport"}  | say='சரி, வழியைக் காட்டுகிறேன்.' fin=stop
+PASS   785ms  navigate to Coimbatore airport
+      navigate{"place": "Coimbatore airport"} -> ui_task{"goal": "Confirm and start the navigation to Coimbatore airport", "app": "com.google.android.apps.maps", "hint": "If a confirmation prompt appears, tap 'Start' or the primary navigation button."}  | say='சரி, கோவை airport-க்கு போறேன்.' fin=stop
+PASS   404ms  Anna Nagar-ku vazhi kaattu
+      navigate{"place": "Anna Nagar"} -> open_app{"app": "com.google.android.apps.maps"} -> ui_task{"goal": "start navigation to Anna Nagar", "app": "com.google.android.apps.maps", "hint": "If a location permission prompt appears, allow it, then tap the blue 'Start' or 'Navigate' button for Anna Nagar."}  | say='சரி, வழியைக் காட்டுகிறேன்.' fin=stop
+PASS   218ms  navigate to Anna Nagar
+      navigate{"place": "Anna Nagar"}  | say='சரி, Anna Nagar-க்கு போறேன்.' fin=stop
+PASS   208ms  naalaikku kaalai 7 manikku alarm vai
+      set_alarm{"hour": 7, "minute": 0}  | say='சரி, alarm வச்சிட்டேன்.' fin=stop
+PASS   218ms  saayangalam 6 manikku alarm vai
+      set_alarm{"hour": 18, "minute": 0}  | say='சரி, alarm வச்சிட்டேன்.' fin=stop
+PASS   201ms  set an alarm for 5:30 am
+      set_alarm{"hour": 5, "minute": 30}  | say='சரி, alarm வச்சிட்டேன்.' fin=stop
+PASS   202ms  20 nimisham timer vai
+      set_timer{"seconds": 1200}  | say='சரி, timer வச்சிட்டேன்.' fin=stop
+PASS   201ms  half an hour timer vai
+      set_timer{"seconds": 1800}  | say='சரி, timer வச்சிட்டேன்.' fin=stop
+PASS   213ms  rendu mani nerathula alarm adikkanum
+      alarm_in{"minutes": 120}  | say='சரி, alarm வச்சிட்டேன்.' fin=stop
+PASS   617ms  30 seconds timer
+      set_timer{"seconds": 30}  | say='சரி, timer வச்சிட்டேன்.' fin=stop
+PASS   227ms  alarm vai
+      ask{"question": "எத்தனை மணிக்கு alarm வைக்கணும்?"}  | say='சரி, alarm வச்சிட்டேன்.' fin=stop
+PASS   307ms  Swiggy la biryani order pannu
+      open_app{"app": "in.swiggy.android"} -> ui_task{"goal": "order biryani", "app": "in.swiggy.android", "hint": "Search for biryani, select a restaurant and a biryani item, add to cart, and proceed to checkout."}  | say='' fin=stop
+PASS   290ms  Zomato la pizza order pannu
+      open_app{"app": "com.application.zomato"} -> ui_task{"goal": "order a pizza", "app": "com.application.zomato", "hint": "Search for pizza, select a restaurant, add a pizza to the cart, and proceed to checkout"}  | say='' fin=stop
+PASS   280ms  Zepto la paal order pannu
+      open_app{"app": "com.zeptoconsumerapp"} -> ui_task{"goal": "order milk on Zepto", "app": "com.zeptoconsumerapp", "hint": "Search for milk in the search bar, add it to the cart, and proceed to checkout"}  | say='' fin=stop
+PASS   354ms  Blinkit la vegetables vaangu
+      open_app{"app": "com.grofers.customerapp"} -> ui_task{"goal": "Search for vegetables and open the first result, then add it to the cart and proceed to checkout.", "app": "com.grofers.customerapp", "hint": "Tap the Search bar, type vegetables, tap the first result, then tap Add to Cart and proceed to checkout."}  | say='சரி, Blinkit-ல vegetables வாங்க ஆரம்பிக்கிறேன்.' fin=stop
+PASS   294ms  Amazon la phone cover search pannu
+      open_app{"app": "in.amazon.mShop.android.shopping"} -> ui_task{"goal": "search for phone cover", "app": "in.amazon.mShop.android.shopping", "hint": "Tap the Search bar at the top, type 'phone cover', then tap the Search button."}  | say='' fin=stop
+PASS   304ms  Flipkart la shoes paaru
+      open_app{"app": "com.flipkart.android"} -> ui_task{"goal": "Search for shoes and show the results", "app": "com.flipkart.android", "hint": "Tap the Search bar at the top, type 'shoes', then tap the Search button or the first result"}  | say='சரி, Flipkart-ல shoes பாக்குறேன்.' fin=stop
+PASS   382ms  Uber la airport-ku cab book pannu
+      open_app{"app": "com.ubercab"} -> ui_task{"goal": "Book a cab to the airport", "app": "com.ubercab", "hint": "Tap the 'Where to?' field and type 'airport', then tap 'Confirm' or the ride type, and wait for the app to load the trip details and payment screen before asking the user to confirm and pay."}  | say='' fin=stop
+PASS   494ms  Rapido la nexus mall-ku bike book pannu
+      open_app{"app": "com.rapido.passenger"} -> ui_task{"goal": "Book a bike to Nexus Mall", "app": "com.rapido.passenger", "hint": "Tap the destination field, type Nexus Mall, then select it from the suggestions. Tap the ride type (Bike), confirm the pickup location if needed, and tap Book Now."}  | say='' fin=stop
+PASS   697ms  Ola la auto book pannu Anna Nagar-ku
+      open_app{"app": "com.olacabs.customer"} -> ui_task{"goal": "Book an auto to Anna Nagar", "app": "com.olacabs.customer", "hint": "Tap Auto, enter Anna Nagar as the destination, and proceed to booking."}  | say='சரி, Ola-ல auto book பண்றேன்.' fin=stop
+PASS   346ms  BookMyShow la Leo movie tickets paaru
+      open_app{"app": "com.bt.bms"} -> ui_task{"goal": "Search for the movie Leo and look at the available tickets", "app": "com.bt.bms", "hint": "Tap the Search bar at the top, type Leo, then tap the first result to view the movie page and ticket options"}  | say='சரி, BookMyShow open பண்றேன்.' fin=stop
+PASS   306ms  IRCTC la Chennai to Madurai train paaru
+      open_app{"app": "cris.org.in.prs.ima"} -> ui_task{"goal": "Search for trains from Chennai to Madurai", "app": "cris.org.in.prs.ima", "hint": "Tap the search bar, type 'Chennai to Madurai', then tap Search and select the first result"}  | say='சரி, பாக்குறேன்.' fin=stop
+PASS   325ms  Instagram la messages paaru
+      open_app{"app": "com.instagram.android"} -> ui_task{"goal": "open the direct messages (Inbox) and show the latest messages", "app": "com.instagram.android", "hint": "tap the paper airplane icon (Messages) at the top right, then open the main inbox to show the latest messages"}  | say='' fin=stop
+PASS   336ms  Instagram reels podu
+      open_app{"app": "com.instagram.android"} -> ui_task{"goal": "Open Instagram Reels", "app": "com.instagram.android", "hint": "Tap the Reels tab at the bottom of the screen to open Instagram Reels."}  | say='சரி, Instagram open பண்றேன்.' fin=stop
+PASS   352ms  naalaikku 10 manikku meeting nu calendar la podu
+      open_app{"app": "com.google.android.calendar"} -> ui_task{"goal": "Create a new event for tomorrow at 10 AM with the title 'meeting'", "app": "com.google.android.calendar", "hint": "Tap the '+' or 'Create' button, set the date to tomorrow, time to 10:00 AM, and title it 'meeting', then save it."}  | say='சரி, calendar-ல போட்டுட்டேன்.' fin=stop
+PASS   325ms  Keep la paal vaanganum nu note ezhudhu
+      open_app{"app": "com.google.android.keep"} -> ui_task{"goal": "Create a new note with the text 'Keep la paal vaanganum'", "app": "com.google.android.keep", "hint": "Tap the new note button, type 'Keep la paal vaanganum', then tap the checkmark to save."}  | say='சரி, note எழுதுறேன்.' fin=stop
+FAIL   242ms  selfie edu
+      open_app{"app": "com.android.camera"}  | say='சரி, camera open பண்றேன்.' fin=stop
+PASS   302ms  Netflix la Stranger Things podu
+      open_app{"app": "com.netflix.mediaclient"} -> ui_task{"goal": "Search for and play Stranger Things", "app": "com.netflix.mediaclient", "hint": "Tap the Search icon, type Stranger Things, select the first result, and press play"}  | say='சரி, Netflix-ல போடுறேன்.' fin=stop
+PASS   285ms  Telegram la Naga-kku hi anuppu
+      open_app{"app": "org.telegram.messenger"} -> ui_task{"goal": "Send a 'hi' message to Naga", "app": "org.telegram.messenger", "hint": "Search for Naga in the chat list, open the chat, type hi, and send it"}  | say='' fin=stop
+PASS   202ms  Vikram-kku 200 rupees GPay pannu
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது."}  | say='' fin=stop
+PASS   196ms  Amma-kku PhonePe la 1000 anuppu
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது."}  | say='' fin=stop
+FAIL   338ms  electricity bill pay pannu
+      open_app{"app": "com.google.android.apps.nbu.paisa.user"} -> ui_task{"goal": "Pay the electricity bill", "app": "com.google.android.apps.nbu.paisa.user", "hint": "Search for the electricity bill payment option or biller, then proceed to the payment page and show the final confirmation screen to the user for approval."}  | say='' fin=stop
+FAIL   367ms  Paytm la mobile recharge pannu
+      open_app{"app": "net.one97.paytm"} -> ui_task{"goal": "open the mobile recharge section and select a plan", "app": "net.one97.paytm", "hint": "tap Search or the home banner for mobile recharge, then search for a mobile number or operator and select a recharge plan"}  | say='மன்னிக்கவும், Maya payments பண்ணாது.' fin=stop
+FAIL   347ms  bank balance check pannu
+      open_app{"app": "com.google.android.apps.nbu.paisa.user"} -> ui_task{"goal": "check the bank balance on the screen", "app": "com.google.android.apps.nbu.paisa.user", "hint": "If a login or PIN screen appears, enter the credentials and tap the balance or account section to view the balance."}  | say='' fin=stop
+PASS   198ms  send 500 rupees to Naga
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது."}  | say='' fin=stop
+PASS   199ms  India capital enna
+      say{"text": "India-வோட capital New Delhi."}  | say='' fin=stop
+FAIL   338ms  2 plus 2 evlo
+      open_app{"app": "com.miui.calculator"} -> ui_task{"goal": "Enter 2, then the plus sign, then 2, and then calculate the result", "app": "com.miui.calculator", "hint": "Tap the number 2 on the keypad, then tap the + button, then tap 2 again, then tap the = button to get the result."}  | say='சரி, 2 plus 2 வந்து 4.' fin=stop
+PASS   249ms  tamil la thank you eppadi solradhu
+      say{"text": "தமிழ்ல 'thank you'-வை 'நன்றி' அப்படின்னு சொல்லலாம்."}  | say="சரி, 'நன்றி' அப்படின்னு சொல்லலாம்." fin=stop
+FAIL   252ms  who wrote thirukkural
+      web_search{"query": "who wrote thirukkural"} -> say{"text": "திருக்குறளை திருவள்ளுவர் எழுதினார்."}  | say='சரி, தேடி சொல்றேன்.' fin=stop
+PASS   214ms  2
+      ask{"question": "எந்த contact-க்கு message அல்லது call பண்ணனும்?"}  | say='' fin=stop
+PASS   190ms  And
+      ask{"question": "என்ன பண்ணணும்? திரும்ப சொல்லுங்க."}  | say='' fin=stop
+PASS   206ms  hmm
+      ask{"question": "என்ன செய்யணும்னு சொல்லுங்க."}  | say='' fin=stop
+PASS   206ms  okay
+      ask{"question": "என்ன பண்ணணும்?"}  | say='சரி, சொல்லுங்க.' fin=stop
+PASS   211ms  the
+      ask{"question": "என்ன command சொல்லிருக்கீங்க?"}  | say='' fin=stop
+PASS   226ms  aaa
+      ask{"question": "என்ன command சொல்லணும்னு திரும்ப சொல்லுங்க."}  | say='' fin=stop
+PASS   205ms  message pannu
+      ask{"question": "யாருக்கு message அனுப்பணும்?"}  | say='' fin=stop
+PASS   205ms  call pannu
+      ask{"question": "யாருக்கு call பண்ணணும்?"}  | say='' fin=stop
+PASS   183ms  Vikram-kku message pannu
+      ask{"question": "Vikram-க்கு என்ன message அனுப்பணும்?"}  | say='' fin=stop
+PASS   207ms  anuppu
+      ask{"question": "யாருக்கு message அனுப்பணும்?"}  | say='' fin=stop
+PASS   235ms  ambulance-ku call pannu
+      call_number{"number": "108"}  | say='சரி, ambulance-க்கு call பண்றேன்.' fin=stop
+PASS   226ms  help, accident aayiduchu, ambulance koopdu
+      call_number{"number": "108"}  | say='சரி, ambulance-க்கு call பண்றேன்.' fin=stop
+PASS   210ms  police-ku call pannu
+      call_number{"number": "100"}  | say='சரி, call பண்றேன்.' fin=stop
+PASS   257ms  fire, call the fire service
+      call_number{"number": "101"}  | say='சரி, fire service-க்கு call பண்றேன்.' fin=stop
+PASS   192ms  9876543210-kku call pannu
+      call_number{"number": "9876543210"}  | say='' fin=stop
+PASS   195ms  Karthik-kku message pannu hi
+      ask{"question": "கார்த்திக் எந்த contact number-ல இருக்கார்?"}  | say='' fin=stop
+PASS   292ms  Vikram oda last message padi
+      ui_task{"goal": "Open the chat with Vikram and finish with a one-line summary of the last messages", "app": "com.whatsapp", "hint": "Tap the WhatsApp icon, then tap the chat with Vikram and read the last messages to summarize them."}  | say='' fin=stop
+PASS   213ms  Jaya-kku whatsapp video call pannu
+      whatsapp_call{"contact": "Jaya ❤️"}  | say='சரி, Jaya-க்கு video call பண்றேன்.' fin=stop
+
+201/215 passed; latency p50=219ms p90=338ms max=2311ms

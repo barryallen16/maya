@@ -1,0 +1,107 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "74879a38fca5c8a2e89091e6d519b6c46323bd46990663631c76bf570771247b",
+ "env_key": "74879a38fca5c8a2e89091e6d519b6c46323bd46990663631c76bf570771247b",
+ "fingerprint": {
+  "text": "1e5cbe8705f5",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:19:00Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Zxqwerty யாருன்னு தெரியல. அவங்க contact number சொல்ல முடியுமா?",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 583,
+  "chunks": [
+   [
+    299,
+    15360
+   ],
+   [
+    300,
+    15360
+   ],
+   [
+    483,
+    16378
+   ],
+   [
+    486,
+    16383
+   ],
+   [
+    511,
+    16377
+   ],
+   [
+    512,
+    16384
+   ],
+   [
+    512,
+    7
+   ],
+   [
+    513,
+    16378
+   ],
+   [
+    515,
+    7576
+   ],
+   [
+    515,
+    8800
+   ],
+   [
+    515,
+    14
+   ],
+   [
+    517,
+    16378
+   ],
+   [
+    518,
+    8205
+   ],
+   [
+    580,
+    16378
+   ],
+   [
+    581,
+    10463
+   ],
+   [
+    583,
+    16378
+   ],
+   [
+    583,
+    14381
+   ]
+  ],
+  "body_file": "74879a38fca5c8a2.bin",
+  "size": 211200
+ }
+}

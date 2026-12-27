@@ -1,0 +1,242 @@
+{
+ "about": "Planner commands for the starter cassettes. Contacts are the E2E bootstrap's seeded fake contacts; apps are the launchable apps of the maya-e2e emulator image (google_apis, Android 15). Only commands the exporter routes to the planner are recorded.",
+ "foreground": "com.google.android.apps.nexuslauncher",
+ "contacts": [
+  {
+   "name": "Jaya ❤️",
+   "number": "+91 90000 00001"
+  },
+  {
+   "name": "Jaya Akka",
+   "number": "+91 90000 00002"
+  },
+  {
+   "name": "Vikram",
+   "number": "+91 90000 00003"
+  },
+  {
+   "name": "Amma",
+   "number": "+91 90000 00004"
+  },
+  {
+   "name": "Appa",
+   "number": "+91 90000 00005"
+  },
+  {
+   "name": "Naga",
+   "number": "+91 90000 00006"
+  },
+  {
+   "name": "Ravi Kumar Office",
+   "number": "+91 90000 00007"
+  }
+ ],
+ "apps": [
+  {
+   "label": "Camera",
+   "package": "com.android.camera2"
+  },
+  {
+   "label": "Chrome",
+   "package": "com.android.chrome"
+  },
+  {
+   "label": "Settings",
+   "package": "com.android.settings"
+  },
+  {
+   "label": "Drive",
+   "package": "com.google.android.apps.docs"
+  },
+  {
+   "label": "Maps",
+   "package": "com.google.android.apps.maps"
+  },
+  {
+   "label": "Messages",
+   "package": "com.google.android.apps.messaging"
+  },
+  {
+   "label": "Photos",
+   "package": "com.google.android.apps.photos"
+  },
+  {
+   "label": "Personal Safety",
+   "package": "com.google.android.apps.safetyhub"
+  },
+  {
+   "label": "YT Music",
+   "package": "com.google.android.apps.youtube.music"
+  },
+  {
+   "label": "Calendar",
+   "package": "com.google.android.calendar"
+  },
+  {
+   "label": "Contacts",
+   "package": "com.google.android.contacts"
+  },
+  {
+   "label": "Clock",
+   "package": "com.google.android.deskclock"
+  },
+  {
+   "label": "Phone",
+   "package": "com.google.android.dialer"
+  },
+  {
+   "label": "Files",
+   "package": "com.google.android.documentsui"
+  },
+  {
+   "label": "Gmail",
+   "package": "com.google.android.gm"
+  },
+  {
+   "label": "Google",
+   "package": "com.google.android.googlequicksearchbox"
+  },
+  {
+   "label": "YouTube",
+   "package": "com.google.android.youtube"
+  }
+ ],
+ "commands": [
+  {
+   "id": "jaya-late",
+   "say": "Jaya-kku message pannu naan late-aa varen"
+  },
+  {
+   "id": "amma-food",
+   "say": "Amma kitta sollu saapadu vendam nu"
+  },
+  {
+   "id": "vikram-late-en",
+   "say": "send a message to Vikram saying I will be late"
+  },
+  {
+   "id": "vikram-no-text",
+   "say": "Vikram-kku message pannu"
+  },
+  {
+   "id": "akka-birthday",
+   "say": "Jaya Akka-kku happy birthday nu message anuppu"
+  },
+  {
+   "id": "ravi-meeting",
+   "say": "Ravi Kumar Office-kku message pannu meeting 4 manikku"
+  },
+  {
+   "id": "vikram-whatsapp-text",
+   "say": "WhatsApp la Vikram-kku naalaikku meet pannalam nu anuppu"
+  },
+  {
+   "id": "jaya-heart",
+   "say": "Jaya-kku ❤️ anuppu"
+  },
+  {
+   "id": "naga-video-call",
+   "say": "Naga-kku WhatsApp video call pannu"
+  },
+  {
+   "id": "appa-whatsapp-call",
+   "say": "Appa-kku WhatsApp call pannu"
+  },
+  {
+   "id": "read-messages",
+   "say": "read my messages"
+  },
+  {
+   "id": "vikram-said",
+   "say": "Vikram enna sonnaan"
+  },
+  {
+   "id": "reply-amma",
+   "say": "reply to Amma saying I am on the way"
+  },
+  {
+   "id": "youtube-ilaiyaraaja",
+   "say": "YouTube la Ilaiyaraaja songs podu"
+  },
+  {
+   "id": "ytmusic-rahman",
+   "say": "YT Music la AR Rahman songs podu"
+  },
+  {
+   "id": "route-central",
+   "say": "Chennai Central-ku vazhi kaattu"
+  },
+  {
+   "id": "petrol-nearby",
+   "say": "pakkathula petrol bunk enga irukku"
+  },
+  {
+   "id": "capital-question",
+   "say": "India capital enna"
+  },
+  {
+   "id": "joke",
+   "say": "oru joke sollu"
+  },
+  {
+   "id": "payment-refusal",
+   "say": "Amma-kku 500 rupees GPay pannu"
+  },
+  {
+   "id": "wifi-off",
+   "say": "wifi off pannu"
+  },
+  {
+   "id": "dark-mode",
+   "say": "dark mode on pannu"
+  },
+  {
+   "id": "selfie",
+   "say": "oru selfie edu"
+  },
+  {
+   "id": "web-weather",
+   "say": "Google la Chennai weather search pannu"
+  },
+  {
+   "id": "ambulance",
+   "say": "accident aayiduchu ambulance koopdu"
+  },
+  {
+   "id": "message-nobody",
+   "say": "message pannu"
+  },
+  {
+   "id": "fragment",
+   "say": "and"
+  },
+  {
+   "id": "chrome-cricket",
+   "say": "Chrome la cricket score paaru"
+  },
+  {
+   "id": "calendar-meetings",
+   "say": "naalaikku enna meeting irukku calendar la paaru"
+  },
+  {
+   "id": "office-traffic",
+   "say": "office poga evlo neram aagum"
+  },
+  {
+   "id": "photos-yesterday",
+   "say": "nethu edutha photos kaattu"
+  },
+  {
+   "id": "gmail-search",
+   "say": "Gmail la Ravi Kumar mail thedu"
+  },
+  {
+   "id": "route-check-direct",
+   "say": "call Vikram"
+  },
+  {
+   "id": "timer-check-quick",
+   "say": "5 nimisham timer vai"
+  }
+ ]
+}

@@ -1,0 +1,59 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "d6246098a0e7a54faaee0f5a60013cb6922a65e4bd600bdc40df6ebb60370c0f",
+ "env_key": "d6246098a0e7a54faaee0f5a60013cb6922a65e4bd600bdc40df6ebb60370c0f",
+ "fingerprint": {
+  "text": "7aa944d6fb1d",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:24:57Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "இன்னைக்கு புதன்கிழமை.",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 303,
+  "chunks": [
+   [
+    224,
+    15360
+   ],
+   [
+    228,
+    15360
+   ],
+   [
+    302,
+    16378
+   ],
+   [
+    303,
+    16384
+   ],
+   [
+    303,
+    13318
+   ]
+  ],
+  "body_file": "d6246098a0e7a54f.bin",
+  "size": 76800
+ }
+}

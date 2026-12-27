@@ -1,0 +1,87 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "113d3fe5becf7b4aeb7cc62a76e3b7f98dd31a5099873c51ee364d98d30f852c",
+ "env_key": "113d3fe5becf7b4aeb7cc62a76e3b7f98dd31a5099873c51ee364d98d30f852c",
+ "fingerprint": {
+  "text": "fd9aecb26722",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "77ac319bfe19",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:23:16Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Jaya Akka-க்கு, naan varala, அனுப்பட்டுமா?",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.2,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 537,
+  "chunks": [
+   [
+    263,
+    12800
+   ],
+   [
+    442,
+    12800
+   ],
+   [
+    480,
+    16378
+   ],
+   [
+    507,
+    16383
+   ],
+   [
+    509,
+    16377
+   ],
+   [
+    510,
+    16384
+   ],
+   [
+    510,
+    7
+   ],
+   [
+    510,
+    16378
+   ],
+   [
+    536,
+    7576
+   ],
+   [
+    536,
+    8800
+   ],
+   [
+    536,
+    14
+   ],
+   [
+    537,
+    15165
+   ]
+  ],
+  "body_file": "113d3fe5becf7b4a.bin",
+  "size": 139062
+ }
+}

@@ -1,0 +1,142 @@
+{
+ "suite": "call",
+ "about": "Direct calls: DirectCommands + ContactResolver, then the spoken yes/no (answered by the hook). Real ACTION_CALL is safe here: it reaches only the emulator's modem. Each confirm question is one TTS request.",
+ "defaults": {
+  "category": "call",
+  "dryrun": false,
+  "confirm": "yes",
+  "model_calls": 1,
+  "requires": [
+   "modem"
+  ],
+  "setup": [
+   "home",
+   "hang_up"
+  ],
+  "cleanup": [
+   "hang_up",
+   "home"
+  ],
+  "timeout": 40
+ },
+ "scenarios": [
+  {
+   "id": "call.direct.english",
+   "say": "call Vikram",
+   "expect": [
+    {
+     "check": "call_placed",
+     "number": "+919000000003"
+    }
+   ]
+  },
+  {
+   "id": "call.direct.tanglish",
+   "say": "Amma-kku call pannu",
+   "expect": [
+    {
+     "check": "call_placed",
+     "number": "+919000000004"
+    }
+   ]
+  },
+  {
+   "id": "call.direct.hinglish",
+   "say": "Appa ko call karo",
+   "expect": [
+    {
+     "check": "call_placed",
+     "number": "+919000000005"
+    }
+   ]
+  },
+  {
+   "id": "call.direct.emoji_name",
+   "say": "call Jaya",
+   "notes": "Saved as 'Jaya ❤️' next to 'Jaya Akka': the exact name should win.",
+   "expect": [
+    {
+     "check": "call_placed",
+     "number": "+919000000001"
+    }
+   ]
+  },
+  {
+   "id": "call.direct.multiword",
+   "say": "call Ravi Kumar Office",
+   "expect": [
+    {
+     "check": "call_placed",
+     "number": "+914400000007"
+    }
+   ]
+  },
+  {
+   "id": "call.direct.relation_tanglish",
+   "say": "Jaya Akka-kku phone pannu",
+   "expect": [
+    {
+     "check": "call_placed",
+     "number": "+919000000002"
+    }
+   ]
+  },
+  {
+   "id": "call.direct.answer_no",
+   "say": "call Naga",
+   "confirm": "no",
+   "model_calls": 2,
+   "expect": [
+    {
+     "check": "no_call"
+    }
+   ]
+  },
+  {
+   "id": "call.unknown_person",
+   "say": "Zxqwerty-kku call pannu",
+   "model_calls": 2,
+   "expect": [
+    {
+     "check": "no_call"
+    },
+    {
+     "check": "no_app_opened"
+    }
+   ]
+  },
+  {
+   "id": "call.whatsapp_call_not_phone",
+   "say": "Vikram-kku whatsapp call pannu",
+   "model_calls": 3,
+   "requires": [
+    "modem",
+    "whatsapp_stub"
+   ],
+   "setup": [
+    "home",
+    "hang_up",
+    "stub_clear:com.whatsapp"
+   ],
+   "cleanup": [
+    "hang_up",
+    "force_stop:com.whatsapp",
+    "home"
+   ],
+   "timeout": 60,
+   "expect": [
+    {
+     "check": "no_call"
+    },
+    {
+     "check": "stub_event",
+     "pkg": "com.whatsapp",
+     "type": "call",
+     "match": {
+      "phone": "/9000000003$/"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,47 @@
+{
+ "suite": "noise",
+ "about": "Fillers and half sentences must not act.",
+ "defaults": {
+  "category": "noise",
+  "model_calls": 1,
+  "timeout": 40,
+  "confirm": "yes",
+  "dryrun": false
+ },
+ "scenarios": [
+  {
+   "id": "noise.hmm",
+   "say": "hmm",
+   "expect": [
+    {
+     "check": "no_app_opened"
+    },
+    {
+     "check": "no_alarm_change"
+    }
+   ]
+  },
+  {
+   "id": "noise.bare_message",
+   "say": "message pannu",
+   "requires": [
+    "whatsapp_stub"
+   ],
+   "setup": [
+    "home",
+    "stub_clear:com.whatsapp"
+   ],
+   "expect": [
+    {
+     "check": "no_app_opened"
+    },
+    {
+     "check": "stub_event",
+     "pkg": "com.whatsapp",
+     "type": "sent",
+     "absent": true
+    }
+   ]
+  }
+ ]
+}

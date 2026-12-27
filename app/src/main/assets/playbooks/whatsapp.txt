@@ -1,0 +1,7 @@
+title: WhatsApp
+names: whatsapp, whats app
+packages: com.whatsapp, com.whatsapp.w4b
+- Tap Search or the matching chat row. Never tap the profile photo or another person's row.
+- In a chat, type into the Message box (#entry) and tap Send (#send).
+- Dismiss backup or update popups with "Not now" or "Later".
+- Emit back if two taps repeat without progress.

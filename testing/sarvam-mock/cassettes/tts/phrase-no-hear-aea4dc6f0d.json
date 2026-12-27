@@ -1,0 +1,35 @@
+{
+ "schema": 1,
+ "group": "tts",
+ "label": "phrase no_hear",
+ "key": "aea4dc6f0d4c3dbc464d968a6292ab89e59b217d84f4a457d8168d15efa00e0f",
+ "env_key": "aea4dc6f0d4c3dbc464d968a6292ab89e59b217d84f4a457d8168d15efa00e0f",
+ "fingerprint": {
+  "text": "75426973f4af",
+  "target_language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T16:10:43Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech",
+  "json": {
+   "text": "புரியல, திரும்ப சொல்லுங்க.",
+   "target_language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.0,
+   "speech_sample_rate": 24000,
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 478,
+  "body_file": "phrase-no-hear-aea4dc6f0d.bin",
+  "size": 112776
+ }
+}

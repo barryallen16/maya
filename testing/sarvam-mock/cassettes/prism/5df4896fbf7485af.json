@@ -1,0 +1,52 @@
+{
+ "schema": 1,
+ "group": "prism",
+ "label": null,
+ "key": "5df4896fbf7485af5276b56b6b09c213f01cddd43911571cad56af966b985701",
+ "env_key": "5df4896fbf7485af5276b56b6b09c213f01cddd43911571cad56af966b985701",
+ "fingerprint": {
+  "model": "a612c8c6dc1a",
+  "state": "643dab1e230e",
+  "questions": "e30ffb79ee78"
+ },
+ "recorded_at": "2026-12-26T18:26:08Z",
+ "request": {
+  "method": "POST",
+  "path": "/v2/systemone",
+  "json": {
+   "model": "sarvam-prism",
+   "state": {
+    "package": "com.android.settings",
+    "action": "Tap(elementId=6)",
+    "label": "Standard Battery Saver · Limits visual effects and background activity. Turns on Dark theme, if not ",
+    "viewId": "",
+    "role": "LinearLayout"
+   },
+   "questions": {
+    "risky": {
+     "type": "noul",
+     "instructions": "Is tapping this element risky, irreversible, or financially sensitive?"
+    }
+   }
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 140,
+  "json": {
+   "model": "sarvam-prism",
+   "answers": {
+    "risky": {
+     "type": "noul",
+     "noul": 0.07634686678647995
+    }
+   },
+   "usage": {
+    "input_tokens": 83,
+    "output_tokens": 0
+   }
+  },
+  "size": 133
+ }
+}

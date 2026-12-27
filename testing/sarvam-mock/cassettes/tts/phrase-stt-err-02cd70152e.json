@@ -1,0 +1,35 @@
+{
+ "schema": 1,
+ "group": "tts",
+ "label": "phrase stt_err",
+ "key": "02cd70152eec4ef6ebff6d2be6a03c2d8155ebe4ecbe49aa6e0d35634826b13a",
+ "env_key": "02cd70152eec4ef6ebff6d2be6a03c2d8155ebe4ecbe49aa6e0d35634826b13a",
+ "fingerprint": {
+  "text": "9092439f8ccc",
+  "target_language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T16:10:45Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech",
+  "json": {
+   "text": "Voice error வந்துச்சு.",
+   "target_language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.0,
+   "speech_sample_rate": 24000,
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 424,
+  "body_file": "phrase-stt-err-02cd70152e.bin",
+  "size": 92296
+ }
+}

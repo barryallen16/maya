@@ -1,0 +1,87 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "a1c2f7001cfd1922f0da6eb18971b96cc4b549fc90915401d3ce3fbff56caf0d",
+ "env_key": "a1c2f7001cfd1922f0da6eb18971b96cc4b549fc90915401d3ce3fbff56caf0d",
+ "fingerprint": {
+  "text": "52b12ed73a17",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:26:30Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "2 min-க்கு timer open பண்ணிட்டேன்.",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 441,
+  "chunks": [
+   [
+    233,
+    15360
+   ],
+   [
+    233,
+    15360
+   ],
+   [
+    408,
+    8942
+   ],
+   [
+    409,
+    16378
+   ],
+   [
+    410,
+    16384
+   ],
+   [
+    410,
+    6
+   ],
+   [
+    438,
+    16378
+   ],
+   [
+    439,
+    16384
+   ],
+   [
+    439,
+    6
+   ],
+   [
+    440,
+    15005
+   ],
+   [
+    440,
+    1365
+   ],
+   [
+    441,
+    12832
+   ]
+  ],
+  "body_file": "a1c2f7001cfd1922.bin",
+  "size": 134400
+ }
+}

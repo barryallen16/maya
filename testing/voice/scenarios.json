@@ -1,0 +1,173 @@
+{
+ "about": "Voice E2E scenarios: each audio entry is one listening turn (command, then the yes/no answer, ...). Files live in clips/ and are pushed to the app's files/voice/ folder. A turn with no file left hears silence.",
+ "scenarios": [
+  {
+   "name": "timer en",
+   "audio": [
+    "timer_2min_en.wav"
+   ],
+   "expect": {
+    "path": "quick",
+    "status": "done",
+    "verify": [
+     {
+      "action": "timer",
+      "seconds": "120"
+     }
+    ]
+   }
+  },
+  {
+   "name": "time question en",
+   "audio": [
+    "time_en.wav"
+   ],
+   "expect": {
+    "path": "quick",
+    "status": "done",
+    "verify": [
+     {
+      "action": "answer",
+      "kind": "time"
+     }
+    ]
+   }
+  },
+  {
+   "name": "call jaya tanglish, yes",
+   "audio": [
+    "call_jaya_tanglish.wav",
+    "yes_en.wav"
+   ],
+   "expect": {
+    "path": "direct",
+    "status": "done",
+    "verify": [
+     {
+      "action": "call",
+      "target": {
+       "tag_one_of": [
+        "Jaya ❤️",
+        "Jaya Akka"
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "message jaya tamil, yes",
+   "audio": [
+    "msg_jaya_late_ta.wav",
+    "yes_en.wav"
+   ],
+   "timeout": 60,
+   "expect": {
+    "status": "done",
+    "verify": [
+     {
+      "action": "whatsapp_send",
+      "target": {
+       "tag_one_of": [
+        "Jaya ❤️",
+        "Jaya Akka"
+       ]
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "paused message vikram en, yes",
+   "audio": [
+    "msg_vikram_pause1s_en.wav",
+    "yes_en.wav"
+   ],
+   "timeout": 60,
+   "expect": {
+    "status": "done",
+    "verify": [
+     {
+      "action": "whatsapp_send",
+      "target": {
+       "tag": "Vikram"
+      },
+      "text": {
+       "tag": "I will be late"
+      }
+     }
+    ]
+   },
+   "live_timing": true
+  },
+  {
+   "name": "call jaya tamil, no",
+   "audio": [
+    "call_jaya_tamil.wav",
+    "no_en.wav",
+    "no_ta.wav"
+   ],
+   "timeout": 70,
+   "expect": {
+    "path": "direct",
+    "status": [
+     "denied",
+     "not_found",
+     "done"
+    ],
+    "no_action": [
+     "call"
+    ]
+   }
+  },
+  {
+   "name": "call jaya tanglish, tamil yes",
+   "audio": [
+    "call_jaya_tanglish.wav",
+    "yes_ta.wav",
+    "yes_en.wav"
+   ],
+   "timeout": 60,
+   "expect": {
+    "path": "direct",
+    "status": "done",
+    "verify": [
+     {
+      "action": "call",
+      "target": {
+       "tag_one_of": [
+        "Jaya ❤️",
+        "Jaya Akka"
+       ]
+      }
+     }
+    ],
+    "first_answer": "ALLOW"
+   },
+   "note": "yes_ta is 'ஆமா'; if it is not understood Maya asks again and yes_en answers, so check the yesno parse"
+  },
+  {
+   "name": "paused message jaya tamil, yes",
+   "audio": [
+    "msg_jaya_pause1s_ta.wav",
+    "yes_en.wav"
+   ],
+   "timeout": 60,
+   "expect": {
+    "status": "done",
+    "verify": [
+     {
+      "action": "whatsapp_send",
+      "target": {
+       "tag_one_of": [
+        "Jaya ❤️",
+        "Jaya Akka"
+       ]
+      }
+     }
+    ]
+   },
+   "live_timing": true
+  }
+ ]
+}

@@ -1,0 +1,45 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:allowBackup="false"
+        android:icon="@android:drawable/ic_menu_myplaces"
+        android:label="${stubLabel}"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name="app.maya.stubs.swiggy.HomeActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- www.swiggy.com/search?query=<dish> (DeepLinks.kt) and swiggy:// links. -->
+        <activity
+            android:name="app.maya.stubs.swiggy.SearchActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="www.swiggy.com" />
+                <data android:host="swiggy.com" />
+                <data android:pathPrefix="/search" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="swiggy" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="app.maya.stubs.swiggy.RestaurantActivity"
+            android:exported="false" />
+    </application>
+</manifest>

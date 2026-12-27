@@ -1,0 +1,12 @@
+{
+  "about": "Fake phonebook seeded on the emulator. Numbers are fictional; on the emulator a real call only reaches the emulated modem.",
+  "contacts": [
+    {"name": "Jaya \u2764\ufe0f", "number": "+919000000001"},
+    {"name": "Jaya Akka", "number": "+919000000002"},
+    {"name": "Vikram", "number": "+919000000003"},
+    {"name": "Amma", "number": "+919000000004"},
+    {"name": "Appa", "number": "+919000000005"},
+    {"name": "Naga", "number": "+919000000006"},
+    {"name": "Ravi Kumar Office", "number": "+914400000007"}
+  ]
+}

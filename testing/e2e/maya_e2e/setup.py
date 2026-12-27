@@ -1,0 +1,251 @@
+"""Emulator bring-up and app provisioning for the E2E loop (all steps idempotent)."""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+
+from .device import LISTENER, PKG, SERVICE, Device, DeviceError, tool
+
+PERMISSIONS = [
+    "android.permission.RECORD_AUDIO",
+    "android.permission.READ_CONTACTS",
+    "android.permission.CALL_PHONE",
+    "android.permission.ANSWER_PHONE_CALLS",
+    "android.permission.POST_NOTIFICATIONS",
+]
+PREFS = "shared_prefs/maya_prefs.xml"
+KEY_NAME = "sarvam_api_key"
+
+
+def log(msg):
+    print(f"[bootstrap] {msg}", flush=True)
+
+
+def start_emulator(serial, avd, log_path, extra_args=(), wipe=False):
+    """Starts a headless emulator on the port encoded in the serial, unless it is already up."""
+    port = serial.split("-")[-1]
+    args = [tool("emulator"), "-avd", avd, "-port", port, "-no-window", "-no-audio", "-no-boot-anim",
+            "-gpu", "swiftshader_indirect", "-no-snapshot-save", *extra_args]
+    if wipe:
+        args.append("-wipe-data")
+    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    out = open(log_path, "ab")
+    subprocess.Popen(args, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    log(f"started emulator {avd} on port {port} (log: {log_path})")
+
+
+def ensure_running(dev, avd, log_dir, boot_timeout=420, wipe=False):
+    try:
+        state = dev.state()
+    except DeviceError:
+        state = ""
+    if state != "device":
+        if not avd:
+            raise DeviceError(f"{dev.serial} is not running and no --avd was given")
+        start_emulator(dev.serial, avd, os.path.join(log_dir, f"emulator-{avd}.log"), wipe=wipe)
+    t0 = time.time()
+    if not dev.wait_for_boot(boot_timeout):
+        raise DeviceError(f"{dev.serial} did not finish booting in {boot_timeout}s")
+    dev.require_emulator()
+    log(f"{dev.serial} booted ({time.time() - t0:.0f}s wait), Android {dev.sh('getprop ro.build.version.release').strip()}, "
+        f"abi {dev.sh('getprop ro.product.cpu.abi').strip()}")
+
+
+def radio(dev):
+    if dev.repair_radio():
+        log("radio in service (emulator SIM loaded)")
+    else:
+        log("radio still out of service: call scenarios will be skipped")
+
+
+def device_settings(dev):
+    for name in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+        dev.sh(f"settings put global {name} 0")
+    dev.sh("settings put system screen_off_timeout 2147483647")
+    dev.sh("settings put global stay_on_while_plugged_in 7")
+    dev.sh("svc power stayon true")
+    dev.sh("settings put secure show_ime_with_hard_keyboard 0")
+    dev.wake()
+    log("animations off, screen stays on, keyguard dismissed")
+
+
+def install(dev, apk):
+    if not os.path.exists(apk):
+        raise DeviceError(f"APK not found: {apk} (build with ./gradlew :app:assembleDebug)")
+    out = dev.adb("install", "-r", "-g", "-t", apk, timeout=240)
+    text = (out.stdout + out.stderr).decode(errors="replace")
+    if "Success" not in text:
+        raise DeviceError("install failed: " + text.strip()[-300:])
+    log(f"installed {os.path.basename(apk)} ({os.path.getsize(apk) // 1024} KB)")
+
+
+def grant(dev):
+    for perm in PERMISSIONS:
+        dev.sh(f"pm grant {PKG} {perm}")
+    dev.sh(f"cmd notification allow_listener {LISTENER}")
+    dev.sh(f"cmd deviceidle whitelist +{PKG}")
+    dev.sh(f"appops set {PKG} SYSTEM_ALERT_WINDOW allow")
+    # Apps the scenarios open: pre-answer their first-run notification prompt so the foreground
+    # check sees the app, not the permission controller.
+    for pkg in ("com.google.android.youtube", "com.android.chrome", "com.google.android.calendar",
+                "com.google.android.apps.maps", "com.whatsapp", "com.google.android.deskclock"):
+        dev.sh(f"pm grant {pkg} android.permission.POST_NOTIFICATIONS")
+    granted = dev.sh(f"dumpsys package {PKG}")
+    missing = [p for p in PERMISSIONS[:4] if f"{p}: granted=true" not in granted]
+    log("permissions granted" + (f" (missing: {', '.join(missing)})" if missing else ""))
+    return not missing
+
+
+def _read_prefs(dev):
+    out = dev.adb("shell", f"run-as {PKG} cat {PREFS}", timeout=20)
+    raw = out.stdout
+    if out.returncode != 0 or not raw.strip().startswith(b"<?xml"):
+        return ET.Element("map")
+    try:
+        return ET.fromstring(raw)
+    except ET.ParseError:
+        return ET.Element("map")
+
+
+def write_prefs(dev, strings=None, booleans=None):
+    """Merges values into maya_prefs.xml through run-as and stdin, so secrets never touch argv,
+    /data/local/tmp or the console. The app is stopped first so it cannot overwrite the file."""
+    dev.sh(f"am force-stop {PKG}")
+    root = _read_prefs(dev)
+    for kind, values in (("string", strings or {}), ("boolean", booleans or {})):
+        for name, value in values.items():
+            for node in [n for n in root if n.get("name") == name]:
+                root.remove(node)
+            if value is None:
+                continue
+            node = ET.SubElement(root, kind, {"name": name})
+            if kind == "string":
+                node.text = value
+            else:
+                node.set("value", "true" if value else "false")
+    body = b"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n" + ET.tostring(root, encoding="utf-8")
+    out = dev.adb("shell", f"run-as {PKG} sh -c 'mkdir -p shared_prefs && cat > {PREFS} && chmod 660 {PREFS}'",
+                  input_bytes=body, timeout=30)
+    if out.returncode != 0:
+        raise DeviceError("could not write maya_prefs.xml via run-as (is this a debug build?)")
+    remote = dev.sh(f"run-as {PKG} sha256sum {PREFS}").split()
+    if not remote or remote[0] != hashlib.sha256(body).hexdigest():
+        raise DeviceError("maya_prefs.xml did not round-trip")
+
+
+def read_key(path=None):
+    """Sarvam key from SARVAM_API_KEY, or from a file (--key-file or $SARVAM_API_KEY_FILE). Never printed."""
+    if os.environ.get("SARVAM_API_KEY"):
+        return os.environ["SARVAM_API_KEY"].strip()
+    path = path or os.environ.get("SARVAM_API_KEY_FILE", "")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+    return ""
+
+
+def provision_key(dev, key):
+    if key:
+        write_prefs(dev, strings={KEY_NAME: key})
+        log("Sarvam key written to maya_prefs (value not shown)")
+    else:
+        write_prefs(dev, strings={KEY_NAME: None})
+        log("no Sarvam key: only scenarios with model_calls=0 can run")
+
+
+def key_present(dev):
+    out = dev.sh(f"run-as {PKG} grep -c 'name=\"{KEY_NAME}\"' {PREFS}").strip()
+    return out == "1"
+
+
+def reset_learning(dev):
+    """Forgets learned plans and recent people so runs start from the same state."""
+    dev.sh(f"am force-stop {PKG}")
+    dev.sh(f"run-as {PKG} rm -f files/plan_cache.json files/maya_raw.log files/maya_raw.prev.log")
+    write_prefs(dev, strings={"recent_people": None})
+
+
+def enable_service(dev, timeout=40):
+    """Enables Maya's accessibility service and waits for the system to bind it."""
+    current = dev.sh("settings get secure enabled_accessibility_services").strip()
+    others = [s for s in current.split(":") if s and s != "null" and not s.startswith(PKG + "/")]
+    if dev.a11y_enabled() and dev.a11y_bound() and dev.pid():
+        return True
+    # Toggle off then on: after a force-stop the setting may still list Maya while it is unbound.
+    dev.sh("settings put secure enabled_accessibility_services " + (":".join(others) if others else "null"))
+    time.sleep(1.0)
+    dev.sh("settings put secure enabled_accessibility_services " + ":".join(others + [SERVICE]))
+    dev.sh("settings put secure accessibility_enabled 1")
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if dev.a11y_bound() and dev.pid():
+            log("accessibility service bound")
+            return True
+        time.sleep(1.0)
+    return False
+
+
+def seed_contacts(dev, fixture_path):
+    with open(fixture_path, encoding="utf-8") as f:
+        wanted = json.load(f)["contacts"]
+    present = dev.sh("content query --uri content://com.android.contacts/data/phones --projection display_name:data1")
+    have = set()
+    for line in present.splitlines():
+        if "display_name=" in line and "data1=" in line:
+            name = line.split("display_name=", 1)[1].split(", data1=")[0].strip()
+            number = line.split("data1=", 1)[1].strip()
+            have.add((name, number))
+    missing = [c for c in wanted if (c["name"], c["number"]) not in have]
+    if not missing:
+        log(f"contacts already seeded ({len(wanted)})")
+        return
+    for c in missing:
+        # Remove any partial copy first (deleted as a sync adapter so the row really goes away).
+        name_q = c["name"].replace("'", "''")
+        dev.sh("content delete --uri 'content://com.android.contacts/raw_contacts?caller_is_syncadapter=true' "
+               f"--where \"display_name='{name_q}'\"")
+        dev.sh("content insert --uri content://com.android.contacts/raw_contacts "
+               "--bind account_type:n: --bind account_name:n:")
+        ids = [int(x) for x in re.findall(r"_id=(\d+)", dev.sh(
+            "content query --uri content://com.android.contacts/raw_contacts --projection _id"))]
+        rid = max(ids)
+        esc = c["name"].replace("'", "'\\''")
+        dev.sh("content insert --uri content://com.android.contacts/data "
+               f"--bind raw_contact_id:i:{rid} --bind mimetype:s:vnd.android.cursor.item/name "
+               f"--bind data1:s:'{esc}'")
+        dev.sh("content insert --uri content://com.android.contacts/data "
+               f"--bind raw_contact_id:i:{rid} --bind mimetype:s:vnd.android.cursor.item/phone_v2 "
+               f"--bind data1:s:'{c['number']}' --bind data2:i:2")
+    log(f"seeded {len(missing)} contact(s); {len(wanted)} in fixture")
+
+
+def capabilities(dev):
+    """What this device can verify; scenarios list what they need in `requires`."""
+    caps = {}
+    alarm = dev.resolve("android.intent.action.SET_ALARM")
+    timer = dev.resolve("android.intent.action.SET_TIMER")
+    caps["clock"] = bool(alarm) and not alarm.startswith("android/")
+    caps["timer"] = bool(timer) and not timer.startswith("android/")
+    caps["modem"] = dev.is_emulator() and dev.radio_in_service()
+    caps["dialer"] = bool(dev.resolve("android.intent.action.CALL", "tel:123"))
+    for name, pkg in (("youtube", "com.google.android.youtube"), ("maps", "com.google.android.apps.maps"),
+                      ("chrome", "com.android.chrome"), ("whatsapp", "com.whatsapp"),
+                      ("calendar", "com.google.android.calendar"), ("settings", "com.android.settings")):
+        caps[name] = dev.installed(pkg)
+    caps["torch"] = "Has a flash unit: true" in dev.sh("dumpsys media.camera")
+    caps["service"] = dev.a11y_bound() and bool(dev.pid())
+    caps["key"] = key_present(dev)
+    return caps
+
+
+def point_sarvam(dev, url):
+    """Routes Maya's Sarvam traffic to the mock (testing/sarvam-mock) through its DUMP-protected
+    debug broadcast; only http(s)://10.0.2.2:<port> is accepted by the app. 'public' resets."""
+    extra = "--ez reset true" if url == "public" else f"--es base_url {url}"
+    out = dev.sh(f"am broadcast -a app.maya.agent.DEBUG_SARVAM -p {PKG} {extra}")
+    if "Broadcast completed" not in out:
+        raise DeviceError("DEBUG_SARVAM broadcast failed (is the mock seam in this build?)")
+    log(f"Sarvam endpoint: {url} ({out.strip().splitlines()[-1][:80]})")

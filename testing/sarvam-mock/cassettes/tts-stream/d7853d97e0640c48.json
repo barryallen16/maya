@@ -1,0 +1,103 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "d7853d97e0640c48c10e18fe4b8e461b55d1390a0f8853232f5ad6fe3f173ef1",
+ "env_key": "d7853d97e0640c48c10e18fe4b8e461b55d1390a0f8853232f5ad6fe3f173ef1",
+ "fingerprint": {
+  "text": "3e4a374807e6",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:26:40Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "இப்போ மணி 11:56 PM.",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 487,
+  "chunks": [
+   [
+    238,
+    15360
+   ],
+   [
+    241,
+    15360
+   ],
+   [
+    432,
+    8942
+   ],
+   [
+    433,
+    16378
+   ],
+   [
+    435,
+    16384
+   ],
+   [
+    435,
+    6
+   ],
+   [
+    461,
+    16378
+   ],
+   [
+    461,
+    16384
+   ],
+   [
+    461,
+    6
+   ],
+   [
+    462,
+    15005
+   ],
+   [
+    462,
+    1365
+   ],
+   [
+    462,
+    7584
+   ],
+   [
+    463,
+    16378
+   ],
+   [
+    464,
+    8070
+   ],
+   [
+    486,
+    16378
+   ],
+   [
+    487,
+    2822
+   ]
+  ],
+  "body_file": "d7853d97e0640c48.bin",
+  "size": 172800
+ }
+}

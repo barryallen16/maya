@@ -1,0 +1,127 @@
+{
+ "schema": 1,
+ "group": "stt-realtime",
+ "label": null,
+ "key": "b63fdaa9b86a473fff2208a639eb0d4f2cd1e6b5ea22cc569904a53fde0a4d65",
+ "env_key": "fcbaa2e2403e7c67aa4a5d32a73f6c4fb42a6b4f79a10cce7a583cdbaab966ad",
+ "fingerprint": {
+  "query": "0cf905cbf2e4",
+  "query.env": "42d36c0c226f",
+  "audio": "e0cc7d0fa7e1"
+ },
+ "recorded_at": "2026-12-26T18:26:49Z",
+ "request": {
+  "method": "GET",
+  "path": "/speech-to-text-realtime/ws",
+  "query": [
+   [
+    "encoding",
+    "linear16"
+   ],
+   [
+    "endpointing",
+    "vad"
+   ],
+   [
+    "keyterms",
+    "[\"YouTube\",\"WhatsApp\",\"Instagram\",\"Rapido\",\"Spotify\",\"Messages\",\"Chrome\",\"Play Store\",\"Maya\",\"Settings\",\"Wi-Fi\",\"Bluetooth\",\"Google Maps\",\"PhonePe\",\"Google Pay\",\"Gmail\",\"Camera\",\"Gallery\",\"Torch\",\"Alarm\",\"Timer\",\"Vikram\",\"Naga\",\"Amma\",\"Jaya Akka\",\"Ravi Kumar Office\",\"Jaya\",\"Appa\"]"
+   ],
+   [
+    "language_code",
+    "auto"
+   ],
+   [
+    "min_speech_duration_ms",
+    "200"
+   ],
+   [
+    "mode",
+    "codemix"
+   ],
+   [
+    "model",
+    "saaras:v4"
+   ],
+   [
+    "sample_rate",
+    "16000"
+   ],
+   [
+    "silence_duration_ms",
+    "1000"
+   ],
+   [
+    "stream_type",
+    "fast"
+   ]
+  ]
+ },
+ "session": {
+  "audio_bytes": 81920,
+  "audio_prefix_sha256": "e0cc7d0fa7e1d0c1a4f3f1c585130bffb3cbba76304f1719fddccf797c30382a",
+  "audio_sha256": "254850404be33aae7154706f7289f51118e41e1818dddc93e9f00a37fafd5e78",
+  "end_ms": null,
+  "duration_ms": 3482,
+  "events": [
+   {
+    "t_ms": 1888,
+    "after_bytes": 36864,
+    "after_end": false,
+    "text": "{\"event\":\"session.begin\",\"request_id\":\"20261226_2db5cdf3-1a23-4e06-b1de-30127fead9e7\",\"config\":{\"model\":\"saaras:v4\",\"language_code\":\"auto\",\"encoding\":\"linear16\",\"sample_rate\":16000,\"stream_type\":\"fast\",\"mode\":\"codemix\",\"prompt\":null,\"keyterms\":[\"YouTube\",\"WhatsApp\",\"Instagram\",\"Rapido\",\"Spotify\",\"Messages\",\"Chrome\",\"Play Store\",\"Maya\",\"Settings\",\"Wi-Fi\",\"Bluetooth\",\"Google Maps\",\"PhonePe\",\"Google Pay\",\"Gmail\",\"Camera\",\"Gallery\",\"Torch\",\"Alarm\",\"Timer\",\"Vikram\",\"Naga\",\"Amma\",\"Jaya Akka\",\"Ravi Kumar Office\",\"Jaya\",\"Appa\"],\"turn_detection\":\"vad\",\"threshold\":0.3,\"prefix_padding_ms\":300,\"silence_duration_ms\":1000,\"min_speech_duration_ms\":200,\"return_timestamps\":false}}"
+   },
+   {
+    "t_ms": 1921,
+    "after_bytes": 36864,
+    "after_end": false,
+    "text": "{\"event\":\"vad.speech_start\",\"utterance_idx\":0,\"confidence\":0.94}"
+   },
+   {
+    "t_ms": 2033,
+    "after_bytes": 40960,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Jaya\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.28}"
+   },
+   {
+    "t_ms": 2414,
+    "after_bytes": 53248,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Jayaku call\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.472}"
+   },
+   {
+    "t_ms": 2669,
+    "after_bytes": 61440,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Jayaku call pan\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.472}"
+   },
+   {
+    "t_ms": 3059,
+    "after_bytes": 73728,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Jayaku call pannu\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.472}"
+   },
+   {
+    "t_ms": 3299,
+    "after_bytes": 81920,
+    "after_end": false,
+    "text": "{\"event\":\"vad.speech_end\",\"utterance_idx\":0,\"confidence\":0.0,\"speech_end_s\":1.472}"
+   },
+   {
+    "t_ms": 3325,
+    "after_bytes": 81920,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.partial\",\"utterance_idx\":0,\"text\":\"Jayaku call pannu.\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.472}"
+   },
+   {
+    "t_ms": 3370,
+    "after_bytes": 81920,
+    "after_end": false,
+    "text": "{\"event\":\"transcript.final\",\"utterance_idx\":0,\"text\":\"Jayakku call pannu.\",\"language\":\"en-IN\",\"speech_start_s\":0.416,\"speech_end_s\":1.472}"
+   }
+  ],
+  "close": {
+   "by": "client",
+   "code": 1000,
+   "t_ms": 3443
+  }
+ }
+}

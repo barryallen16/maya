@@ -1,0 +1,51 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "250cfae3ac0f5d013f348c518e1f1a4f7529accf353a7f2b935b948f441329cb",
+ "env_key": "250cfae3ac0f5d013f348c518e1f1a4f7529accf353a7f2b935b948f441329cb",
+ "fingerprint": {
+  "text": "2e4b39bc0942",
+  "language_code": "137a3660c4f6",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "cf024aee5d68"
+ },
+ "recorded_at": "2026-12-26T23:27:28Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Torch on कर दिया।",
+   "language_code": "hi-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "shubh_hi_customer"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 249,
+  "chunks": [
+   [
+    221,
+    15360
+   ],
+   [
+    222,
+    15360
+   ],
+   [
+    249,
+    15360
+   ]
+  ],
+  "body_file": "250cfae3ac0f5d01.bin",
+  "size": 46080
+ }
+}

@@ -9,6 +9,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Log
+import app.maya.agent.service.RawLog
 import java.nio.FloatBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -19,6 +20,7 @@ class WakeWordDetector(
     private val running = AtomicBoolean(false)
     private val paused = AtomicBoolean(false)
     private val micLock = Object()
+    private val sessionLock = Any()
 
     @Volatile
     private var micHeld = false
@@ -27,8 +29,13 @@ class WakeWordDetector(
     private var melSession: OrtSession? = null
     private var embSession: OrtSession? = null
     private var wakeSession: OrtSession? = null
+    private var vad: SileroVad? = null
 
     fun start() {
+        val existing = worker
+        if (existing != null && existing.isAlive && !running.get()) {
+            runCatching { existing.join(500L) }
+        }
         if (!running.compareAndSet(false, true)) {
             paused.set(false)
             return
@@ -67,13 +74,14 @@ class WakeWordDetector(
         paused.set(true)
         worker?.interrupt()
         worker?.join(1_000L)
-        worker = null
-        closeSessions()
+        if (worker?.isAlive != true) {
+            worker = null
+        }
     }
 
-    private fun ensureSessions(): Boolean {
-        if (melSession != null && embSession != null && wakeSession != null) return true
-        return try {
+    private fun ensureSessions(): Boolean = synchronized(sessionLock) {
+        if (melSession != null && embSession != null && wakeSession != null) return@synchronized true
+        return@synchronized try {
             val ort = OrtEnvironment.getEnvironment()
             env = ort
             val opts = OrtSession.SessionOptions().apply {
@@ -83,6 +91,8 @@ class WakeWordDetector(
             embSession = ort.createSession(readAsset("onnx/embedding_model.onnx"), opts)
             wakeSession = ort.createSession(readAsset("onnx/hey_maya.onnx"), opts)
             opts.close()
+            vad = SileroVad.create(context)
+            RawLog.log("wake_init", "ok vad=${vad != null}")
             true
         } catch (e: Exception) {
             Log.d(TAG, "wake_init_error type=${e.javaClass.simpleName}")
@@ -95,10 +105,12 @@ class WakeWordDetector(
         return context.assets.open(path).use { it.readBytes() }
     }
 
-    private fun closeSessions() {
+    private fun closeSessions() = synchronized(sessionLock) {
+        runCatching { vad?.close() }
         runCatching { wakeSession?.close() }
         runCatching { embSession?.close() }
         runCatching { melSession?.close() }
+        vad = null
         wakeSession = null
         embSession = null
         melSession = null
@@ -106,122 +118,139 @@ class WakeWordDetector(
 
     @SuppressLint("MissingPermission")
     private fun loop() {
-        if (!ensureSessions()) {
-            running.set(false)
-            return
-        }
-        val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_IN, ENCODING)
-        if (minBuf <= 0) {
-            running.set(false)
-            return
-        }
-        val chunk = ShortArray(STEP_SAMPLES)
-        val ring = FloatArray(WINDOW_SAMPLES)
-        var ringFilled = 0
-        var hitStreak = 0
-        var cooldownUntilMs = 0L
-
-        while (running.get()) {
-            if (paused.get()) {
-                ringFilled = 0
-                hitStreak = 0
-                try {
-                    Thread.sleep(120L)
-                } catch (_: InterruptedException) {
-                    if (!running.get()) break
-                }
-                continue
+        try {
+            if (!ensureSessions()) {
+                running.set(false)
+                return
             }
+            val minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_IN, ENCODING)
+            if (minBuf <= 0) {
+                running.set(false)
+                return
+            }
+            val chunk = ShortArray(STEP_SAMPLES)
+            val ring = FloatArray(WINDOW_SAMPLES)
+            var ringFilled = 0
+            var hitStreak = 0
+            var hangoverRemaining = 0
+            var cooldownUntilMs = 0L
 
-            val bufBytes = maxOf(minBuf * 2, STEP_SAMPLES * 4)
-            synchronized(micLock) { micHeld = true }
-            var triggered = false
-            var recorder: AudioRecord? = null
-            try {
-                recorder = AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
-                    SAMPLE_RATE,
-                    CHANNEL_IN,
-                    ENCODING,
-                    bufBytes,
-                )
-                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                    recorder.release()
-                    recorder = null
-                    synchronized(micLock) {
-                        micHeld = false
-                        micLock.notifyAll()
-                    }
+            while (running.get()) {
+                if (paused.get()) {
+                    ringFilled = 0
+                    hitStreak = 0
+                    hangoverRemaining = 0
+                    vad?.reset()
                     try {
-                        Thread.sleep(500L)
+                        Thread.sleep(120L)
                     } catch (_: InterruptedException) {
                         if (!running.get()) break
                     }
                     continue
                 }
-                recorder.startRecording()
-                Log.d(TAG, "wake_listen_start")
-                while (running.get() && !paused.get()) {
-                    val read = recorder.read(chunk, 0, chunk.size)
-                    if (read <= 0) {
-                        if (read < 0) break
-                        continue
-                    }
-                    if (read < ring.size) {
-                        System.arraycopy(ring, read, ring, 0, ring.size - read)
-                        for (i in 0 until read) {
-                            ring[ring.size - read + i] = chunk[i].toFloat()
-                        }
-                    } else {
-                        for (i in 0 until ring.size) {
-                            ring[i] = chunk[read - ring.size + i].toFloat()
-                        }
-                    }
-                    ringFilled = (ringFilled + read).coerceAtMost(WINDOW_SAMPLES)
-                    if (ringFilled < WINDOW_SAMPLES) continue
-                    val now = System.currentTimeMillis()
-                    if (now < cooldownUntilMs) continue
-                    if (rms(chunk, read) < MIN_SPEECH_RMS) {
-                        hitStreak = 0
-                        continue
-                    }
-                    if (paused.get()) break
-                    val score = scoreWindow(ring)
-                    if (score >= 0.30f) {
-                        Log.d(TAG, "wake_score=${"%.3f".format(score)} streak=$hitStreak")
-                    }
-                    if (score >= THRESHOLD) {
-                        hitStreak++
-                        if (hitStreak >= REQUIRED_STREAK) {
-                            hitStreak = 0
-                            cooldownUntilMs = now + COOLDOWN_MS
-                            paused.set(true)
-                            triggered = true
-                            break
-                        }
-                    } else {
-                        hitStreak = 0
-                    }
-                }
-            } catch (e: Exception) {
-                Log.d(TAG, "wake_loop_error type=${e.javaClass.simpleName}")
-            } finally {
-                recorder?.let {
-                    runCatching { it.stop() }
-                    it.release()
-                }
-                synchronized(micLock) {
-                    micHeld = false
-                    micLock.notifyAll()
-                }
-            }
 
-            if (triggered && running.get()) {
-                Log.d(TAG, "wake_triggered")
-                onDetected()
+                val bufBytes = maxOf(minBuf * 2, STEP_SAMPLES * 4)
+                synchronized(micLock) { micHeld = true }
+                var triggered = false
+                var recorder: AudioRecord? = null
+                try {
+                    recorder = AudioRecord(
+                        MediaRecorder.AudioSource.MIC,
+                        SAMPLE_RATE,
+                        CHANNEL_IN,
+                        ENCODING,
+                        bufBytes,
+                    )
+                    if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                        recorder.release()
+                        recorder = null
+                        synchronized(micLock) {
+                            micHeld = false
+                            micLock.notifyAll()
+                        }
+                        try {
+                            Thread.sleep(500L)
+                        } catch (_: InterruptedException) {
+                            if (!running.get()) break
+                        }
+                        continue
+                    }
+                    recorder.startRecording()
+                    Log.d(TAG, "wake_listen_start")
+                    while (running.get() && !paused.get()) {
+                        val read = recorder.read(chunk, 0, chunk.size)
+                        if (read <= 0) {
+                            if (read < 0) break
+                            continue
+                        }
+                        if (read < ring.size) {
+                            System.arraycopy(ring, read, ring, 0, ring.size - read)
+                            for (i in 0 until read) {
+                                ring[ring.size - read + i] = chunk[i].toFloat()
+                            }
+                        } else {
+                            for (i in 0 until ring.size) {
+                                ring[i] = chunk[read - ring.size + i].toFloat()
+                            }
+                        }
+                        ringFilled = (ringFilled + read).coerceAtMost(WINDOW_SAMPLES)
+                        if (ringFilled < WINDOW_SAMPLES) continue
+                        val now = System.currentTimeMillis()
+                        if (now < cooldownUntilMs) continue
+                        val frameRms = rms(chunk, read)
+                        val vadProb = vad?.updateShorts(chunk, read)
+                        val speechActive = if (vadProb != null) vadProb >= VAD_THRESHOLD else frameRms >= MIN_SPEECH_RMS
+                        if (speechActive) {
+                            hangoverRemaining = HANGOVER_STEPS
+                        } else if (hangoverRemaining > 0) {
+                            hangoverRemaining--
+                        } else {
+                            hitStreak = 0
+                            continue
+                        }
+                        if (paused.get()) break
+                        val score = scoreWindow(ring)
+                        if (score >= 0.25f) {
+                            val vadLabel = vadProb?.let { "%.2f".format(it) } ?: "na"
+                            RawLog.log("wake_score", "score=${"%.3f".format(score)} vad=$vadLabel rms=${frameRms.toInt()} streak=$hitStreak hang=$hangoverRemaining")
+                        }
+                        if (score >= THRESHOLD) {
+                            hitStreak++
+                            if (hitStreak >= REQUIRED_STREAK) {
+                                hitStreak = 0
+                                hangoverRemaining = 0
+                                cooldownUntilMs = now + COOLDOWN_MS
+                                paused.set(true)
+                                triggered = true
+                                break
+                            }
+                        } else {
+                            hitStreak = 0
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.d(TAG, "wake_loop_error type=${e.javaClass.simpleName}")
+                } finally {
+                    recorder?.let {
+                        runCatching { it.stop() }
+                        it.release()
+                    }
+                    synchronized(micLock) {
+                        micHeld = false
+                        micLock.notifyAll()
+                    }
+                }
+
+                if (triggered && running.get()) {
+                    Log.d(TAG, "wake_triggered")
+                    onDetected()
+                }
             }
+        } finally {
+            closeSessions()
+            running.set(false)
+            Log.d(TAG, "wake_listen_stop")
         }
-        Log.d(TAG, "wake_listen_stop")
     }
 
     private fun scoreWindow(samples: FloatArray): Float {
@@ -321,7 +350,7 @@ class WakeWordDetector(
         private const val CHANNEL_IN = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
         private const val WINDOW_SAMPLES = 32_000
-        private const val STEP_SAMPLES = 1_600
+        private const val STEP_SAMPLES = 1_280
         private const val MEL_BINS = 32
         private const val EMB_WINDOW = 76
         private const val EMB_STRIDE = 8
@@ -329,7 +358,9 @@ class WakeWordDetector(
         private const val WAKE_FRAMES = 16
         private const val THRESHOLD = 0.85f
         private const val REQUIRED_STREAK = 1
+        private const val HANGOVER_STEPS = 25
         private const val COOLDOWN_MS = 3_000L
         private const val MIN_SPEECH_RMS = 120.0
+        private const val VAD_THRESHOLD = 0.40f
     }
 }

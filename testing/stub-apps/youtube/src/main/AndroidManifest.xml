@@ -1,0 +1,90 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+
+    <application
+        android:allowBackup="false"
+        android:icon="@android:drawable/ic_media_play"
+        android:label="${stubLabel}"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name="app.maya.stubs.youtube.HomeActivity"
+            android:exported="false"
+            android:launchMode="singleTask" />
+
+        <!-- Component names below are the real app's (cmd package resolve-activity on YouTube 19.17). -->
+        <activity-alias
+            android:name="com.google.android.youtube.app.honeycomb.Shell$HomeActivity"
+            android:exported="true"
+            android:targetActivity="app.maya.stubs.youtube.HomeActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
+            android:name="app.maya.stubs.youtube.ResultsActivity"
+            android:exported="false"
+            android:launchMode="singleTask" />
+
+        <!-- Intent(ACTION_SEARCH).setPackage(youtube).putExtra("query", ...) from MayaService. -->
+        <activity-alias
+            android:name="com.google.android.apps.youtube.app.application.Shell$ResultsActivity"
+            android:exported="true"
+            android:targetActivity="app.maya.stubs.youtube.ResultsActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Web links: /results?search_query=, /@handle, /watch?v=, youtu.be/<id>, vnd.youtube:<id>. -->
+        <activity
+            android:name="app.maya.stubs.youtube.LinkActivity"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <activity-alias
+            android:name="com.google.android.youtube.UrlActivity"
+            android:exported="true"
+            android:targetActivity="app.maya.stubs.youtube.LinkActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="www.youtube.com" />
+                <data android:host="m.youtube.com" />
+                <data android:host="youtube.com" />
+                <data android:host="youtu.be" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="vnd.youtube" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity
+            android:name="app.maya.stubs.youtube.SearchActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+        <activity
+            android:name="app.maya.stubs.youtube.ChannelActivity"
+            android:exported="false" />
+        <activity
+            android:name="app.maya.stubs.youtube.WatchActivity"
+            android:exported="false" />
+
+        <service
+            android:name="app.maya.stubs.core.PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+    </application>
+</manifest>

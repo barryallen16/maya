@@ -10,10 +10,12 @@ android {
         applicationId = "app.maya.agent"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 3
+        versionName = "0.3.0"
         ndk {
-            abiFilters += "arm64-v8a"
+            // Releases ship arm64-v8a only. CI emulators are x86_64, so the E2E workflow adds
+            // that ABI with -Pmaya.abis=arm64-v8a,x86_64 (the onnxruntime AAR ships both).
+            abiFilters += (providers.gradleProperty("maya.abis").orNull ?: "arm64-v8a").split(",").map { it.trim() }
         }
     }
 
@@ -29,7 +31,18 @@ android {
         }
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     buildTypes {
+        getByName("debug") {
+            // Debug builds only: start pointed at the host's Sarvam mock, e.g.
+            // ./gradlew assembleDebug -Pmaya.sarvamBaseUrl=http://10.0.2.2:8787 (see testing/sarvam-mock).
+            val mockUrl = providers.gradleProperty("maya.sarvamBaseUrl").orNull.orEmpty()
+                .filter { it.isLetterOrDigit() || it in ":/._-" }
+            buildConfigField("String", "DEBUG_SARVAM_BASE_URL", "\"$mockUrl\"")
+        }
         release {
             isMinifyEnabled = false
             val shared = rootProject.file("maya-debug.keystore")

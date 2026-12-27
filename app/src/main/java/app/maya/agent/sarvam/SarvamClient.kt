@@ -9,6 +9,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.UnknownHostException
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
@@ -39,23 +40,22 @@ data class PrismDecision(
         }
         return null
     }
-
-    fun topChoice(question: String): String? {
-        val answer = answers[question] ?: return null
-        return answer.optString("choice").takeIf { it.isNotBlank() }
-            ?: answer.optString("answer").takeIf { it.isNotBlank() }
-    }
 }
 
 class SarvamClient(
     private val apiKey: String,
-    private val baseUrl: String = DEFAULT_BASE_URL,
-    private val http: OkHttpClient = defaultHttpClient(),
+    private val baseUrl: String = SarvamEndpoint.baseUrl,
+    internal val http: OkHttpClient = sharedHttpClient,
     private val isCancelled: () -> Boolean = { false },
     private val onChatMeta: ((String) -> Unit)? = null,
 ) {
     @Volatile
     private var activeCall: Call? = null
+
+    /** The language code of the last REST transcription, as Saaras reported it; null when it named none. */
+    @Volatile
+    var lastLanguageCode: String? = null
+        private set
 
     fun cancel() {
         activeCall?.cancel()
@@ -97,6 +97,7 @@ class SarvamClient(
                 throw e
             }
         }
+        lastLanguageCode = json.optString("language_code").trim().takeIf { it.isNotEmpty() && it != "null" }
         return json.optString("transcript").trim()
     }
 
@@ -104,12 +105,13 @@ class SarvamClient(
         text: String,
         languageCode: String = DEFAULT_TTS_LANGUAGE,
         speaker: String? = DEFAULT_SPEAKER,
+        pace: Double = 1.0,
     ): ByteArray {
         val payload = JSONObject()
             .put("text", text)
             .put("target_language_code", languageCode)
             .put("model", MODEL_BULBUL)
-            .put("pace", 1)
+            .put("pace", pace.coerceIn(0.5, 2.0))
             .put("speech_sample_rate", 24000)
             .apply {
                 if (!speaker.isNullOrBlank()) put("speaker", speaker)
@@ -124,16 +126,19 @@ class SarvamClient(
         return Base64.getDecoder().decode(audioBase64)
     }
 
+    /** [mode] is Mayura's style ("modern-colloquial" for Maya's spoken lines); null keeps the API default. */
     fun translate(
         input: String,
         sourceLanguageCode: String = "auto",
         targetLanguageCode: String = "en-IN",
+        mode: String? = null,
     ): String {
         val payload = JSONObject()
             .put("input", input)
             .put("source_language_code", sourceLanguageCode)
             .put("target_language_code", targetLanguageCode)
             .put("model", MODEL_MAYURA)
+            .apply { if (!mode.isNullOrBlank()) put("mode", mode) }
 
         val request = baseRequest("$baseUrl/translate")
             .post(payload.toString().toRequestBody(JSON_MEDIA))
@@ -149,6 +154,7 @@ class SarvamClient(
         temperature: Double = 0.1,
         maxTokens: Int? = null,
         disableReasoning: Boolean = false,
+        jsonMode: Boolean = false,
     ): String {
         val messages = JSONArray()
             .put(JSONObject().put("role", "system").put("content", systemPrompt))
@@ -159,10 +165,21 @@ class SarvamClient(
             .put("temperature", temperature)
             .apply {
                 if (maxTokens != null) put("max_tokens", maxTokens)
-                if (disableReasoning) put("reasoning_effort", JSONObject.NULL)
+                if (disableReasoning) put("reasoning_effort", "none")
+                if (jsonMode) put("response_format", JSONObject().put("type", "json_object"))
             }
 
-        return callChat(payload)
+        return try {
+            callChat(payload)
+        } catch (e: SarvamException) {
+            // A model that rejects response_format still answers in JSON when the prompt asks for it.
+            if (jsonMode && e.statusCode == 400) {
+                payload.remove("response_format")
+                callChat(payload)
+            } else {
+                throw e
+            }
+        }
     }
 
     fun chatWithScreenshot(
@@ -190,23 +207,6 @@ class SarvamClient(
             .put("model", model)
             .put("messages", messages)
             .put("reasoning_effort", "none")
-
-        return callChat(payload)
-    }
-
-    fun followUpTurn(
-        systemPrompt: String,
-        lastOutcome: String,
-        userUtterance: String,
-    ): String {
-        val messages = JSONArray()
-            .put(JSONObject().put("role", "system").put("content", systemPrompt))
-            .put(JSONObject().put("role", "assistant").put("content", lastOutcome))
-            .put(JSONObject().put("role", "user").put("content", userUtterance))
-        val payload = JSONObject()
-            .put("model", MODEL_CONVERSATIONS)
-            .put("messages", messages)
-            .put("temperature", 0.2)
 
         return callChat(payload)
     }
@@ -244,6 +244,7 @@ class SarvamClient(
             message.optString("reasoning_content").isNotEmpty()
         val outTok = json.optJSONObject("usage")?.optInt("completion_tokens", -1) ?: -1
         onChatMeta?.invoke("chat_meta finish=$finish outTok=$outTok hasReason=$hasReasoning contentNull=$contentNull")
+        if (finish == "length") throw SarvamException(502, "truncated reply")
         if (contentNull) return ""
         return message!!.optString("content").trim()
     }
@@ -281,6 +282,13 @@ class SarvamClient(
                     }
                     throw SarvamException(response.code, "sarvam api error ${response.code}: $raw")
                 }
+            } catch (e: IOException) {
+                if (e is SarvamException) throw e
+                if (isCancelled() || call.isCanceled()) throw SarvamException(499, "cancelled")
+                if (e is UnknownHostException) throw e
+                if (attempt >= MAX_ATTEMPTS) throw e
+                sleepInterruptible(delayMs)
+                delayMs *= 2
             } finally {
                 if (activeCall === call) activeCall = null
             }
@@ -296,7 +304,7 @@ class SarvamClient(
     }
 
     companion object {
-        const val DEFAULT_BASE_URL = "https://api.sarvam.ai"
+        const val DEFAULT_BASE_URL = SarvamEndpoint.DEFAULT_BASE_URL
         const val MODEL_SAARAS = "saaras:v4"
         const val MODEL_BULBUL = "bulbul:v4-flash"
         const val DEFAULT_TTS_LANGUAGE = "ta-IN"
@@ -310,12 +318,45 @@ class SarvamClient(
         private const val MAX_ATTEMPTS = 3
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
-        private fun defaultHttpClient(): OkHttpClient {
-            return OkHttpClient.Builder()
+        /**
+         * One client for every REST and streaming call, so they share one connection pool: the API
+         * negotiates HTTP/2, and a single warm connection then carries the planner, speech and
+         * translation calls without a new TCP and TLS handshake each.
+         */
+        internal val sharedHttpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(45, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
                 .build()
         }
+
+        private const val PREWARM_MIN_INTERVAL_MS = 20_000L
+
+        @Volatile
+        private var lastPrewarmMs = 0L
+
+        /**
+         * Opens a pooled connection to the API host in the background while the user is still
+         * speaking. A cold DNS, TCP and TLS setup measured about 0.4 s before the first byte; the
+         * planner and speech calls that follow reuse this connection instead. Uses the public model
+         * list, which needs no key, so nothing secret is sent. Failures are ignored: the real call
+         * simply connects by itself.
+         */
+        fun prewarm(baseUrl: String = SarvamEndpoint.baseUrl, http: OkHttpClient = sharedHttpClient, nowMs: Long = System.currentTimeMillis()): Boolean {
+            if (!shouldPrewarm(lastPrewarmMs, nowMs)) return false
+            lastPrewarmMs = nowMs
+            val request = Request.Builder().url("$baseUrl/v2/models").get().build()
+            http.newCall(request).enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: Call, e: IOException) = Unit
+                override fun onResponse(call: Call, response: okhttp3.Response) {
+                    response.close()
+                }
+            })
+            return true
+        }
+
+        /** A connection warmed in the last few seconds is still pooled; another request adds nothing. */
+        fun shouldPrewarm(lastPrewarmMs: Long, nowMs: Long): Boolean = nowMs - lastPrewarmMs >= PREWARM_MIN_INTERVAL_MS
     }
 }

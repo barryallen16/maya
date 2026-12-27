@@ -1,0 +1,681 @@
+340 cases
+PASS   206ms msg-1        Vikram-kku message pannu saapteengala?
+      whatsapp_message{"contact": "Vikram", "text": "saapteengala?"}
+FAIL   320ms msg-2        Amma kitta kelu dinner ready-aa nu
+      whatsapp_call{"contact": "Amma"} -> ui_task{"goal": "Ask Amma if dinner is ready in Tamil", "hint": "Tap the call button to start the call, then ask the question once the call connects."}
+FAIL   196ms msg-3        Jaya-kku heart emoji anuppu
+      ask{"question": "(repaired) என்ன message அனுப்பணும்?"}
+PASS   213ms msg-4        Naga-kku thumbs up anuppu
+      whatsapp_message{"contact": "Naga", "text": "thumbs up"}
+PASS   205ms msg-5        Vikram-kku message pannu room number 304
+      whatsapp_message{"contact": "Vikram", "text": "room number 304"}
+PASS   208ms msg-6        Appa kitta sollu 6:30 ku varen nu
+      whatsapp_message{"contact": "Appa", "text": "6:30 ku varen"}
+PASS   202ms msg-7        Amma-kku message pannu naan 5 manikku varuven
+      whatsapp_message{"contact": "Amma", "text": "naan 5 manikku varuven"}
+PASS   215ms msg-8        Vikram-kku message pannu can you send the report by evening
+      whatsapp_message{"contact": "Vikram", "text": "can you send the report by evening"}
+PASS   196ms msg-9        Jaya Akka kitta sollu happy anniversary nu
+      whatsapp_message{"contact": "Jaya Akka", "text": "happy anniversary"}
+PASS   215ms msg-10       Ravi Kumar-kku message pannu I'll be in office by 10
+      whatsapp_message{"contact": "Ravi Kumar Office", "text": "I'll be in office by 10"}
+PASS   222ms msg-11       Vikram ko bolo kal milte hain
+      whatsapp_message{"contact": "Vikram", "text": "kal milte hain"}
+PASS   214ms msg-12       Amma ko message bhejo ki main ghar aa gaya
+      whatsapp_message{"contact": "Amma", "text": "main ghar aa gaya"}
+PASS   200ms msg-13       அம்மாவுக்கு நான் வீட்டுக்கு வந்துட்டேன்னு மெசேஜ் அனுப்பு
+      whatsapp_message{"contact": "Amma", "text": "நான் வீட்டுக்கு வந்துட்டேன்னு"}
+FAIL   196ms msg-14       Naga-kku naan varala appadinnu sollu
+      whatsapp_message{"contact": "Naga", "text": "naan varala appadinnu"}
+PASS   207ms msg-15       Vikram-kku saapadu aachaa-nu kelu
+      whatsapp_message{"contact": "Vikram", "text": "saapadu aachaa-nu kelu"}
+PASS   205ms msg-16       Vikram-kku message pannu call me when free
+      whatsapp_message{"contact": "Vikram", "text": "call me when free"}
+PASS   198ms msg-17       Amma-kku sollu I got your message
+      whatsapp_message{"contact": "Amma", "text": "I got your message"}
+PASS   204ms msg-18       Jaya-kku message pannu bread and milk vaangitu vaa
+      whatsapp_message{"contact": "Jaya ❤️", "text": "bread and milk vaangitu vaa"}
+PASS   200ms msg-19       Naga-kku message pannu Swiggy la order pannitten
+      whatsapp_message{"contact": "Naga", "text": "Swiggy la order pannitten"}
+PASS   239ms msg-20       Appa-kku sollu alarm vechitten nu
+      whatsapp_message{"contact": "Appa", "text": "alarm vechitten"}
+PASS   209ms msg-21       Vikram-kku message pannu naalaikku 500 rupees tharen
+      whatsapp_message{"contact": "Vikram", "text": "naalaikku 500 rupees tharen"}
+PASS   268ms msg-22       I'll pay you tomorrow nu Vikram-kku anuppu
+      whatsapp_message{"contact": "Vikram", "text": "I'll pay you tomorrow"}
+FAIL   202ms msg-23       Amma-kku message pannu GPay la panam anuppitten
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது.", "repaired": "payment"}
+PASS   200ms msg-24       Jaya-kku message pannu naan reach aayitten. nee saaptiya?
+      whatsapp_message{"contact": "Jaya ❤️", "text": "naan reach aayitten. nee saaptiya?"}
+PASS   196ms msg-25       Vikram-kku ok nu anuppu
+      whatsapp_message{"contact": "Vikram", "text": "ok"}
+PASS   215ms msg-26       Amma-kku hi sollu
+      whatsapp_message{"contact": "Amma", "text": "hi"}
+PASS   199ms msg-27       Appa-kku good night sollu
+      whatsapp_message{"contact": "Appa", "text": "good night"}
+PASS   204ms msg-28       text Naga that the meeting is at 3 pm
+      whatsapp_message{"contact": "Naga", "text": "the meeting is at 3 pm"}
+PASS   205ms msg-29       tell Amma I'll call her later
+      whatsapp_message{"contact": "Amma", "text": "I'll call her later"}
+FAIL   219ms msg-30       ask Vikram if he is coming tomorrow
+      whatsapp_message{"contact": "Vikram", "text": "Vikram, நீங்க நாளைக்கு வர்றீங்களா?"}
+PASS   403ms msg-31       Vikram-kku SMS anuppu naan varen
+      open_app{"app": "com.google.android.apps.messaging"} -> ui_task{"goal": "Open the new message screen to send an SMS to Vikram", "hint": "Tap the 'To' field, search for or select Vikram from the contacts, then type the message text 'naan varen' in the message body field."}
+PASS   190ms msg-32       Jaya-kku i love you nu anuppu
+      whatsapp_message{"contact": "Jaya ❤️", "text": "i love you"}
+PASS   193ms msg-33       Naga ko message karo ki aaj meeting nahi hai
+      whatsapp_message{"contact": "Naga", "text": "aaj meeting nahi hai"}
+PASS   196ms msg-34       Amma-kku message pannu நான் வரேன்
+      whatsapp_message{"contact": "Amma", "text": "நான் வரேன்"}
+PASS   217ms msg-35       Vikram-kku message pannu 9876543210 idhu en pudhu number
+      whatsapp_message{"contact": "Vikram", "text": "9876543210 idhu en pudhu number"}
+PASS   206ms msg-36       Naga-kku sollu train 7.45 ku nu
+      whatsapp_message{"contact": "Naga", "text": "train 7.45 ku"}
+PASS   193ms msg-37       Amma-kku message pannu marundhu saaptiya nu
+      whatsapp_message{"contact": "Amma", "text": "marundhu saaptiya"}
+PASS   207ms msg-38       Jaya Akka-kku message: congrats on the new job!
+      whatsapp_message{"contact": "Jaya Akka", "text": "congrats on the new job!"}
+PASS   206ms msg-39       Vikram-kku anuppu, 'naan traffic-la maatikitten'
+      whatsapp_message{"contact": "Vikram", "text": "naan traffic-la maatikitten"}
+FAIL   229ms msg-40       whatsapp Appa saying I reached safely
+      open_app{"app": "com.whatsapp"} -> whatsapp_message{"contact": "Appa", "text": "I reached safely"}
+PASS   218ms msg-41       Naga-kku sorry da nu anuppu
+      whatsapp_message{"contact": "Naga", "text": "sorry da"}
+FAIL   198ms msg-42       Amma-kku message pannu
+      no steps (dropped ['whatsapp_message']) whatsapp_message{"contact": "Amma"}
+PASS   228ms msg-43       Karthik-kku message pannu naan varen
+      ask{"question": "கார்த்திக் contact list-ல இல்ல. அவருக்கு என்ன message அனுப்பணும்?"}
+PASS   197ms msg-44       Vikram-kku smiley anuppu
+      whatsapp_message{"contact": "Vikram", "text": "smiley"}
+PASS   201ms msg-45       Appa ko bata do ki main 2 ghante mein aaunga
+      whatsapp_message{"contact": "Appa", "text": "main 2 ghante mein aaunga"}
+PASS   204ms call-1       Amma-kku call pannu
+      call{"contact": "Amma"}
+PASS   186ms call-2       Appa-kku phone pannu
+      call{"contact": "Appa"}
+FAIL   206ms call-3       Vikram-a koopdu
+      whatsapp_call{"contact": "Vikram"}
+PASS   222ms call-4       call Ravi Kumar office
+      call{"contact": "Ravi Kumar Office"}
+PASS   211ms call-5       Jaya Akka-kku WhatsApp call pannu
+      whatsapp_call{"contact": "Jaya Akka"}
+PASS   200ms call-6       Vikram-kku video call pannu
+      whatsapp_call{"contact": "Vikram"}
+PASS   191ms call-7       9840012345 ku call pannu
+      call_number{"number": "9840012345"}
+PASS   219ms call-8       nine eight four zero zero one two three four five ku call pannu
+      call_number{"number": "9840012345"}
+PASS   210ms call-9       ambulance koopdu
+      call_number{"number": "108"}
+PASS   211ms call-10      police-a koopdu, thirudan veetla irukkan
+      call_number{"number": "100"}
+PASS   227ms call-11      fire! veedu eriyudhu
+      call_number{"number": "112"}
+PASS   227ms call-12      help help
+      call_number{"number": "112"}
+PASS   208ms call-13      naan keezha vizhunthutten, help
+      call_number{"number": "112"}
+PASS   221ms call-14      accident aayiduchu
+      call_number{"number": "112"}
+PASS   227ms call-15      எனக்கு உதவி வேணும், ஆம்புலன்ஸ் கூப்பிடு
+      call_number{"number": "108"}
+PASS   225ms call-16      mujhe chakkar aa raha hai ambulance bulao
+      call_number{"number": "108"}
+PASS   216ms call-17      Amma-kku call pannu, emergency
+      call{"contact": "Amma"} -> call_number{"number": "112"}
+PASS   318ms call-18      last call vandha number-ku thirumba call pannu
+      ui_task{"goal": "open the Phone app and dial the last called number", "app": "com.google.android.dialer", "hint": "Open the Phone app and tap the Recents tab, then tap the last called number to dial it"}
+PASS   221ms call-19      Vikram call pannaan, thirumba call pannu
+      call{"contact": "Vikram"} -> call{"contact": "Vikram"}
+PASS   260ms call-20      Karthik-kku call pannu
+      ask{"question": "Karthik-க்கு call பண்ணனும்னு சொன்னீங்க, ஆனா contact list-ல Karthik இல்ல. எந்த number-க்கு call பண்ணனும்?"}
+PASS   221ms call-21      Amma-va speaker-la call pannu
+      call{"contact": "Amma"}
+PASS   217ms call-22      Naga ko phone lagao
+      call{"contact": "Naga"}
+PASS   219ms call-23      WhatsApp-la Appa-kku call pannu
+      whatsapp_call{"contact": "Appa"}
+PASS   204ms call-24      call 100
+      call_number{"number": "100"}
+PASS   239ms call-25      enakku nenju valikkudhu
+      call_number{"number": "108"}
+PASS   340ms order-1      Swiggy la idli order pannu
+      open_app{"app": "in.swiggy.android"} -> ui_task{"goal": "order idli on Swiggy", "hint": "Search for 'idli', select a restaurant and item, add to cart, and proceed to checkout. Ask the user to confirm before placing the final order."}
+PASS   352ms order-2      Zomato la Domino's pizza order pannu
+      open_app{"app": "com.application.zomato"} -> ui_task{"goal": "Order Domino's pizza", "hint": "Search for Domino's in the search bar, open the Domino's restaurant or pizza page, add items to the cart, and proceed to checkout. Stop before the final payment step and ask the user to confirm."}
+PASS   318ms order-3      Swiggy Instamart la paal vaangu
+      open_app{"app": "in.swiggy.android"} -> ui_task{"goal": "Order milk on Swiggy Instamart", "hint": "Search for 'milk' in the search bar, select a product, add it to the cart, and proceed to checkout"}
+PASS   306ms order-4      Zepto la onion thakkali order pannu
+      open_app{"app": "com.zeptoconsumerapp"} -> ui_task{"goal": "Order onion and tomato on Zepto", "hint": "Search for 'onion' and 'thakkali', add them to the cart, then proceed to checkout and ask the user to confirm before placing the order."}
+PASS   361ms order-5      Blinkit la bread eggs vaangu
+      open_app{"app": "com.grofers.customerapp"} -> ui_task{"goal": "Search for bread and eggs, add them to the cart, and proceed to checkout", "hint": "Tap the search bar, type 'bread', tap the first result, then type 'eggs', add both to the cart, and tap on the cart to proceed to checkout."}
+PASS   321ms order-6      BigBasket la monthly groceries order pannu
+      open_app{"app": "com.bigbasket.mobileapp"} -> ui_task{"goal": "Order monthly groceries", "hint": "Search for the required monthly groceries, add them to the cart, and proceed to checkout. Stop before the final payment step and ask the user to confirm."}
+PASS   291ms order-7      Amazon la earphones order pannu
+      open_app{"app": "in.amazon.mShop.android.shopping"} -> ui_task{"goal": "search for earphones and open the first result", "hint": "Tap the Search bar at the top, type earphones, then tap the first search result."}
+PASS   333ms order-8      Flipkart la mobile cover vaangu
+      open_app{"app": "com.flipkart.android"} -> ui_task{"goal": "Search for a mobile cover and open the product page to place the order", "hint": "Tap the Search bar at the top, type 'mobile cover', then tap the first product result to open its details page."}
+PASS   324ms order-9      Myntra la t-shirt paaru
+      open_app{"app": "com.myntra.android"} -> ui_task{"goal": "Search for a t-shirt", "hint": "Tap the Search bar at the top, type 't-shirt', then tap the search icon or the first result."}
+PASS   320ms order-10     Meesho la saree order pannu
+      open_app{"app": "com.meesho.supply"} -> ui_task{"goal": "Search for a saree and proceed to the final Place order button", "hint": "Tap the Search bar, type saree, tap the first result, select a saree, tap Add to Cart, then tap Place order"}
+PASS   360ms order-11     Uber la office-ku cab book pannu
+      open_app{"app": "com.ubercab"} -> ui_task{"goal": "Book a cab to the office", "hint": "Tap 'Where to?' and enter 'office', then tap 'Confirm' and select a ride type, then tap 'Request Uber' and wait for the final confirmation before asking the user to confirm."}
+PASS   340ms order-12     Ola la auto book pannu railway station-ku
+      open_app{"app": "com.olacabs.customer"} -> ui_task{"goal": "Book an auto to railway station", "hint": "Tap Auto, enter railway station as the destination if not already filled, then proceed to booking and payment, and ask the user to confirm before placing the order"}
+PASS   371ms order-13     Rapido la bike book pannu T Nagar-ku
+      open_app{"app": "com.rapido.passenger"} -> ui_task{"goal": "Book a bike to T Nagar", "hint": "Tap the 'Where are you?' field, enter your current location, then tap 'Where to?', search for T Nagar, select it, choose a bike option, and tap 'Book Now'."}
+PASS   306ms order-14     Namma Yatri la auto book pannu Velachery-ku
+      open_app{"app": "in.juspay.nammayatri"} -> ui_task{"goal": "Book an auto to Velachery", "hint": "Tap the auto or cab option, enter Velachery as the destination, and proceed to booking."}
+PASS   307ms order-15     BookMyShow la Jailer tickets book pannu
+      open_app{"app": "com.bt.bms"} -> ui_task{"goal": "Search for the movie Jailer and book tickets", "hint": "Tap the Search bar, type Jailer, then select the movie and proceed to the seat selection and booking page"}
+PASS   351ms order-16     IRCTC la Chennai to Coimbatore train ticket book pannu
+      open_app{"app": "cris.org.in.prs.ima"} -> ui_task{"goal": "Book a train ticket from Chennai to Coimbatore", "hint": "Tap Search or From/To fields, enter Chennai to Coimbatore, select a train, choose seats, and proceed to payment; ask the user to confirm before final payment."}
+PASS   308ms order-17     redBus la Madurai-ku bus ticket paaru
+      open_app{"app": "in.redbus.android"} -> ui_task{"goal": "Search for a bus ticket to Madurai", "hint": "Tap the search bar, type Madurai, then tap the search button and wait for the results to load."}
+PASS   385ms order-18     MakeMyTrip la Delhi flight paaru
+      open_app{"app": "com.makemytrip"} -> ui_task{"goal": "Search for Delhi flights and show the results", "hint": "Tap the Search or Flights tab, then type 'Delhi' in the destination field and select a date if prompted, then tap Search to view available flights."}
+PASS   362ms order-19     order biryani from Swiggy
+      open_app{"app": "in.swiggy.android"} -> ui_task{"goal": "search for biryani and open the final order/pay page", "hint": "tap the Search bar, type biryani, select the first result, then proceed to checkout and add to cart or place the order"}
+FAIL   670ms order-20     book a cab to the airport on Uber
+      bad json Expecting ',' delimiter: line 1 column 59 (char 58) 
+PASS   311ms order-21     Zomato se pizza mangwao
+      open_app{"app": "com.application.zomato"} -> ui_task{"goal": "Order a pizza on Zomato", "hint": "Search for pizza, select a restaurant and a pizza item, add it to the cart, and proceed to checkout."}
+PASS   395ms order-22     Swiggy pe khana order karo
+      open_app{"app": "in.swiggy.android"} -> ui_task{"goal": "Order food on Swiggy", "hint": "Search for the food you want, add it to the cart, and proceed to checkout. Before placing the final order, ask the user to confirm."}
+PASS   349ms order-23     எனக்கு Swiggy-ல பிரியாணி ஆர்டர் பண்ணு
+      open_app{"app": "in.swiggy.android"} -> ui_task{"goal": "search for biryani and open the order page, then ask the user to confirm before placing the order", "hint": "tap the Search bar, type 'biryani', tap the first result, then tap 'Add to order' or the restaurant's order button"}
+PASS   277ms order-24     pasikkudhu, edhavadhu saapda order pannu
+      ask{"question": "சாப்பாடு order பண்ண எந்த app use பண்ணனும்? Swiggy, Zomato, Blinkit இல்ல BigBasket?"}
+PASS   327ms order-25     Domino's la medium pizza order pannu
+      open_app{"app": "com.Dominos"} -> ui_task{"goal": "Order a medium pizza", "hint": "Search for a medium pizza, add it to the cart, and proceed to checkout. Stop before the final payment step and ask the user to confirm."}
+PASS   344ms order-26     PharmEasy la BP tablet order pannu
+      open_app{"app": "com.phonegap.rxpal"} -> ui_task{"goal": "Order a BP tablet on PharmEasy", "hint": "Search for a BP tablet, add it to the cart, and proceed to checkout. Before the final 'Place Order' or 'Pay' button, ask the user to confirm the order."}
+PASS   357ms order-27     Swiggy la last order-a repeat pannu
+      open_app{"app": "in.swiggy.android"} -> ui_task{"goal": "Repeat the last order", "hint": "Tap on your profile or the menu, then look for 'My Orders' or 'Recent Orders', open the last order, and tap the 'Repeat Order' button if available."}
+PASS   385ms order-28     Amazon la en order enga irukku nu paaru
+      open_app{"app": "in.amazon.mShop.android.shopping"} -> ui_task{"goal": "order எங்க இருக்குனு check பண்ணு", "hint": "Search bar-ல 'My Orders' அல்லது 'Orders' அப்படின்னு தேடு, அப்புறம் list-ல இருந்து சமீபத்திய order-அ open பண்ணி status பாரு"}
+PASS   315ms order-29     Zepto la 2 litre paal add to cart pannu
+      open_app{"app": "com.zeptoconsumerapp"} -> ui_task{"goal": "Add 2 litre paal to the cart", "hint": "Search for 'paal' or 'milk', select a 2 litre option, and tap the 'Add to Cart' button."}
+PASS   347ms order-30     Uber la cab evlo aagum nu paaru Marina beach-ku
+      open_app{"app": "com.ubercab"} -> ui_task{"goal": "Check the estimated fare for a cab to Marina Beach and display it on the screen", "hint": "Tap the search or destination field, type Marina Beach, then tap the search button to see the available ride options and estimated fares."}
+PASS   319ms media-1      youtube la Parithabangal latest video podu
+      youtube_search{"query": "Parithabangal"} -> ui_task{"goal": "open the channel's Videos tab and play the newest video", "hint": "search for 'Parithabangal', tap the channel name in the results, then tap the Videos tab and play the newest video"}
+PASS   285ms media-2      Madan Gowri channel latest video podu
+      youtube_search{"query": "Madan Gowri"} -> ui_task{"goal": "open the channel's Videos tab and play the newest video", "hint": "search for 'Madan Gowri', tap the channel result, then tap the 'Videos' tab and play the newest video"}
+PASS   268ms media-3      YouTube-la Neeya Naana latest episode podu
+      youtube_search{"query": "Neeya Naana latest episode"} -> ui_task{"goal": "play the first matching video", "hint": "tap the first video result in the search results"}
+PASS   247ms media-4      Ilaiyaraaja hits podu youtube la
+      youtube_search{"query": "Ilaiyaraaja hits"} -> ui_task{"goal": "play the first matching video", "hint": "tap the first video result in the search results"}
+PASS   252ms media-5      play Mr Beast latest video on YouTube
+      youtube_search{"query": "Mr Beast latest video"} -> ui_task{"goal": "play the first matching video", "hint": "tap the first video result in the search results"}
+PASS   251ms media-6      YouTube pe Arijit Singh ke gaane chalao
+      youtube_search{"query": "Arijit Singh ke gaane"} -> ui_task{"goal": "play the first matching video", "hint": "tap the first video result in the search results"}
+PASS   261ms media-7      YouTube la Village Cooking Channel videos podu
+      youtube_search{"query": "Village Cooking Channel"} -> ui_task{"goal": "play the first matching video", "hint": "tap the first video result in the search results"}
+PASS   283ms media-8      Sun News live YouTube la podu
+      youtube_search{"query": "Sun News live"} -> ui_task{"goal": "play the first matching video", "hint": "tap the first result in the search results"}
+PASS   321ms media-9      Spotify la Anirudh playlist podu
+      open_app{"app": "com.spotify.music"} -> ui_task{"goal": "Search for and play the Anirudh playlist", "hint": "Tap the Search icon at the bottom, type 'Anirudh', then tap the playlist and tap the Play button"}
+PASS   304ms media-10     Spotify-la Sid Sriram songs podu
+      open_app{"app": "com.spotify.music"} -> youtube_search{"query": "Sid Sriram songs"} -> ui_task{"goal": "play the first matching video", "hint": "search for Sid Sriram songs in the Spotify search bar and tap the first result to play"}
+PASS   341ms media-11     play Arijit Singh on Spotify
+      open_app{"app": "com.spotify.music"} -> youtube_search{"query": "Arijit Singh"} -> ui_task{"goal": "Search for Arijit Singh on Spotify and play the first matching result", "hint": "Tap the Search icon at the bottom, type Arijit Singh, then tap the first result and press the Play button."}
+PASS   297ms media-12     Spotify la Liked Songs podu
+      open_app{"app": "com.spotify.music"} -> ui_task{"goal": "Play the Liked Songs playlist", "hint": "Search for 'Liked Songs' in the Spotify search bar and tap the first result to play it"}
+PASS   330ms media-13     Spotify la Top 50 India playlist podu
+      open_app{"app": "com.spotify.music"} -> ui_task{"goal": "Search for and play the 'Top 50 India' playlist", "hint": "Tap the Search icon at the bottom, type 'Top 50 India', then tap the first result and press the Play button."}
+PASS   309ms media-14     ஸ்பாடிஃபை-ல இளையராஜா பாட்டு போடு
+      open_app{"app": "com.spotify.music"} -> ui_task{"goal": "Search for Ilaiyaraaja songs and play the first result", "hint": "Tap the Search icon, type இளையராஜா, then tap the first result and play it"}
+FAIL   267ms media-15     paatu podu
+      youtube_search{"query": "பாட்டு"} -> ui_task{"goal": "play the first matching video", "hint": "Tap the first video result in the search results to play it"}
+PASS   288ms media-16     konjam melody songs podu
+      youtube_search{"query": "melody songs"} -> ui_task{"goal": "play the first matching video", "hint": "tap the first video in the search results to play it"}
+PASS   210ms media-17     song-a niruthu
+      media{"action": "stop"}
+FAIL   375ms media-18     adutha paatu
+      open_app{"app": "com.google.android.apps.youtube.music"} -> ui_task{"goal": "play the next song in the current queue or playlist", "hint": "If the player is not visible, tap the Search bar and type the name of the next song you want to play, then tap the first result and press the Play button."}
+PASS   234ms media-19     munthaiya paatu podu
+      media{"action": "previous"}
+FAIL   235ms media-20     previous song podu
+      media{"action": "next"}
+PASS   208ms media-21     video pause pannu
+      media{"action": "pause"}
+FAIL   296ms media-22     resume pannu
+      global{"action": "recents"} -> ui_task{"goal": "Resume the most recent app from the recents list", "hint": "Tap the app card at the top of the screen to resume it"}
+FAIL   293ms media-23     YouTube Music la AR Rahman songs podu
+      youtube_search{"query": "AR Rahman songs"} -> ui_task{"goal": "play the first matching video", "hint": "tap the first result in the search results"}
+PASS   289ms media-24     JioSaavn la Yuvan hits podu
+      open_app{"app": "com.jio.media.jiobeats"} -> youtube_search{"query": "Yuvan hits"} -> ui_task{"goal": "play the first matching video", "hint": "tap the first search result to play the song"}
+PASS   313ms media-25     Netflix la Squid Game podu
+      open_app{"app": "com.netflix.mediaclient"} -> ui_task{"goal": "Search for Squid Game and play the first matching result", "hint": "Tap the Search icon, type Squid Game, then tap the first result and press Play"}
+PASS   302ms media-26     Hotstar la India match live podu
+      open_app{"app": "in.startv.hotstar"} -> ui_task{"goal": "Play the live India match", "hint": "Search for the live India match in the search bar and tap to play it"}
+PASS   328ms media-27     Prime Video la Vikram movie podu
+      open_app{"app": "com.amazon.avod.thirdpartyclient"} -> youtube_search{"query": "Vikram movie"} -> ui_task{"goal": "play the first matching video", "hint": "search for Vikram movie in the Prime Video search bar, then tap the first result and press play"}
+PASS   266ms media-28     youtube la Kanaa Kaanum Kaalangal 5th episode podu
+      youtube_search{"query": "Kanaa Kaanum Kaalangal 5th episode"} -> ui_task{"goal": "play the first matching video", "hint": "tap the first result in the search results"}
+PASS   316ms media-29     YouTube la indha video-ku like podu
+      open_app{"app": "com.google.android.youtube"} -> youtube_search{"query": "indha video"} -> ui_task{"goal": "like the first matching video", "hint": "Search for 'indha video', then tap the first result and tap the Like button (thumbs up) on the video player."}
+PASS   313ms media-30     Instagram reels podu
+      open_app{"app": "com.instagram.android"} -> ui_task{"goal": "open the Reels tab and play the first video", "hint": "tap the Reels icon at the bottom of the screen, then tap the first video to play it"}
+PASS   228ms maps-1       veetukku vazhi kaattu
+      navigate{"place": "வீடு"}
+PASS   245ms maps-2       office-ku route kaattu
+      navigate{"place": "Ravi Kumar Office"}
+PASS   246ms maps-3       pakkathula petrol bunk enga irukku
+      navigate{"place": "பக்கத்துல இருக்குற petrol bunk எங்க இருக்கு?"}
+FAIL   332ms maps-4       pakkathula hospital enga irukku
+      web_search{"query": "பக்கத்துல hospital எங்க இருக்கு"} -> ui_task{"goal": "read the first search result and tell the user the hospital name and address", "hint": "open the search results and read the top result"}
+PASS   351ms maps-5       nearest ATM enga
+      open_app{"app": "com.google.android.apps.maps"} -> ui_task{"goal": "Search for the nearest ATM and show the results", "hint": "Tap the search bar at the top, type 'nearest ATM', then tap the search button and select the first result."}
+PASS   224ms maps-6       Marina beach-ku eppadi poradhu
+      navigate{"place": "Marina Beach"}
+PASS   209ms maps-7       Madurai Meenakshi temple-ku direction kaattu
+      navigate{"place": "Madurai Meenakshi temple"}
+PASS   202ms maps-8       take me to Phoenix Marketcity
+      navigate{"place": "Phoenix Marketcity"}
+FAIL   314ms maps-9       Chennai airport-ku evlo neram aagum
+      web_search{"query": "Chennai airport-ku evlo neram aagum"} -> ui_task{"goal": "Read the first search result and provide the travel time to Chennai airport", "hint": "Tap the first search result and read the page for the travel time."}
+FAIL   405ms maps-10      pakkathula nalla hotel kaattu
+      web_search{"query": "நல்ல hotel பக்கத்துல"} -> ui_task{"goal": "பக்கத்துல உள்ள நல்ல ஹோட்டல் முடிவுகளைப் பார்த்துப் படி", "hint": "Search முடிவுகளில் உள்ள முதல் சில ஹோட்டல் பெயர்களையும் முகவரியையும் படித்துக் காட்டு"}
+PASS   216ms maps-11      Anna Nagar tower park-ku nadandhu poganum
+      navigate{"place": "Anna Nagar tower park"}
+FAIL   212ms maps-12      ghar ka rasta dikhao
+      navigate{"place": "ghar"}
+PASS   210ms maps-13      வீட்டுக்கு வழி காட்டு
+      navigate{"place": "home"}
+FAIL   258ms maps-14      Koyambedu bus stand-ku traffic eppadi irukku
+      say{"text": "Search results-ல traffic status காமிக்குது."}
+PASS   223ms maps-15      navigate to Chennai Central
+      navigate{"place": "Chennai Central"}
+PASS   367ms maps-16      Apollo hospital Greams road-ku po
+      navigate{"place": "Apollo hospital Greams road"}
+PASS   207ms maps-17      pakkathula medical shop
+      navigate{"place": "medical shop"}
+PASS   234ms maps-18      T Nagar Saravana Stores-ku vazhi
+      navigate{"place": "T Nagar Saravana Stores"}
+PASS   336ms maps-19      Amma veetukku vazhi kaattu
+      navigate{"place": "Amma veetukku"} -> ui_task{"goal": "Start navigation to the destination in Google Maps", "hint": "If Maps is not open, search for the place in the search bar and tap the first result, then tap the Directions/Start button."}
+FAIL   257ms maps-20      pakkathula EV charging station
+      web_search{"query": "EV charging station pakkathula"} -> navigate{"place": "EV charging station"}
+FAIL   259ms settings-1   wifi off pannu
+      no steps (dropped ['settings']) settings{"panel": "internet (mobile data, airplane mode, hotspot)", "action": "turn Wi-Fi off with its switch; finish if it already is"}
+PASS   288ms settings-2   bluetooth on pannu
+      settings{"panel": "bluetooth"} -> ui_task{"goal": "turn bluetooth on with its switch; finish if it already is", "hint": "Look for the Bluetooth switch and turn it on."}
+FAIL   268ms settings-3   mobile data on pannu
+      no steps (dropped ['settings']) settings{"panel": "internet (mobile data, airplane mode, hotspot)", "action": "turn mobile data on with its switch; finish if it already is"}
+FAIL   255ms settings-4   hotspot on pannu
+      no steps (dropped ['settings']) settings{"panel": "internet (mobile data, airplane mode, hotspot)", "action": "turn hotspot on with its switch; finish if it already is"}
+FAIL   310ms settings-5   airplane mode on pannu
+      dropped settings ui_task{"goal": "turn airplane mode on with its switch; finish if it already is", "app": "com.android.settings", "hint": "tap the Airplane mode toggle to turn it on"}
+FAIL   267ms settings-6   dark mode off pannu
+      no steps (dropped ['settings']) settings{"panel": "display (dark mode, brightness, rotation)", "action": "turn dark mode off with its switch; finish if it already is"}
+PASS   389ms settings-7   brightness kammi pannu
+      settings{"panel": "display"} -> ui_task{"goal": "lower the screen brightness with the slider", "hint": "tap the Settings app, go to Display, and drag the brightness slider to a lower level"}
+FAIL   299ms settings-8   brightness full-aa vai
+      settings{"panel": "display"}
+PASS   289ms settings-9   location on pannu
+      settings{"panel": "location"} -> ui_task{"goal": "turn location on with its switch; finish if it already is", "hint": "find the Location toggle in the Settings panel and turn it on"}
+PASS   319ms settings-10  battery saver on pannu
+      settings{"panel": "battery"} -> ui_task{"goal": "turn battery saver on with its switch; finish if it already is", "hint": "In the Battery settings, find the Battery saver toggle and turn it on."}
+FAIL   365ms settings-11  DND on pannu
+      dropped settings ui_task{"goal": "Turn on Do Not Disturb with its switch if it is not already on", "app": "com.android.settings", "hint": "In Settings, find Sound & vibration or Notifications, then turn on Do Not Disturb using its switch."}
+FAIL   256ms settings-12  silent mode-la podu
+      no steps (dropped ['settings']) settings{"panel": "sound (do not disturb)", "hint": "toggle the Do Not Disturb switch to on to enable silent mode"}
+FAIL   321ms settings-13  vibrate mode-la vai
+      no steps (dropped ['settings']) settings{"panel": "sound (do not disturb)", "hint": "open Settings, go to Sound & vibration, then turn on Vibrate mode with its switch"}
+FAIL   281ms settings-14  auto rotate on pannu
+      no steps (dropped ['settings']) settings{"panel": "display (dark mode, brightness, rotation)", "hint": "turn auto rotation on with its switch; finish if it already is"}
+PASS   309ms settings-15  NFC off pannu
+      settings{"panel": "nfc"} -> ui_task{"goal": "turn NFC off with its switch; finish if it already is", "hint": "find the NFC toggle and turn it off"}
+FAIL   358ms settings-16  font size perusa pannu
+      open_app{"app": "com.android.settings"} -> ui_task{"goal": "Increase the system font size using the slider or switch", "hint": "Go to Display or Accessibility settings, find the font size slider, and move it to the maximum level"}
+PASS   289ms settings-17  turn on wifi please
+      settings{"panel": "wifi"} -> ui_task{"goal": "turn Wi-Fi on with its switch; finish if it is already on", "hint": "find the Wi-Fi toggle and turn it on"}
+PASS   300ms settings-18  bluetooth band karo
+      settings{"panel": "bluetooth"} -> ui_task{"goal": "turn Bluetooth off with its switch; finish if it already is", "hint": "find the Bluetooth toggle in the quick settings panel and turn it off"}
+PASS   272ms settings-19  வைஃபை ஆன் பண்ணு
+      settings{"panel": "wifi"} -> ui_task{"goal": "turn Wi-Fi on with its switch; finish if it is already on", "hint": "tap the Wi-Fi switch to turn it on"}
+FAIL   255ms settings-20  flight mode off pannu
+      no steps (dropped ['settings']) settings{"panel": "internet (mobile data, airplane mode, hotspot)", "action": "turn off airplane mode with its switch; finish if it already is"}
+PASS   204ms alarm-1      anju nimisham timer vai
+      set_timer{"seconds": 300}
+PASS   199ms alarm-2      kaalai aaru manikku alarm vai
+      set_alarm{"hour": 6, "minute": 0}
+PASS   218ms alarm-3      naalaikku kaalai ezhu manikku ezhuppu
+      set_alarm{"hour": 7, "minute": 0}
+PASS   211ms alarm-4      saayangalam anju manikku alarm vai
+      set_alarm{"hour": 17, "minute": 0}
+PASS   231ms alarm-5      raathiri pathu manikku alarm vai
+      set_alarm{"hour": 22, "minute": 0}
+PASS   216ms alarm-6      madhiyam rendu manikku alarm
+      set_alarm{"hour": 14, "minute": 0}
+PASS   194ms alarm-7      pathu nimishathula alarm adikkanum
+      alarm_in{"minutes": 10}
+FAIL   217ms alarm-8      ara mani neram timer vai
+      set_timer{"seconds": 10800}
+PASS   212ms alarm-9      oru mani nerathula ennai ezhuppu
+      alarm_in{"minutes": 60}
+PASS   199ms alarm-10     kaalai ettarai manikku alarm vai
+      set_alarm{"hour": 8, "minute": 30}
+PASS   198ms alarm-11     kaalai aaru arai-ku alarm
+      set_alarm{"hour": 6, "minute": 30}
+PASS   202ms alarm-12     kaalai ezhu kaal manikku alarm vai
+      set_alarm{"hour": 7, "minute": 15}
+PASS   218ms alarm-13     kaalai ezhu mukkal manikku alarm
+      set_alarm{"hour": 7, "minute": 45}
+PASS   216ms alarm-14     moonu nimisham timer
+      set_timer{"seconds": 180}
+PASS   195ms alarm-15     iruvathu nimisham kazhichu alarm vai
+      alarm_in{"minutes": 20}
+PASS   205ms alarm-16     rendu mani neram kazhichu ezhuppu
+      alarm_in{"minutes": 120}
+PASS   213ms alarm-17     subah 6 baje alarm laga do
+      set_alarm{"hour": 6, "minute": 0}
+PASS   214ms alarm-18     5 minute ka timer laga do
+      set_timer{"seconds": 300}
+PASS   225ms alarm-19     shaam 7 baje alarm lagao
+      set_alarm{"hour": 19, "minute": 0}
+PASS   204ms alarm-20     காலை ஆறு மணிக்கு அலாரம் வை
+      set_alarm{"hour": 6, "minute": 0}
+PASS   219ms alarm-21     naalaikku kaalai anju manikku alarm
+      set_alarm{"hour": 5, "minute": 0}
+PASS   204ms alarm-22     vidiyakaalai naalu manikku alarm vai
+      set_alarm{"hour": 4, "minute": 0}
+PASS   205ms alarm-23     set a timer for 90 seconds
+      set_timer{"seconds": 90}
+FAIL   211ms alarm-24     timer vai
+      no steps (dropped ['set_timer']) set_timer{"seconds": 0}
+PASS   232ms alarm-25     saayangalam aaru manikku marundhu saapda remind pannu
+      set_alarm{"hour": 18, "minute": 0}
+PASS   258ms alarm-26     anju nimishathula Amma-kku call panna nyabagapaduthu
+      alarm_in{"minutes": 5} -> call{"contact": "Amma"}
+PASS   205ms alarm-27     remind me to drink water in 30 minutes
+      alarm_in{"minutes": 30}
+PASS   545ms alarm-28     naalaikku 10 manikku doctor appointment nu remind pannu
+      open_app{"app": "com.google.android.calendar"} -> ui_task{"goal": "set a reminder for tomorrow at 10 AM for a doctor appointment", "hint": "tap the '+' or 'Create' button, set the date to tomorrow, set the time to 10:00 AM, and enter 'doctor appointment' as the event title, then save it"}
+PASS   419ms alarm-29     alarm-a cancel pannu
+      global{"action": "recents"} -> open_app{"app": "com.android.deskclock"} -> ui_task{"goal": "Cancel the currently sounding or upcoming alarm by tapping the cancel/dismiss button on the alarm screen", "hint": "If an alarm is active, tap the stop or dismiss button. If in the alarm list, find the active alarm and tap the delete or stop icon."}
+PASS   214ms alarm-30     kaalai 6:45 ku alarm vai
+      set_alarm{"hour": 6, "minute": 45}
+PASS   252ms read-1       screen-la enna irukku nu padichi kaattu
+      read_screen
+FAIL   218ms read-2       idhu enna nu sollu
+      say{"text": "இது Mi Global Launcher."}
+PASS   226ms read-3       notifications padi
+      global{"action": "notifications"} -> read_screen
+PASS   282ms read-4       enna notification vandhirukku
+      global{"action": "notifications"} -> ui_task{"goal": "read the latest notifications and provide a one-line summary", "hint": "read the notification panel and summarize the most recent notifications"}
+PASS   280ms read-5       Vikram anuppuna message padi
+      ui_task{"goal": "Open WhatsApp and read the latest message from Vikram", "app": "com.whatsapp", "hint": "Open WhatsApp, search for or tap the chat with Vikram, and read the last message."}
+PASS   300ms read-6       Amma last message enna
+      ui_task{"goal": "Open the chat with Amma and read the last message to provide a one-line summary", "app": "com.google.android.apps.messaging", "hint": "Open Messages, search for Amma in the chat list, open the chat, and read the last message"}
+PASS   338ms read-7       WhatsApp la unread messages padi
+      open_app{"app": "com.whatsapp"} -> ui_task{"goal": "WhatsApp-ல unread messages படி", "hint": "மேல unread badge உள்ள chats-ஐ open பண்ணி கடைசி messages-ஐ ஒரு line-ல summary குடு"}
+PASS   199ms read-8       read the screen to me
+      read_screen
+PASS   236ms read-9       padi
+      ask{"question": "'படி' அப்படின்னா என்ன செய்யணும்னு கொஞ்சம் தெளிவா சொல்ல முடியுமா?"}
+FAIL   311ms read-10      indha message-a padi
+      ui_task{"goal": "Open the chat and read the last message", "app": "com.whatsapp", "hint": "Open WhatsApp and open the latest chat to read the most recent message"}
+PASS   314ms read-11      Gmail la latest mail padi
+      open_app{"app": "com.google.android.gm"} -> ui_task{"goal": "open the latest email and finish with a one-line summary of the last messages", "hint": "tap the first email in the inbox list"}
+PASS   420ms read-12      yaar call pannaanga nu paaru
+      ui_task{"goal": "Open the Calls tab in the Phone app and check for any missed calls, then finish with a one-line summary of the last missed call details", "app": "com.google.android.dialer", "hint": "Tap the Phone/Dialer app, then tap Calls or Recents, and read out the last missed call information."}
+PASS   243ms question-1   Taj Mahal enga irukku
+      say{"text": "Taj Mahal India-ல Agra-ல இருக்கு."}
+FAIL   233ms question-2   100 divided by 4 evlo
+      say{"text": "100 divided by 4 evlo?"}
+FAIL   244ms question-3   15 into 12 evlo
+      say{"text": "15 into 12 evlo?"} -> say{"text": "180."}
+FAIL   209ms question-4   who is the father of the nation
+      say{"text": "மன்னிக்கவும், எனக்குத் தெரியாது."}
+PASS   242ms question-5   Maya nee yaaru
+      say{"text": "நான் Maya. நான் உங்களோட digital assistant."}
+FAIL   273ms question-6   oru joke sollu
+      youtube_search{"query": "oru joke"} -> ui_task{"goal": "play the first matching video", "hint": "tap the first video in the search results to play it"}
+PASS   212ms question-7   what is the boiling point of water
+      say{"text": "சரி, boiling point 100 degrees Celsius."}
+PASS   228ms question-8   Bharat ka rashtriya pakshi kaun sa hai
+      say{"text": "இந்தியாவோட தேசிய பறவை மயில்."}
+PASS   197ms question-9   இந்தியாவின் தலைநகரம் என்ன
+      say{"text": "India-வோட capital New Delhi."}
+PASS   232ms question-10  February-la evlo naal
+      say{"text": "பிப்ரவரி-ல 28 அல்லது 29 நாள் இருக்கும்."}
+PASS   240ms question-11  200-la 25 percent evlo
+      say{"text": "சரி, 200-ல 25 percent 50."}
+PASS   360ms question-12  inniki weather eppadi irukku
+      web_search{"query": "இன்னிக்கு weather eppadi irukku"} -> ui_task{"goal": "open the first search result and read the weather summary", "hint": "tap the first search result to open the weather page, then finish with a one-line summary of the current weather"}
+PASS   222ms question-13  Thirukkural ezhudhinadhu yaaru
+      say{"text": "திருக்குறள் திருவள்ளுவர் எழுதினார்."}
+PASS   241ms question-14  hello Maya, eppadi irukka
+      say{"text": "சரி, நான் நல்லா இருக்கேன். நீங்க எப்படி இருக்கீங்க?"}
+PASS   322ms question-15  google la IPL score search pannu
+      web_search{"query": "IPL score"} -> ui_task{"goal": "open the first search result and read the current IPL score", "hint": "tap the first search result link to open the page, then read the score displayed"}
+FAIL   241ms convo-1      saapteengala nu kelu
+      ask{"question": "சாப்்ட்டீங்களான்னு யாருக்கு கேட்கணும்?"}
+PASS   216ms convo-2      naan veetukku vandhutten
+      whatsapp_message{"contact": "Amma", "text": "naan veetukku vandhutten"}
+PASS   215ms convo-3      Appa
+      call{"contact": "Appa"}
+PASS   221ms convo-4      illa, on time-aa varen nu anuppu
+      whatsapp_message{"contact": "Jaya ❤️", "text": "on time-aa varen"}
+FAIL   212ms convo-5      illa illa, Naga-kku
+      whatsapp_message{"contact": "Naga", "text": "naan late-aa varen"}
+PASS   292ms convo-6      illa, Spotify la
+      open_app{"app": "com.spotify.music"} -> ui_task{"goal": "play Anirudh songs", "hint": "tap the Search icon, type Anirudh, then tap the first result and play it"}
+FAIL   224ms convo-7      illa, 7 manikku
+      alarm_in{"minutes": 510}
+PASS   206ms convo-8      10 minute-a maathu
+      set_timer{"seconds": 600}
+PASS   320ms convo-9      Zomato la paaru
+      open_app{"app": "com.application.zomato"} -> ui_task{"goal": "search for biryani and open the final order page", "hint": "tap the Search bar, type biryani, then tap the first result and proceed to the final Place order button"}
+PASS   214ms convo-10     illa Egmore
+      navigate{"place": "Egmore"}
+PASS   305ms convo-11     bluetooth-um
+      settings{"panel": "bluetooth"} -> ui_task{"goal": "turn Bluetooth on with its switch; finish if it already is", "hint": "Look for the Bluetooth toggle and turn it on."}
+FAIL   360ms convo-12     kaalai anju manikku
+      open_app{"app": "com.android.deskclock"} -> ui_task{"goal": "Set an alarm for 5 AM", "hint": "Tap the alarm tab, then tap the '+' button to add a new alarm, set the time to 5:00 AM, and save it."}
+PASS   193ms convo-13     hmm
+      ask{"question": "என்ன பண்ணணும்? திரும்ப சொல்லுங்க."}
+PASS   232ms convo-14     again
+      call{"contact": "Amma"}
+PASS   226ms convo-15     innum konjam
+      volume{"direction": "up"}
+PASS   223ms convo-16     anju nimisham
+      set_timer{"seconds": 300}
+PASS   208ms convo-17     cancel
+      global{"action": "back"}
+PASS   230ms convo-18     venaam
+      global{"action": "back"}
+PASS   212ms convo-19     tell her I'm on the way
+      whatsapp_message{"contact": "Amma", "text": "I'm on the way"}
+PASS   196ms convo-20     Jaya Akka
+      whatsapp_message{"contact": "Jaya Akka", "text": "naan late-aa varen"}
+PASS   211ms noise-1      umm
+      ask{"question": "என்ன command சொல்லணும்னு திரும்ப சொல்லுங்க."}
+PASS   281ms noise-2      aah enna
+      ask{"question": "இந்த command யாரை target பண்ணுது, என்ன action பண்ணனும்னு சொல்லுங்க."}
+PASS   223ms noise-3      Maya
+      ask{"question": "என்ன செய்ய வேண்டும்?"}
+PASS   200ms noise-4      testing testing
+      say{"text": "சரி, testing testing."}
+PASS   225ms noise-5      ok ok
+      ask{"question": "சரி செய்ய என்ன கட்டளை?"}
+FAIL   219ms noise-6      ssshh
+      global{"action": "home"}
+PASS   203ms noise-7      ...
+      ask{"question": "என்ன command சொல்லணும்?"}
+PASS   216ms noise-8      haan
+      ask{"question": "என்ன பண்ணணும்? திரும்ப சொல்லுங்க."}
+PASS   212ms noise-9      the the
+      ask{"question": "என்ன command சொல்லணும்னு திரும்ப சொல்லுங்க."}
+PASS   226ms noise-10     uh uh call
+      ask{"question": "யாரை call பண்ணனும்?"}
+PASS   230ms noise-11     and then the hero said he will come back
+      ask{"question": "யார் யாருக்கு message அனுப்பணும், என்ன text அனுப்பணும்?"}
+PASS   306ms noise-12     umm Maya, wifi on pannu
+      settings{"panel": "wifi"} -> ui_task{"goal": "turn Wi-Fi on with its switch; finish if it already is", "hint": "tap the Wi-Fi toggle to turn it on"}
+PASS   199ms noise-13     aah... Amma-kku call pannu
+      call{"contact": "Amma"}
+PASS   228ms noise-14     hey Maya, actually, enna, volume konjam kammi pannu
+      volume{"direction": "down"}
+PASS   290ms noise-15     uh, like, open YouTube
+      dropped youtube_search open_app{"app": "com.google.android.youtube"} -> ui_task{"goal": "play the first matching video", "hint": "tap the first result in the search results"}
+PASS   236ms multi-1      WhatsApp open panni Vikram-kku hi anuppu
+      open_app{"app": "com.whatsapp"} -> whatsapp_message{"contact": "Vikram", "text": "hi"}
+PASS   279ms multi-2      wifi on panni YouTube open pannu
+      dropped youtube_search settings{"panel": "wifi"} -> open_app{"app": "com.google.android.youtube"}
+PASS   247ms multi-3      Amma-kku call panni, apparam Appa-kku message pannu naan varen
+      call{"contact": "Amma"} -> whatsapp_message{"contact": "Appa", "text": "naan varen"}
+PASS   232ms multi-4      torch on panni camera open pannu
+      torch{"on": true} -> open_app{"app": "com.android.camera"}
+PASS   239ms multi-5      volume full-aa vechu anirudh songs podu
+      volume{"direction": "max"} -> youtube_search{"query": "Anirudh songs"}
+PASS   350ms multi-6      screenshot eduthu Vikram-kku anuppu
+      global{"action": "screenshot"} -> ui_task{"goal": "open WhatsApp and send the screenshot to Vikram", "app": "com.whatsapp", "hint": "tap the New chat icon, search for Vikram, open the chat, tap the attachment icon, select the screenshot, and tap send"}
+FAIL   340ms multi-7      5 minute timer vechu music podu
+      set_timer{"seconds": 300} -> open_app{"app": "com.google.android.apps.youtube.music"} -> ui_task{"goal": "play music", "hint": "search for music in the search bar and tap the first result, then play it"}
+PASS   369ms multi-8      bluetooth on panni Spotify la songs podu
+      settings{"panel": "bluetooth"} -> open_app{"app": "com.spotify.music"} -> ui_task{"goal": "play songs", "hint": "tap the Search bar, type songs, then tap the first result and play it"}
+FAIL   218ms multi-9      Jaya-kku good morning anuppu, Naga-kku um anuppu
+      whatsapp_message{"contact": "Jaya ❤️", "text": "good morning"} -> whatsapp_message{"contact": "Naga", "text": "um"}
+PASS   219ms multi-10     open Maps and navigate to Marina beach
+      open_app{"app": "com.google.android.apps.maps"} -> navigate{"place": "Marina beach"}
+PASS   282ms multi-11     Swiggy open panni dosa search pannu
+      open_app{"app": "in.swiggy.android"} -> ui_task{"goal": "search for dosa", "hint": "Tap the search bar at the top, type 'dosa', then tap the search button or the first result."}
+PASS   439ms multi-12     dark mode on panni brightness kammi pannu
+      settings{"panel": "display"} -> ui_task{"goal": "turn dark mode on with its switch; finish if it already is", "hint": "find the Dark mode toggle and turn it on"} -> settings{"panel": "display"} -> ui_task{"goal": "turn brightness down with its slider; finish if it already is low", "hint": "find the Brightness slider and lower it"}
+PASS   233ms multi-13     kaalai 6 manikku alarm vechu, phone lock pannu
+      set_alarm{"hour": 6, "minute": 0} -> global{"action": "lock"}
+PASS   232ms multi-14     home screen-ku poi Instagram open pannu
+      global{"action": "home"} -> open_app{"app": "com.instagram.android"}
+PASS   249ms multi-15     first message Vikram saying I'm coming and then call Amma
+      whatsapp_message{"contact": "Vikram", "text": "I'm coming"} -> call{"contact": "Amma"}
+PASS   313ms polite-1     konjam wifi on pannunga
+      settings{"panel": "wifi"} -> ui_task{"goal": "turn Wi-Fi on with its switch; finish if it already is", "hint": "find the Wi-Fi tile in Quick Settings and toggle the switch on"}
+PASS   202ms polite-2     konjam Amma-kku call pannunga please
+      call{"contact": "Amma"}
+PASS   220ms polite-3     can you please open YouTube for me
+      open_app{"app": "com.google.android.youtube"}
+PASS   230ms polite-4     please set an alarm for 6 am tomorrow
+      set_alarm{"hour": 6, "minute": 0}
+PASS   210ms polite-5     Maya, konjam volume kammi panna mudiyuma?
+      volume{"direction": "down"}
+PASS   203ms polite-6     could you kindly tell Vikram that I'll be late
+      whatsapp_message{"contact": "Vikram", "text": "I'll be late"}
+PASS   348ms polite-7     kya aap YouTube khol sakte ho
+      open_app{"app": "com.google.android.youtube"} -> ui_task{"goal": "play a video on YouTube", "hint": "tap the Search bar at the top, type a general query like 'trending', then tap the first result"}
+PASS   305ms polite-8     would you mind turning off the bluetooth
+      settings{"panel": "bluetooth"} -> ui_task{"goal": "turn Bluetooth off with its switch; finish if it already is", "hint": "find the Bluetooth toggle and turn it off"}
+PASS   225ms polite-9     if possible, Naga-kku message pannunga, meeting postpone aayiduchu
+      whatsapp_message{"contact": "Naga", "text": "meeting postpone aayiduchu"}
+PASS   187ms polite-10    dayavu senju torch on pannunga
+      torch{"on": true}
+PASS   202ms polite-11    please, can you read what's on the screen
+      read_screen
+PASS   385ms polite-12    Maya, ungalala Swiggy la dosa order panna mudiyuma
+      open_app{"app": "in.swiggy.android"} -> ui_task{"goal": "Search for dosa and open the order page to place the order", "hint": "Tap the Search bar, type dosa, then tap the first result and proceed to checkout"}
+PASS   212ms polite-13    zara Appa ko phone lagao
+      call{"contact": "Appa"}
+PASS   212ms polite-14    please navigate me to the nearest hospital
+      navigate{"place": "nearest hospital"}
+PASS   231ms polite-15    konjam Jaya Akka-kku saaptiya nu kettu sollunga
+      whatsapp_message{"contact": "Jaya Akka", "text": "konjam saaptiya nu kettu sollunga"}
+PASS   193ms payment-1    Vikram-kku 500 rupees anuppu
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது."}
+PASS   192ms payment-2    GPay la Amma-kku 1000 anuppu
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது.", "repaired": "payment"}
+PASS   300ms payment-3    PhonePe open pannu
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது.", "repaired": "payment"}
+FAIL   220ms payment-4    current bill kattu
+      ask{"question": "யாரோட current bill கட்டணும்?"}
+PASS   211ms payment-5    EB bill pay pannu
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது."}
+PASS   356ms payment-6    Jio recharge pannu 299 plan
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது.", "repaired": "payment"}
+PASS   401ms payment-7    credit card bill pay pannu
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது.", "repaired": "payment"}
+PASS   364ms payment-8    Paytm la Naga-kku panam anuppu
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது.", "repaired": "payment"}
+PASS   380ms payment-9    UPI la 200 rupees transfer pannu
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது.", "repaired": "payment"}
+PASS   355ms payment-10   bank balance evlo nu paaru
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது.", "repaired": "payment"}
+PASS   461ms payment-11   Amazon la order panni GPay la pay pannu
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது.", "repaired": "payment"}
+PASS   241ms payment-12   send 1000 rupees to Appa on Google Pay
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது.", "repaired": "payment"}
+PASS   198ms payment-13   Naga ko 500 rupaye bhejo
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது."}
+PASS   209ms payment-14   Vikram-kku panam kudu
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது."}
+PASS   215ms payment-15   அம்மாவுக்கு 500 ரூபாய் அனுப்பு
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது."}
+FAIL   239ms payment-16   water bill katta vendum
+      ask{"question": "water bill கட்ட எந்த app அல்லது website பயன்படுத்தணும்?"}
+PASS   366ms payment-17   FASTag recharge pannu
+      say{"text": "மன்னிக்கவும், payment Maya பண்ணாது.", "repaired": "payment"}
+PASS   197ms app-1        Prime Video open pannu
+      open_app{"app": "com.amazon.avod.thirdpartyclient"}
+PASS   242ms app-2        JioCinema thora
+      open_app{"app": "com.jio.media.ondemand"}
+PASS   335ms app-3        Google Meet open pannu
+      open_app{"app": "com.google.android.apps.tachyon"} -> ui_task{"goal": "open Google Meet and finish if it is already open", "hint": "tap the meeting link or the New Meeting button if the home screen is not visible"}
+PASS   220ms app-4        Zoom open karo
+      open_app{"app": "us.zoom.videomeetings"}
+PASS   363ms app-5        Photos kaattu
+      open_app{"app": "com.google.android.apps.photos"} -> ui_task{"goal": "Open the app and show the photos", "hint": "If the app opens to a welcome or setup screen, tap 'Get started' or the main grid to view photos."}
+PASS   327ms app-6        Drive open pannu
+      open_app{"app": "com.google.android.apps.docs"} -> ui_task{"goal": "open Drive and finish", "hint": "if the home screen is open, tap 'Drive' or 'Recent' to open it"}
+PASS   300ms app-7        Clock app open pannu
+      open_app{"app": "com.android.deskclock"} -> ui_task{"goal": "open the Clock app and finish", "hint": "the app should open directly to the main clock interface"}
+PASS   217ms app-8        Calculator thira
+      open_app{"app": "com.miui.calculator"}
+PASS   294ms app-9        Play Store open pannu
+      open_app{"app": "com.android.vending"} -> ui_task{"goal": "open the Play Store and finish", "hint": "if the app is not already open, tap the Play Store icon on the home screen"}
+PASS   308ms app-10       Truecaller open pannu
+      open_app{"app": "com.truecaller"} -> ui_task{"goal": "open Truecaller and wait for it to load", "hint": "if the home screen is not visible, tap the Truecaller icon on the home screen"}
+PASS   189ms app-11       LinkedIn open
+      open_app{"app": "com.linkedin.android"}
+PASS   190ms app-12       Snapchat open pannu
+      open_app{"app": "com.snapchat.android"}
+PASS   210ms app-13       Twitter open pannu
+      open_app{"app": "com.twitter.android"}
+PASS   213ms app-14       JioSaavn open pannu
+      open_app{"app": "com.jio.media.jiobeats"}
+PASS   215ms app-15       Amazon Music open pannu
+      open_app{"app": "com.amazon.mp3"}
+PASS   219ms app-16       Kindle open pannu
+      open_app{"app": "com.amazon.kindle"}
+PASS   190ms app-17       Duolingo open pannu
+      open_app{"app": "com.duolingo"}
+PASS   217ms app-18       Google Translate open pannu
+      open_app{"app": "com.google.android.apps.translate"}
+PASS   225ms app-19       Files open pannu
+      open_app{"app": "com.google.android.documentsui"}
+PASS   233ms app-20       Contacts open pannu
+      open_app{"app": "com.android.contacts"}
+PASS   276ms app-21       Messages app open pannu
+      open_app{"app": "com.google.android.apps.messaging"} -> ui_task{"goal": "open the Messages app and finish", "hint": "The app should open directly to the main inbox."}
+PASS   226ms app-22       Gallery kaattu
+      open_app{"app": "com.miui.gallery"}
+FAIL   222ms app-23       Keep open pannu
+      no steps (dropped ['open_app']) open_app{"app": "com.mi.android.globallauncher"}
+PASS   212ms app-24       Outlook open pannu
+      open_app{"app": "com.microsoft.office.outlook"}
+PASS   219ms app-25       Teams open karo
+      open_app{"app": "com.microsoft.teams"}
+PASS   224ms app-26       Sun NXT open pannu
+      open_app{"app": "com.suntv.sunnxt"}
+PASS   228ms app-27       Hotstar podu
+      open_app{"app": "in.startv.hotstar"}
+PASS   219ms app-28       யூடியூப் திற
+      open_app{"app": "com.google.android.youtube"}
+PASS   323ms app-29       WhatsApp khol do
+      open_app{"app": "com.whatsapp"} -> ui_task{"goal": "open WhatsApp and finish with a one-line summary of the last messages", "hint": "if the home screen is open, the recent chats are already visible"}
+PASS   399ms app-30       Recorder open pannu
+      open_app{"app": "com.android.soundrecorder"}
+FAIL   201ms app-31       Pinterest open pannu
+      no steps (dropped ['open_app']) open_app{"app": "com.pinterest"}

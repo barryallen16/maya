@@ -1,0 +1,10 @@
+.gradle/
+build/
+*/build/
+local.properties
+.kotlin/
+*.apk
+.DS_Store
+# Scratch copy of the Maya repo used for the smoke test; not part of the stub project.
+maya-build/
+reports/

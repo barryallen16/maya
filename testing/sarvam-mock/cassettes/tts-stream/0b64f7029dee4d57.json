@@ -1,0 +1,91 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "0b64f7029dee4d577dc9f60c2eec998d29761ef4fe40176befb61307c7b87333",
+ "env_key": "0b64f7029dee4d577dc9f60c2eec998d29761ef4fe40176befb61307c7b87333",
+ "fingerprint": {
+  "text": "d384705ea2ab",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "77ac319bfe19",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:25:46Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Vikram-க்கு, 500 rupees anuppiten, அனுப்பட்டுமா?",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.2,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 565,
+  "chunks": [
+   [
+    252,
+    12800
+   ],
+   [
+    453,
+    12800
+   ],
+   [
+    505,
+    16378
+   ],
+   [
+    534,
+    16383
+   ],
+   [
+    535,
+    16377
+   ],
+   [
+    539,
+    16384
+   ],
+   [
+    539,
+    7
+   ],
+   [
+    541,
+    16378
+   ],
+   [
+    563,
+    7576
+   ],
+   [
+    564,
+    8800
+   ],
+   [
+    564,
+    14
+   ],
+   [
+    565,
+    16378
+   ],
+   [
+    565,
+    2831
+   ]
+  ],
+  "body_file": "0b64f7029dee4d57.bin",
+  "size": 143106
+ }
+}

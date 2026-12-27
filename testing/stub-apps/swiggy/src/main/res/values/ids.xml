@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Nothing in Maya depends on these ids; they give tests stable handles. -->
+    <item name="search_bar" type="id" />
+    <item name="results" type="id" />
+    <item name="view_cart" type="id" />
+    <item name="place_order" type="id" />
+</resources>

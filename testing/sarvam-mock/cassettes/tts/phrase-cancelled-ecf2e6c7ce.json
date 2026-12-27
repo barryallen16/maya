@@ -1,0 +1,35 @@
+{
+ "schema": 1,
+ "group": "tts",
+ "label": "phrase cancelled",
+ "key": "ecf2e6c7cebb45f29b54f0d010afab5cbc786832a14e9cd80f5477d90bad864d",
+ "env_key": "ecf2e6c7cebb45f29b54f0d010afab5cbc786832a14e9cd80f5477d90bad864d",
+ "fingerprint": {
+  "text": "6919356d79cb",
+  "target_language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T16:10:47Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech",
+  "json": {
+   "text": "சரி, cancel பண்ணிட்டேன்.",
+   "target_language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.0,
+   "speech_sample_rate": 24000,
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 451,
+  "body_file": "phrase-cancelled-ecf2e6c7ce.bin",
+  "size": 102536
+ }
+}

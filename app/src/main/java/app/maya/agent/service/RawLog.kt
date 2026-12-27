@@ -25,12 +25,19 @@ object RawLog {
         }
     }
 
+    fun clear(context: Context) {
+        synchronized(lock) {
+            File(context.filesDir, FILE_NAME).delete()
+            File(context.filesDir, PREV_FILE_NAME).delete()
+        }
+    }
+
     fun log(stage: String, detail: String) {
         val compact = detail.replace(Regex("[\\r\\n]+"), " | ").take(240)
         Log.d(TAG, "[$stage] $compact")
         val target = logFile ?: return
         val stamp = synchronized(lock) { fmt.format(Date()) }
-        val entry = "$stamp [$stage] $detail\n"
+        val entry = "$stamp [$stage] $compact\n"
         synchronized(lock) {
             runCatching {
                 if (target.exists() && target.length() > MAX_BYTES) {

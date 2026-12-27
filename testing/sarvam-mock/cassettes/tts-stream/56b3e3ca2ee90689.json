@@ -1,0 +1,83 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "56b3e3ca2ee906890578440d77866c78476d78b441ecfaf1f1d73ca8da862a94",
+ "env_key": "56b3e3ca2ee906890578440d77866c78476d78b441ecfaf1f1d73ca8da862a94",
+ "fingerprint": {
+  "text": "4ab4f1dbfcda",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "6b86b273ff34",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:25:09Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "மன்னிக்கவும், payment Maya பண்ணாது.",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 572,
+  "chunks": [
+   [
+    378,
+    15360
+   ],
+   [
+    380,
+    15360
+   ],
+   [
+    541,
+    16378
+   ],
+   [
+    551,
+    16383
+   ],
+   [
+    566,
+    16377
+   ],
+   [
+    570,
+    16384
+   ],
+   [
+    570,
+    7
+   ],
+   [
+    571,
+    16378
+   ],
+   [
+    571,
+    7576
+   ],
+   [
+    572,
+    8800
+   ],
+   [
+    572,
+    1557
+   ]
+  ],
+  "body_file": "56b3e3ca2ee90689.bin",
+  "size": 130560
+ }
+}

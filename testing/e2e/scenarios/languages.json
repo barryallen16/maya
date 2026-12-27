@@ -1,0 +1,16 @@
+{
+  "suite": "languages",
+  "about": "Replies in the user's language. A command typed in its native script goes through Mayura, runs the instant torch rule, and Maya says the outcome in that language (speak=true, so the reply speech is a recorded request too). Hindi and English replies are written in the app; the other languages' replies are Mayura translations. Speech recognition is not part of these scenarios.",
+  "defaults": {"category": "languages", "model_calls": 3, "timeout": 45, "speak": true, "requires": ["torch"], "setup": ["home", "torch:off"], "cleanup": ["torch:off"], "expect": [{"check": "torch", "on": true}]},
+  "scenarios": [
+    {"id": "languages.english.torch_off", "say": "turn off the flashlight", "model_calls": 1, "setup": ["home", "torch:on"], "expect": [{"check": "torch", "on": false}]},
+    {"id": "languages.hindi.torch_on", "say": "टॉर्च चालू करो", "model_calls": 2},
+    {"id": "languages.telugu.torch_on", "say": "టార్చ్ ఆన్ చేయి"},
+    {"id": "languages.kannada.torch_on", "say": "ಟಾರ್ಚ್ ಆನ್ ಮಾಡು"},
+    {"id": "languages.malayalam.torch_on", "say": "ടോർച്ച് ഓൺ ചെയ്യൂ"},
+    {"id": "languages.bengali.torch_on", "say": "টর্চ চালু করো"},
+    {"id": "languages.gujarati.torch_on", "say": "ટોર્ચ ચાલુ કરો"},
+    {"id": "languages.punjabi.torch_on", "say": "ਟਾਰਚ ਚਾਲੂ ਕਰੋ"},
+    {"id": "languages.odia.torch_on", "say": "ଟର୍ଚ୍ଚ ଚାଲୁ କର"}
+  ]
+}

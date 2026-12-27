@@ -1,0 +1,52 @@
+{
+ "schema": 1,
+ "group": "prism",
+ "label": null,
+ "key": "9961814ebd5c0a67a6ecc026ad27a64f8b026336d89f2a0d417cf96f3ac5a992",
+ "env_key": "9961814ebd5c0a67a6ecc026ad27a64f8b026336d89f2a0d417cf96f3ac5a992",
+ "fingerprint": {
+  "model": "a612c8c6dc1a",
+  "state": "9855ab1ebb44",
+  "questions": "e30ffb79ee78"
+ },
+ "recorded_at": "2026-12-26T18:26:03Z",
+ "request": {
+  "method": "POST",
+  "path": "/v2/systemone",
+  "json": {
+   "model": "sarvam-prism",
+   "state": {
+    "package": "com.android.settings",
+    "action": "Tap(elementId=5)",
+    "label": "Use Battery Saver",
+    "viewId": "com.android.settings:id/settingslib_main_switch_bar",
+    "role": "LinearLayout"
+   },
+   "questions": {
+    "risky": {
+     "type": "noul",
+     "instructions": "Is tapping this element risky, irreversible, or financially sensitive?"
+    }
+   }
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "application/json",
+  "latency_ms": 139,
+  "json": {
+   "model": "sarvam-prism",
+   "answers": {
+    "risky": {
+     "type": "noul",
+     "noul": 0.1185101792216301
+    }
+   },
+   "usage": {
+    "input_tokens": 85,
+    "output_tokens": 0
+   }
+  },
+  "size": 132
+ }
+}

@@ -1,0 +1,83 @@
+{
+ "schema": 1,
+ "group": "tts-stream",
+ "label": null,
+ "key": "8cd7e4f1133f3c636261c3d6d3d75a0ad12d293dd809b520a025627b786df42f",
+ "env_key": "8cd7e4f1133f3c636261c3d6d3d75a0ad12d293dd809b520a025627b786df42f",
+ "fingerprint": {
+  "text": "40f7d5500e86",
+  "language_code": "4c77e539a3aa",
+  "model": "f28e8b6844d4",
+  "pace": "77ac319bfe19",
+  "speech_sample_rate": "06e01dc1011e",
+  "output_audio_codec": "c87561b7d5ba",
+  "speaker": "bc179d824c20"
+ },
+ "recorded_at": "2026-12-26T18:23:01Z",
+ "request": {
+  "method": "POST",
+  "path": "/text-to-speech/stream",
+  "json": {
+   "text": "Naga-க்கு, saapadu ready, அனுப்பட்டுமா?",
+   "language_code": "ta-IN",
+   "model": "bulbul:v4-flash",
+   "pace": 1.2,
+   "speech_sample_rate": 24000,
+   "output_audio_codec": "linear16",
+   "speaker": "gokul_ta_narration"
+  }
+ },
+ "response": {
+  "status": 200,
+  "content_type": "audio/pcm",
+  "latency_ms": 510,
+  "chunks": [
+   [
+    259,
+    12800
+   ],
+   [
+    441,
+    12800
+   ],
+   [
+    470,
+    16378
+   ],
+   [
+    471,
+    16383
+   ],
+   [
+    481,
+    16377
+   ],
+   [
+    482,
+    16384
+   ],
+   [
+    482,
+    7
+   ],
+   [
+    499,
+    6056
+   ],
+   [
+    501,
+    16378
+   ],
+   [
+    510,
+    14437
+   ],
+   [
+    510,
+    1210
+   ]
+  ],
+  "body_file": "8cd7e4f1133f3c63.bin",
+  "size": 129210
+ }
+}
