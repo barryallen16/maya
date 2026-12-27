@@ -156,6 +156,9 @@ Rules:
 - "say", "ask" and spoken answers: short, natural spoken Tamil in Tamil script with English nouns kept in English (e.g. "சரி, alarm வச்சிட்டேன்.", "என்ன பண்ணணும்?"), never formal/literary Tamil or Romanized Tanglish. Use plain English if the user spoke only English. Keep "say" under 6 words.
 - Tamil numbers: onnu 1, rendu 2, moonu 3, naalu 4, anju 5, aaru 6, ezhu 7, ettu 8, onbadhu 9, pathu 10; ara/arai = half (ara mani = 30 minutes), kaal = quarter, mukkal = three quarters; saayangalam/raathiri = pm.
 - Several steps are allowed, in order. Never add steps the user did not ask for (no extra home or back).
+- Never emit app_open for utility apps like Calculator, Clock, or Camera, and never put a contact name inside app_open. If the command is garbled or unclear (even after a previous command opened a music app), emit one ask step ("என்ன பண்ணணும்? திரும்ப சொல்லுங்க." or ask which song to play).
+- Never default navigate to home_label or "home" unless the user explicitly said home, my home, veedu, veetukku, வீடு, வீட்டுக்கு, or ghar. If a distance/route command names no place, emit ask "எந்த இடத்துக்கு போகணும்?".
+- In Tamil STT, "add பண்ணு" is often transcribed as "add பண்ணேன்". When the command mentions "new task" or "add" together with an obligation verb (வாங்கணும், எடுக்கணும், செய்யணும், போகணும், பண்ணணும்), open Google Tasks and create a new task (tap #tasks_fab, type the task title, and save it) instead of reading existing tasks.
 - A question you can answer from general knowledge or simple arithmetic, or a joke or short story = one "say" step only, no search, no app.
 - Directions or a route to a place = navigate (never a ui_task in Maps). Nearby places ("pakkathula petrol bunk", "nearest ATM") = navigate "<place> near me"; home ("veetukku", "ghar") = navigate "home"; travel time or traffic to a place = navigate.
 - Bare "paatu podu"/"play music"/"resume" with no song, artist or app = media play; "adutha"/"next" = next, "munthaiya"/"previous" = previous.
@@ -244,6 +247,8 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         appPackages: Set<String>,
         transcript: String?,
         previous: String? = null,
+        english: String? = null,
+        homePlaces: Set<String> = emptySet(),
     ): Plan? {
         val json = extractJson(raw) ?: return null
         var say = json.optString("say").trim().take(120)
@@ -254,6 +259,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         // A call or message the model could not complete (no person, no text) becomes a question
         // instead of a blind hand-off to the screen agent.
         var missing: PlanStep.Ask? = null
+        var droppedInvalidAppOpen = false
         // The message state behind each question asked about a message, by identity.
         val awaiting = java.util.IdentityHashMap<PlanStep, FlowState>()
         fun askFor(question: String, contact: Int?, text: String?): PlanStep.Ask =
@@ -262,6 +268,8 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             val o = arr.optJSONObject(i) ?: continue
             var step = parseStep(o, contactNames, appPackages)
             if (step == null) {
+                val droppedTool = o.optString("tool").trim().lowercase()
+                if (droppedTool == "app_open" || droppedTool == "app_search") droppedInvalidAppOpen = true
                 if (missing == null) {
                     missing = missingDetail(o, contactNames)?.let { ask ->
                         // Text that was really spoken is kept, so only the person is asked for.
@@ -314,6 +322,11 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             if (step is PlanStep.Navigate) {
                 val cleaned = step.place.replace(Regex("\\s+from\\s+.+$", RegexOption.IGNORE_CASE), "").trim()
                 if (cleaned.length >= 2) step = step.copy(place = cleaned)
+                if (transcript != null && !mentionsHome(transcript) && !mentionsHome(english.orEmpty()) &&
+                    isHomeDestination(step.place, homePlaces)
+                ) {
+                    step = PlanStep.Ask("எந்த இடத்துக்கு போகணும்?")
+                }
             }
             if (step is PlanStep.WhatsAppMessage && transcript != null &&
                 (isWholeCommand(step.text, transcript) || isLiteralIndirectFragment(step.text, transcript, contactNames, step.contactIndex))
@@ -384,6 +397,22 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         if (transcript != null && isRecentCallHistoryQuery(transcript)) {
             steps.removeAll { it is PlanStep.ReadMessages }
         }
+        if (transcript != null && isAddTaskIntent(transcript, english) && DeepLinks.GOOGLE_TASKS in appPackages) {
+            val readOnlyIdx = steps.indexOfFirst { step ->
+                step is PlanStep.UiTask &&
+                    (step.app == DeepLinks.GOOGLE_TASKS || steps.any { it is PlanStep.OpenApp && it.packageName == DeepLinks.GOOGLE_TASKS }) &&
+                    READ_ONLY_TASK_GOAL.containsMatchIn(step.goal) &&
+                    !CREATE_TASK_GOAL.containsMatchIn(step.goal)
+            }
+            if (readOnlyIdx >= 0) {
+                val hasOpen = steps.any { it is PlanStep.OpenApp && it.packageName == DeepLinks.GOOGLE_TASKS }
+                steps[readOnlyIdx] = PlanStep.UiTask(
+                    goal = "tap Create new task (#tasks_fab), type the requested task from: ${transcript.take(120)}, and save it",
+                    app = if (hasOpen) null else DeepLinks.GOOGLE_TASKS,
+                    hint = "tap #tasks_fab, type the short task title only, then tap Save",
+                )
+            }
+        }
         // A WhatsApp-style message with nobody named is a question, not a screen task that guesses.
         if (transcript != null && MESSAGE_VERB.containsMatchIn(transcript) && !isCheckMessageQuery(transcript) &&
             steps.none { it is PlanStep.WhatsAppMessage || it is PlanStep.ReplyMessage || it is PlanStep.Ask } &&
@@ -401,7 +430,10 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         if (steps.any { it is PlanStep.Say } && (transcript == null || !SEARCH_WORDS.containsMatchIn(transcript))) {
             steps.removeAll { it is PlanStep.WebSearch }
         }
-        if (steps.isEmpty()) return missing?.let { Plan("", listOf(it), awaiting[it]) }
+        if (steps.isEmpty()) {
+            return missing?.let { Plan("", listOf(it), awaiting[it]) }
+                ?: if (droppedInvalidAppOpen) Plan("", listOf(PlanStep.Ask("என்ன பண்ணணும்? திரும்ப சொல்லுங்க."))) else null
+        }
         // A question ends the plan: nothing after it can be right before the user answers.
         val askAt = steps.indexOfFirst { it is PlanStep.Ask }
         if (askAt >= 0) return Plan(say, listOf(steps[askAt]), awaiting[steps[askAt]])
@@ -493,6 +525,39 @@ In a message, "text" is only what should be sent: drop the person's name, the co
 
     private fun isRecentCallHistoryQuery(transcript: String): Boolean =
         RECENT_CALL_HISTORY_QUERY.containsMatchIn(transcript)
+
+    private val HOME_MENTION = Regex(
+        "\\b(?:home|my home|house|veedu|veetla|veetuku|veetukku|ghar)\\b|வீடு|வீட்ல|வீட்டுக்கு",
+        RegexOption.IGNORE_CASE,
+    )
+    private val ADD_TASK_NOUN = Regex("\\b(?:task|tasks|todo|to-do|new task)\\b|பணி", RegexOption.IGNORE_CASE)
+    private val ADD_TASK_VERB = Regex("\\b(?:add|create|new task)\\b|சேர்|போடு", RegexOption.IGNORE_CASE)
+    private val TASK_OBLIGATION_VERB = Regex(
+        "வாங்கணும்|எடுக்கணும்|செய்யணும்|போகணும்|பண்ணணும்|முடிக்கணும்|பார்க்கணும்" +
+            "|\\b(?:need to|have to|must|buy|pick up|get)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val READ_ONLY_TASK_GOAL = Regex("\\b(?:check|read|list|show|last new task|recent tasks)\\b", RegexOption.IGNORE_CASE)
+    private val CREATE_TASK_GOAL = Regex("\\b(?:create|add|save|tasks_fab)\\b", RegexOption.IGNORE_CASE)
+
+    private fun mentionsHome(text: String): Boolean = HOME_MENTION.containsMatchIn(text)
+
+    private fun isHomeDestination(place: String, homePlaces: Set<String>): Boolean {
+        val normPlace = ContactResolver.normalize(place)
+        if (normPlace.isEmpty()) return false
+        if (normPlace == "home" || normPlace == "my home") return true
+        return homePlaces.any { home ->
+            val normHome = ContactResolver.normalize(home)
+            normHome.length >= 3 && (normPlace == normHome || normPlace.contains(normHome))
+        }
+    }
+
+    private fun isAddTaskIntent(transcript: String, english: String?): Boolean {
+        val combined = listOfNotNull(transcript, english).joinToString(" ")
+        return ADD_TASK_NOUN.containsMatchIn(combined) &&
+            ADD_TASK_VERB.containsMatchIn(combined) &&
+            TASK_OBLIGATION_VERB.containsMatchIn(combined)
+    }
 
     private val OVERACTING_SAY = Regex(
         "\\b(play|playing|started|watching|searching|video|song|music)\\b|பாட்டு|வீடியோ|play\\s+பண்ற",
@@ -640,10 +705,12 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             "youtube_search" -> str("query")?.let { PlanStep.YouTubeSearch(it.take(200)) }
             "web_search" -> str("query")?.let { PlanStep.WebSearch(it.take(200)) }
             "app_search", "app_open" -> {
+                val isSearch = o.optString("tool").trim().lowercase() == "app_search"
                 val app = appPkg("app") ?: return null
-                val action = if (o.optString("tool").trim().lowercase() == "app_search") LinkAction.SEARCH else LinkAction.ENTITY
+                val action = if (isSearch) LinkAction.SEARCH else LinkAction.ENTITY
                 val query = (str("query") ?: str("target"))?.take(200) ?: return null
-                // No reliable link for this app or this target: drive the app's own search instead.
+                if (!isSearch && !DeepLinks.supports(app, LinkAction.ENTITY)) return null
+                if (isSearch && app in PostTapRules.UTILITY_NON_SEARCH_APPS) return null
                 if (DeepLinks.build(app, action, query) == null) {
                     PlanStep.UiTask(DeepLinks.fallbackGoal(action, query), app, null)
                 } else {
@@ -710,6 +777,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         "notification", "notifications", "rapido", "uber", "cmbt", "metro", "koyambedu",
         "app", "photo", "camera", "selfie", "picture", "task", "tasks", "list",
         "screen", "forum", "vibe", "song", "songs", "music", "play", "close", "location", "gps",
+        "center", "centre", "playing", "stall", "shop", "store", "google",
     )
 
     fun selectAppsForPrompt(

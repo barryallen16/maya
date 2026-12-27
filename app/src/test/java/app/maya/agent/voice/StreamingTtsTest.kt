@@ -262,4 +262,34 @@ class StreamingTtsTest {
         assertEquals(0, StreamingTts.preRollBytes(24_000, 0))
         assertEquals(0, StreamingTts.preRollBytes(0, 320))
     }
+
+    @Test
+    fun timesOutBeforeFirstAudioAndLogsTimeout() {
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        server.createContext("/text-to-speech/stream") { ex ->
+            runCatching { Thread.sleep(1_200L) }
+            val reply = ByteArray(0)
+            runCatching {
+                ex.sendResponseHeaders(200, reply.size.toLong())
+                ex.responseBody.close()
+            }
+        }
+        server.start()
+        try {
+            val logs = CopyOnWriteArrayList<String>()
+            val tts = StreamingTts(
+                apiKey = "test-key",
+                baseUrl = "http://127.0.0.1:${server.address.port}",
+                firstAudioTimeoutMs = 200L,
+                onLog = { logs.add(it) },
+            )
+            val result = tts.speak("hi")
+            assertNull(result.pcm)
+            assertFalse(result.startedAudio)
+            assertEquals(-1L, result.firstAudioMs)
+            assertTrue(logs.toString(), logs.any { it.contains("first_audio_timeout ms=200") })
+        } finally {
+            server.stop(0)
+        }
+    }
 }

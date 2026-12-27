@@ -82,6 +82,17 @@ When the user is not looking at the phone screen, they have no way to know Maya 
   - Bumped `ACTION_MAX_TOKENS` from `64` to `160` (eliminates `finish=length` -> `truncate_retry` -> fake `api_error`).
   - Translated English `done` summaries into `turnLanguage` before TTS and trimmed at `240` chars.
 
+## 10. Triple-tap, loops, Planner hallucinations, 10s cutoff, and TTS stalls (`maya_raw_4.log`, 20:00 - 20:04)
+
+- **Status:** In progress
+- **Triple-tap opens Maya directly:** `AssistTriggerActivity` lacked `RawLog.init(context)` and launched `MainActivity` whenever `MayaService.instance` was null.
+- **Camera photo loops to `stuck`:** After tapping `#primary_button_touch_receiver`, viewfinder stayed similar and `AgentLoop` kept tapping the shutter.
+- **YouTube Music mini-player trap:** Search results loaded only after submitting `#search_edit_text`, and step 4 tapped `#player_page` (paused `"Vibe"`) instead of `"Play Cinderella Gana"`.
+- **Calculator hallucination:** `"Playing center-ல பண்ணேன்."` matched gaming-center contacts and `Planner.parseStep()` converted invalid `app_open(com.oneplus.calculator, ...)` into a `UiTask`.
+- **Tasks 10s cutoff and past-tense mishear:** `maxDurationMs=10000` ended at `rawMs=9856` and `"add பண்ணேன்"` caused Planner to read existing tasks instead of tapping `#tasks_fab`.
+- **`home_label` fallback on dropped destination:** Dropping `"Forum Mall"` led Planner to call `navigate("prajwal vaigai")` without any home word.
+- **`StreamingTts` stalls:** First audio took `10922 ms` (`"சரி, வழி காட்டுறேன்."`) and `4470 ms` (`"சரி, பாத்து சொல்றேன்."`) with no first-byte timeout or cache entries.
+
 
 
 

@@ -226,11 +226,11 @@ internal fun MayaService.startListening() {
                 resumeWakeWordIfIdle()
                 return@Thread
             }
-            RawLog.log("mic", "start maxMs=10000 keyterms=${sttKeyterms.size}")
+            RawLog.log("mic", "start maxMs=15000 keyterms=${sttKeyterms.size}")
             val micStartMs = System.currentTimeMillis()
             val result = audioIO.recordWav(
                 context = this,
-                maxDurationMs = 10_000L,
+                maxDurationMs = 15_000L,
                 silenceStopMs = LOCAL_SILENCE_STOP_MS,
                 isCancelled = { stopped.get() },
                 onReady = { vibrateWake(durationMs = 20L, amplitude = 120) },
@@ -650,7 +650,8 @@ internal fun MayaService.speakPhrase(
     }
     val clean = trimForSpeech(rendered)
     if (clean.isEmpty() || isSpeechAborted(expectedSeq, stopIf)) return false
-    val cacheFile = cacheKey?.let { key -> phraseCacheFile(key, clean, pace, lang) }
+    val effectiveCacheKey = cacheKey ?: FIXED_PHRASES_BY_TEXT[clean]
+    val cacheFile = effectiveCacheKey?.let { key -> phraseCacheFile(key, clean, pace, lang) }
     var bytes: ByteArray? = if (cacheFile != null && cacheFile.exists() && cacheFile.length() > 44L) {
         runCatching { cacheFile.readBytes() }.getOrNull()
     } else {
@@ -667,7 +668,7 @@ internal fun MayaService.speakPhrase(
         overlay?.showStatus(MayaUiState.SPEAKING, "Speaking · Tap to stop", clean.take(60))
         activateInterruptSession()
     }
-    RawLog.log("tts_req", "chars=${clean.length} cacheKey=$cacheKey cacheHit=$cacheHit wait=$waitForCompletion lang=${lang.code} speaker=${lang.speaker} pace=$pace btOut=$btOut preRollMs=$preRollMs text=\"$clean\"")
+    RawLog.log("tts_req", "chars=${clean.length} cacheKey=$effectiveCacheKey cacheHit=$cacheHit wait=$waitForCompletion lang=${lang.code} speaker=${lang.speaker} pace=$pace btOut=$btOut preRollMs=$preRollMs text=\"$clean\"")
     val focusReq = AudioIO.requestSpeechFocus(this)
     var focusTransferredToAsync = false
     try {
@@ -763,9 +764,9 @@ internal fun MayaService.speakPhrase(
 }
 
 /** Waits briefly for any app to start playing audio. */
-internal fun MayaService.waitForPlayback(): Boolean {
+internal fun MayaService.waitForPlayback(timeoutMs: Long = PLAYBACK_CHECK_MS): Boolean {
     val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
-    val deadline = System.currentTimeMillis() + PLAYBACK_CHECK_MS
+    val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline && !stopped.get()) {
         if (am.isMusicActive) return true
         Thread.sleep(250L)

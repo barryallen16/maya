@@ -165,7 +165,11 @@ internal val FIXED_PHRASES = listOf(
     "on_it" to "சரி, பண்றேன்.",
     "msg_sent" to "Message அனுப்பியாச்சு.",
     "step_failed" to "அது முடியல.",
+    "nav_go" to "சரி, வழி காட்டுறேன்.",
+    "checking" to "சரி, பாத்து சொல்றேன்.",
+    "what_next" to "என்ன பண்ணணும்?",
 )
+internal val FIXED_PHRASES_BY_TEXT: Map<String, String> = FIXED_PHRASES.associate { (k, v) -> v to k }
 internal val STT_KEYTERMS = listOf(
     "YouTube", "YouTube Music", "WhatsApp", "Instagram", "Rapido", "Uber", "Spotify",
     "Swiggy", "Zomato", "Blinkit", "Google Tasks", "CMBT", "Koyambedu", "Notifications",

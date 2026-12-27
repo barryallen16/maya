@@ -16,6 +16,7 @@ import app.maya.agent.core.AppMatcher
 import app.maya.agent.core.ConfirmOutcome
 import app.maya.agent.core.ContactMatcher
 import app.maya.agent.core.Playbooks
+import app.maya.agent.core.PostTapRules
 import app.maya.agent.core.LoopResult
 import app.maya.agent.core.SafetyGate
 import app.maya.agent.core.ScreenNode
@@ -90,6 +91,12 @@ internal fun MayaService.runScreenAgent(
     // words ("home", "search") would only move away from it.
     if (!plannerPreparedScreen) preOpenTargetApp(effectiveGoal, currentExecutor, routingContacts)
 
+    val playRequest = PLAY_REQUEST.containsMatchIn("$utterance $agentGoal")
+    val audioManager = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
+    var autoExitResult: LoopResult? = null
+    var localAbortReason: String? = null
+    var lastFailedOpenQuery: String? = null
+    var failedOpenStreak = 0
     var liveNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
     val runtime = object : AgentRuntime {
         override fun captureTree(): ScreenTree {
@@ -226,7 +233,18 @@ internal fun MayaService.runScreenAgent(
         override fun isEpochCurrent(): Boolean = session.isCurrentEpoch(epoch)
 
         override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+            localAbortReason = null
             val pkg = snapshot?.packageName.orEmpty()
+            if (action is Action.Tap && PostTapRules.isBlockedMusicChromeTap(pkg, snapshot?.viewId, effectiveGoal, playRequest)) {
+                localAbortReason = "MUSIC_CHROME"
+                RawLog.log("agent", "music_chrome_blocked vid=${snapshot?.viewId.orEmpty()}")
+                return false
+            }
+            val musicActiveBefore = if (action is Action.Tap && playRequest && pkg in PostTapRules.MUSIC_PACKAGES) {
+                audioManager?.isMusicActive == true
+            } else {
+                false
+            }
             val live = snapshot?.let { liveNodes[it.id] }
             val ok = currentExecutor.execute(
                 action = action,
@@ -246,6 +264,43 @@ internal fun MayaService.runScreenAgent(
                     "action=${action.javaClass.simpleName} pkg=$pkg role=${snapshot?.role.orEmpty()} click=${snapshot?.clickable} edit=${snapshot?.editable} hasId=${!snapshot?.viewId.isNullOrBlank()} hasContact=${!snapshot?.activeContact.isNullOrBlank()} ok=$ok abort=${currentExecutor.lastAbortReason.orEmpty()}",
                 )
             }
+            if (ok && action is Action.Tap && PostTapRules.isCameraShutter(pkg, snapshot?.viewId)) {
+                val waitEnd = System.currentTimeMillis() + 500L
+                while (System.currentTimeMillis() < waitEnd && !stopped.get()) {
+                    runCatching { Thread.sleep(50L) }
+                }
+                if (!stopped.get()) {
+                    autoExitResult = LoopResult("done", 1, "Photo taken")
+                }
+            } else if (ok && action is Action.Tap && playRequest && pkg in PostTapRules.MUSIC_PACKAGES) {
+                val afterPlaying = waitForPlayback(timeoutMs = 1_500L)
+                val summary = PostTapRules.musicAutoCompleteSummary(
+                    pkg = pkg,
+                    viewId = snapshot?.viewId,
+                    label = snapshot?.label.orEmpty(),
+                    goal = effectiveGoal,
+                    playRequest = playRequest,
+                    musicActiveAfterTap = afterPlaying,
+                    musicActiveBeforeTap = musicActiveBefore,
+                )
+                if (summary != null && !stopped.get()) {
+                    autoExitResult = LoopResult("done", 1, summary)
+                }
+            } else if (!ok && action is Action.Open) {
+                val key = action.appName.trim().lowercase()
+                if (key == lastFailedOpenQuery) {
+                    failedOpenStreak++
+                } else {
+                    lastFailedOpenQuery = key
+                    failedOpenStreak = 1
+                }
+                if (failedOpenStreak >= 2 && !stopped.get()) {
+                    autoExitResult = LoopResult("not_found", failedOpenStreak, "App not found")
+                }
+            } else if (action !is Action.Wait) {
+                lastFailedOpenQuery = null
+                failedOpenStreak = 0
+            }
             return ok
         }
 
@@ -253,9 +308,9 @@ internal fun MayaService.runScreenAgent(
 
         override fun wasSensitiveAbort(): Boolean = currentExecutor.lastSensitiveAbort
 
-        override fun lastAbortReason(): String? = currentExecutor.lastAbortReason
+        override fun lastAbortReason(): String? = localAbortReason ?: currentExecutor.lastAbortReason
 
-        override fun isStopped(): Boolean = stopped.get()
+        override fun isStopped(): Boolean = stopped.get() || autoExitResult != null
     }
 
     val agentResult = try {
@@ -275,24 +330,28 @@ internal fun MayaService.runScreenAgent(
         callPreApproved = false
     }
 
-    if (agentResult.status == "revise") {
+    val effectiveResult = autoExitResult?.takeIf { !stopped.get() }?.let { exit ->
+        RawLog.log("agent", "auto_exit status=${exit.status} steps=${agentResult.steps} summary=\"${exit.summary}\"")
+        exit.copy(steps = agentResult.steps.coerceAtLeast(1))
+    } ?: agentResult
+
+    if (effectiveResult.status == "revise") {
         // The summary is the user's own words ("change it to ..."): they run as the next turn,
         // planned with the command they change, and are never logged.
-        RawLog.log("agent", "revise chars=${agentResult.summary.length}")
-        return Turn(agentResult, "agent", spoken = true, reenter = agentResult.summary)
+        RawLog.log("agent", "revise chars=${effectiveResult.summary.length}")
+        return Turn(effectiveResult, "agent", spoken = true, reenter = effectiveResult.summary)
     }
 
     // "Done" for a play request must mean something is playing; the model can believe it
     // tapped a video when it did not.
-    val playRequest = PLAY_REQUEST.containsMatchIn("$utterance $agentGoal")
-    val result = if (agentResult.status == "done" && playRequest && !waitForPlayback()) {
+    val result = if (effectiveResult.status == "done" && playRequest && !waitForPlayback()) {
         RawLog.log("verify", "action=playback_check dry=$debugDryRun playing=false")
-        LoopResult("not_verified", agentResult.steps, "Playback did not start")
+        LoopResult("not_verified", effectiveResult.steps, "Playback did not start")
     } else {
-        if (agentResult.status == "done" && playRequest) {
+        if (effectiveResult.status == "done" && playRequest) {
             RawLog.log("verify", "action=playback_check dry=$debugDryRun playing=true")
         }
-        agentResult
+        effectiveResult
     }
     val finalSummary = if (result.status == "done" &&
         turnLanguage != app.maya.agent.core.ReplyLanguages.ENGLISH &&

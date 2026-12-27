@@ -1,7 +1,9 @@
 package app.maya.agent.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ActionTest {
@@ -38,5 +40,79 @@ class ActionTest {
         assertEquals(Action.Tap(5), Action.parse("tap 5 | </invoke>"))
         assertEquals(Action.Tap(1), Action.parse("tap 1 vibe | scroll down | done"))
         assertEquals(Action.Done("49 active tasks"), Action.parse("done 49 active tasks </p>"))
+    }
+
+    @Test
+    fun evaluatesPostTapRulesForCameraAndMusic() {
+        assertTrue(PostTapRules.isCameraShutter("com.oneplus.camera", "com.oneplus.camera:id/primary_button_touch_receiver"))
+        assertFalse(PostTapRules.isCameraShutter("com.oneplus.camera", "com.oneplus.camera:id/switch_camera_button"))
+
+        assertTrue(
+            PostTapRules.isBlockedMusicChromeTap(
+                pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+                viewId = "app.morphe.android.apps.youtube.music:id/player_page",
+                goal = "play the first matching result",
+                playRequest = true,
+            ),
+        )
+        assertTrue(
+            PostTapRules.isBlockedMusicChromeTap(
+                pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+                viewId = "app.morphe.android.apps.youtube.music:id/artist",
+                goal = "play the first matching result",
+                playRequest = true,
+            ),
+        )
+        assertFalse(
+            PostTapRules.isBlockedMusicChromeTap(
+                pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+                viewId = null,
+                goal = "play the first matching result",
+                playRequest = true,
+            ),
+        )
+        assertFalse(
+            PostTapRules.isBlockedMusicChromeTap(
+                pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+                viewId = "app.morphe.android.apps.youtube.music:id/player_page",
+                goal = "pause the current song",
+                playRequest = true,
+            ),
+        )
+
+        assertEquals(
+            "Playing Cinderella Gana",
+            PostTapRules.musicAutoCompleteSummary(
+                pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+                viewId = null,
+                label = "Play Cinderella Gana",
+                goal = "play Cinderella Gana",
+                playRequest = true,
+                musicActiveAfterTap = true,
+                musicActiveBeforeTap = false,
+            ),
+        )
+        assertNull(
+            PostTapRules.musicAutoCompleteSummary(
+                pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+                viewId = "app.morphe.android.apps.youtube.music:id/player_page",
+                label = "0 minutes 10 seconds of 1 minute 59 seconds · Previous video · Play video",
+                goal = "play Cinderella Gana",
+                playRequest = true,
+                musicActiveAfterTap = true,
+                musicActiveBeforeTap = false,
+            ),
+        )
+        assertNull(
+            PostTapRules.musicAutoCompleteSummary(
+                pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+                viewId = null,
+                label = "Play Cinderella Gana",
+                goal = "play Cinderella Gana",
+                playRequest = true,
+                musicActiveAfterTap = false,
+                musicActiveBeforeTap = false,
+            ),
+        )
     }
 }

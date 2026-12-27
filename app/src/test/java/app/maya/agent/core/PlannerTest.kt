@@ -565,4 +565,56 @@ class PlannerPlainOpenTest {
         )
         assertTrue(Planner.contactCandidates(listOf("take a photo in app"), contacts).isEmpty())
     }
+
+    @Test
+    fun rejectsCalculatorAppOpenAndAsksInstead() {
+        val raw = """{"say":"சரி, புரிஞ்சுகிட்டேன்.","steps":[{"tool":"app_open","app":"com.oneplus.calculator","target":"Snooker Arcade Gaming Center"}]}"""
+        val apps = setOf("com.oneplus.calculator", DeepLinks.YOUTUBE_MUSIC_MORPHE)
+        val plan = Planner.parse(raw, emptyList(), apps, "Playing center-ல பண்ணேன்.")!!
+        assertEquals(1, plan.steps.size)
+        assertTrue(plan.steps.single() is PlanStep.Ask)
+    }
+
+    @Test
+    fun blocksHomeLabelNavigateWithoutHomeWordAndAllowsExplicitHome() {
+        val raw = """{"say":"சரி, பாத்து சொல்றேன்.","steps":[{"tool":"navigate","place":"prajwal vaigai"}]}"""
+        val blocked = Planner.parse(
+            raw,
+            emptyList(),
+            emptySet(),
+            "போற route போக எவ்ளோ distance எடுக்குன்னு பாரு.",
+            homePlaces = setOf("prajwal vaigai"),
+        )!!
+        assertEquals(listOf(PlanStep.Ask("எந்த இடத்துக்கு போகணும்?")), blocked.steps)
+
+        val allowed = Planner.parse(
+            raw,
+            emptyList(),
+            emptySet(),
+            "என் வீட்டுக்கு வழி காட்டு",
+            homePlaces = setOf("prajwal vaigai"),
+        )!!
+        assertEquals(listOf(PlanStep.Navigate("prajwal vaigai")), allowed.steps)
+    }
+
+    @Test
+    fun rewritesPastTenseAddTaskToCreateTask() {
+        val raw = """{"steps":[{"tool":"open_app","app":"com.google.android.apps.tasks"},{"tool":"ui_task","goal":"check the recent tasks and tell me what the last new task added was","app":"com.google.android.apps.tasks"}]}"""
+        val transcript = "Tasks app-இல் Google Tasks-இல் என்ன பண்ணேன் ஒரு new task add பண்ணேன் இந்த மாதிரி வந்து போயிட்டு dress எடுக்கணும் dress வாங்கணும்."
+        val plan = Planner.parse(raw, emptyList(), setOf(DeepLinks.GOOGLE_TASKS), transcript)!!
+        val task = plan.steps[1] as PlanStep.UiTask
+        assertTrue(task.goal.contains("#tasks_fab"))
+    }
+
+    @Test
+    fun ignoresCenterAndGoogleWordsInContactCandidates() {
+        val contacts = listOf(
+            ContactEntry("Snooker Arcade Gaming Center", "9999990001"),
+            ContactEntry("Google Friend Narayan", "9999990002"),
+            ContactEntry("Vikram", "9999990003"),
+        )
+        assertTrue(Planner.contactCandidates(listOf("Playing center-ல பண்ணேன்."), contacts).isEmpty())
+        assertTrue(Planner.contactCandidates(listOf("Google Tasks open"), contacts).isEmpty())
+        assertEquals(listOf("Vikram"), Planner.contactCandidates(listOf("Vikram-kku call"), contacts).map { it.contact.name })
+    }
 }

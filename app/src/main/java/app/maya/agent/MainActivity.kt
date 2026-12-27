@@ -142,6 +142,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        RawLog.init(this)
+        RawLog.log("ui", "main_create action=${intent?.action} flags=${intent?.flags} pkg=$callingPackage ref=$referrer")
         loadTheme()
         applySystemBars(colorBg)
 

@@ -14,6 +14,10 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Speaks text through Sarvam's HTTP streaming speech endpoint and plays the audio while it is still
@@ -34,6 +38,7 @@ class StreamingTts(
      * latency tools match `[tts_stream] first_audio ms=`.
      */
     private val onLog: ((String) -> Unit)? = null,
+    private val firstAudioTimeoutMs: Long = FIRST_AUDIO_TIMEOUT_MS,
 ) {
     /**
      * [pcm] is the whole clip when everything played, so the caller can cache it; null means the
@@ -82,13 +87,34 @@ class StreamingTts(
             .build()
         val c = http.newCall(request)
         call = c
+        val timedOut = AtomicBoolean(false)
+        val firstAudioSeen = AtomicBoolean(false)
+        val timeoutTask: ScheduledFuture<*>? = if (firstAudioTimeoutMs > 0L) {
+            TIMEOUT_SCHEDULER.schedule(
+                {
+                    if (!aborted() && !firstAudioSeen.get()) {
+                        timedOut.set(true)
+                        onLog?.invoke("first_audio_timeout ms=$firstAudioTimeoutMs")
+                        c.cancel()
+                    }
+                },
+                firstAudioTimeoutMs,
+                TimeUnit.MILLISECONDS,
+            )
+        } else {
+            null
+        }
         val response = try {
             c.execute()
         } catch (e: IOException) {
+            timeoutTask?.cancel(false)
             call = null
-            onLog?.invoke("connect_failed type=${e.javaClass.simpleName} ms=${System.currentTimeMillis() - start}")
+            if (!timedOut.get()) {
+                onLog?.invoke("connect_failed type=${e.javaClass.simpleName} ms=${System.currentTimeMillis() - start}")
+            }
             return result(null, SAMPLE_RATE, false, -1)
         } catch (t: Throwable) {
+            timeoutTask?.cancel(false)
             call = null
             throw t
         }
@@ -129,8 +155,10 @@ class StreamingTts(
                             audioTrack = opened
                             track = opened
                             opened.play()
+                            firstAudioSeen.set(true)
                         }
                         firstAudioMs = System.currentTimeMillis() - start
+                        timeoutTask?.cancel(false)
                         onLog?.invoke("first_audio ms=$firstAudioMs rate=$rate preRollMs=$btPreRollMs")
                         val preRollLen = preRollBytes(rate, btPreRollMs)
                         if (preRollLen > 0) {
@@ -163,9 +191,12 @@ class StreamingTts(
             onLog?.invoke("done ms=${System.currentTimeMillis() - start} frames=$framesWritten complete=$complete")
             return result(if (complete) whole.toByteArray() else null, rate, true, firstAudioMs)
         } catch (e: IOException) {
-            onLog?.invoke("read_failed type=${e.javaClass.simpleName} started=${audioTrack != null}")
+            if (!timedOut.get() || firstAudioSeen.get()) {
+                onLog?.invoke("read_failed type=${e.javaClass.simpleName} started=${audioTrack != null}")
+            }
             return result(null, rate, audioTrack != null, firstAudioMs)
         } finally {
+            timeoutTask?.cancel(false)
             // Every exit, early or not, releases the track so no half-played clip keeps sounding.
             audioTrack?.let { t ->
                 synchronized(lock) { track = null }
@@ -225,6 +256,10 @@ class StreamingTts(
     companion object {
         const val SAMPLE_RATE = 24_000
         const val BT_PRE_ROLL_MS = 320
+        const val FIRST_AUDIO_TIMEOUT_MS = 2_500L
+        private val TIMEOUT_SCHEDULER = Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "maya-tts-timeout").apply { isDaemon = true }
+        }
         private const val READ_BUFFER_BYTES = 4_096
         private const val TRACK_BUFFER_MS = 400
         private const val START_THRESHOLD_MS = 80

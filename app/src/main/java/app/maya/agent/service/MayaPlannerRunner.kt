@@ -173,12 +173,18 @@ internal fun MayaService.planAndRun(
     )
     val ms = System.currentTimeMillis() - start
     pushModelTrace("plan ${ms}ms")
+    val homePlaces = buildSet {
+        synchronized(personalFacts) { personalFacts.all()["place:home"] }?.let { add(it.trim()) }
+        memoryStore.getFact("home_label")?.value?.let { add(it.removePrefix("Home location - ").trim()) }
+    }.filter { it.isNotBlank() }.toSet()
     val plan = Planner.parse(
         raw,
         candidates.map { it.contact.name },
         allApps.map { it.packageName }.toSet(),
         transcript.takeIf { !answering || Planner.plainOpenTarget(transcript) != null },
         previous,
+        english = english.ifBlank { null },
+        homePlaces = homePlaces,
     )
     RawLog.log("plan_res", "ms=$ms chars=${raw.length} steps=${plan?.steps?.joinToString(",") { it.javaClass.simpleName } ?: "none"} raw=$raw")
     plan ?: return null

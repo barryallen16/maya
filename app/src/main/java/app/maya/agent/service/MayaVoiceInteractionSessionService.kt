@@ -12,7 +12,8 @@ class MayaVoiceInteractionSessionService : VoiceInteractionSessionService() {
 private class MayaVoiceInteractionSession(context: Context) : VoiceInteractionSession(context) {
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
-        triggerMayaFromAssistant(context, "vis")
+        val keys = args?.keySet()?.joinToString(",").orEmpty()
+        triggerMayaFromAssistant(context, "vis", "flags=$showFlags keys=$keys")
         hide()
     }
 }
