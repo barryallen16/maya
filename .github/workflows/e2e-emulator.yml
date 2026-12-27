@@ -80,8 +80,10 @@ jobs:
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot-save -camera-back emulated
           disable-animations: true
-          script: |
-            MODE=replay; [ "${{ github.event_name }}" = "schedule" ] && [ -n "$SARVAM_API_KEY" ] && MODE=live
+          # The emulator runner starts a new shell for every line of this script, so the mode and the
+          # run that uses it must stay on one line.
+          script: >-
+            MODE=replay; if [ "${{ github.event_name }}" = "schedule" ] && [ -n "$SARVAM_API_KEY" ]; then MODE=live; fi;
             python3 -I testing/run_tests.py e2e voice ui --serial emulator-5554 --sarvam "$MODE" --budget "$MAYA_E2E_BUDGET" --out testing/e2e/artifacts
 
       - name: Upload artifacts
