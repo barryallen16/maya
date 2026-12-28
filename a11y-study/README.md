@@ -16,6 +16,9 @@ The study notes say so wherever it matters.
 Helper script: `tools/a11y.py`.
 It launches apps, dumps and summarises hierarchies, taps by text, ID, or row, sends keys, swipes, and saves screenshots.
 Run it with Python 3 from the repo root.
+Each study also checks paths that skip the app UI.
+That covers deep-link schemes, exported intents, launcher shortcuts, home-screen widgets, Quick Settings tiles, notification actions, content providers, and official server APIs where they exist.
+Findings live in a "Without opening the app" section in each study and are indexed in `NO_UI_PATHS.md`.
 
 ## Privacy
 
@@ -47,6 +50,9 @@ Status: core pages mapped including Apps, Accessibility, Developer options, Disp
 
 Clock: see `clock/REQUIREMENTS.md`.
 Status: all five tabs mapped including alarm add/edit/delete, timer presets, and Clock Settings, 2026-12-28. Test alarm and timer changes were reverted.
+
+Google Tasks: see `google-tasks/REQUIREMENTS.md`.
+Status: lists, add/edit/complete/delete, and date picker mapped including API and shortcut paths, 2026-12-28. Test task was deleted again.
 
 ## App queue
 
