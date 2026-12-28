@@ -374,25 +374,262 @@ Options are radio buttons 8 hours, 1 week, Always, in `single_selection_options_
 Buttons are reversed versus the delete dialog: button1 OK, button2 Cancel.
 The dialog was cancelled without muting.
 
+## Media, notifications, and switching additions, 2026-12-28
+
+Second interactive round, done with the owner's permission in the same two chats.
+During this round the second number was added to the group.
+Sending tests were done from both accounts.
+Receiving tests were done on the main account.
+
+State at the moment the phone disconnected from ADB, read this first when resuming.
+Live location sharing from the clone account is probably still running, with an 8 hour duration.
+Stop it from the clone chat bubble before anything else. The sender bubble has a "Stop sharing" button.
+Device Location was turned on in Android Settings for these tests and is probably still on.
+Turn it back off when location tests are finished.
+A locked voice recording may have been in progress in the clone chat when the phone disconnected.
+Its outcome is unknown.
+Test media sent from the clone to the main account still needs its receiving study and cleanup in the main account.
+
+Poll create screen.
+Title is "Create poll".
+Question field id is `poll_question_input`.
+Option fields share id `poll_option_input`.
+A third empty option field appears after two options are filled.
+The multiple answers switch row is `single_option_control_switch` with switch `row_addon_end_switch_button`, labelled "Allow multiple answers".
+The send button is `poll_create_button`.
+Its position moves with keyboard state, at the bottom right with the keyboard closed and mid-screen with the keyboard open.
+
+Poll bubble.
+Row id is `conversation_row_text_poll`.
+The layout description reads like "Your poll, QUESTION. Select one or more. No votes. TIME".
+Parts are `poll_name`, `poll_type_label` with `poll_type_text`, and `poll_options`.
+Each option is a clickable checkbox row `poll_option_main_layout` described as "NAME, 0 votes".
+Inside are `poll_option_vote_checkbox`, `poll_option_name`, a `poll_vote_ratio` bar, and `poll_option_vote_count`.
+After voting, the count becomes "1 vote" and a voter avatar `poll_option_vote_second_profile_image_view` appears.
+A `view_details` button labelled "View votes" opens poll details.
+Poll details title is "Poll details".
+Each option shows `poll_results_option` and `poll_results_vote_count_text`.
+Each voter shows `poll_results_primary_name` and `poll_results_timestamp` such as "Just now".
+The chat list preview for a voted own poll reads "Voted: QUESTION".
+
+Poll selection actions differ.
+Long-pressing a poll shows only Reply and Delete in the action bar.
+There is no Edit and no Forward for polls in the capture.
+The Delete button bounds were the fourth slot anyway, so old coordinates hit empty space once and opened poll info instead.
+
+Notifications on the device.
+`dumpsys notification --noredact` shows each WhatsApp message notification with MessagingStyle extras holding sender and text.
+Twin account notifications also appear in the main user's shade.
+The twin rows are labelled "WhatsApp (Clone)" in the shade.
+Group notifications summarise several messages with per-message sender bundles.
+
+Notification shade rows.
+The shade is the SystemUI window, root `notification_panel`, scroller `notification_stack_scroller`.
+A message notification row shows `app_name_text` for the sending app label.
+Message lines use `message_text` and `message_name`.
+Actions are buttons sharing id `action0`, told apart only by text: Reply, Mark as read, Mute.
+A `smart_reply_container` with `smart_reply_view` sits above the actions.
+
+Reply from the shade.
+Tapping Reply replaces the actions with an inline field.
+The field id is `remote_input_text`.
+The send button id is `remote_input_send`.
+Replying this way delivered the message and cleared the notification.
+No app opening was needed.
+
+Recents screen.
+Opened with keyevent 187.
+The overview package is the launcher.
+The panel id is `overview_panel`, described "No recent tasks" even with tasks present.
+Each card is a clickable frame with a header `oplus_task_header`.
+Card titles are `oplus_task_header_title_view`, for example "WhatsApp" and "WhatsApp (Clone)".
+Each icon can carry a twin badge.
+Swipe a card horizontally to centre an adjacent card, then tap the card centre to switch.
+A "More" button `oplus_task_header_menu_button` sits on each card header. Its menu was not captured.
+A dock row `dockview_panel` shows pinned apps including both WhatsApp entries.
+The bottom panel `clear_all_panel` holds `btn_clear` labelled "Close all" and a memory summary `tv_memory_info`.
+Close all was deliberately not tapped in this round because a chat backup was running.
+Shell launches of WhatsApp behaved inconsistently, sometimes the chooser and sometimes the existing task.
+Recents switching was reliable once the target card was centred.
+
+Gallery attach flow.
+Attach opens the same two-row sheet in both accounts.
+Gallery opens an in-app grid.
+Folder selection is a spinner, `gallery_spinner`, labelled "Select folder".
+Quality is `hd_control_btn`, described "HD media upload quality, currently Standard".
+Items are `media_item_view` images described with type, duration for videos, and date.
+Tapping an item selects it in place and shows a bottom tray.
+The tray holds `gallery_selected_media` with a thumbnail described "Edit", a caption field `caption`, a view once toggle, and `send_media_btn` described "Send 1 media" with `send_media_counter`.
+Tapping the thumbnail opens the editor.
+Editor tools are icon-only with descriptions: back "Cancel", download "Save to gallery", HD quality, crop `crop`, sticker `shape_tool_button_container`, text `text`, pen `pen`.
+A swipe promo button `filter_swipe_button` reads "Edit with AI".
+The editor bottom row shows recipients and a send button with id `send`.
+
+Photo bubbles.
+Outgoing: `conversation_row_image`, an `action_button` described "Forward image", `media_container` holding `image` described "Enlarge photo", then `caption`.
+Incoming: `media_container` holds `image` described "Photo 117 kB" including the file size.
+A "1 unread message" divider can appear above unread incoming messages when a chat is opened.
+
+Media viewer.
+Tapping a photo opens `MediaViewActivity`.
+Toolbar buttons are description-only: Save, Forward, Status, and overflow, plus back.
+The bottom reply bar is `quick_reactions_reply_container` holding `quick_reaction_emoji_1`, `quick_reaction_emoji_2`, and `quick_reaction_add_button` described "Reaction".
+Unlike the conversation reaction pill, these nodes appear in dumps with real IDs.
+Viewer overflow items: Edit, Share, Star, Show in chat, Create sticker, Ask Meta AI, Delete, Report, More.
+The Save button was not tapped, to avoid duplicating a personal photo into the gallery.
+
+Document attach flow.
+Attach plus Document opens a WhatsApp picker activity, `DocumentPickerActivity`.
+Rows are Browse other docs (`browseOtherDocs`), a gallery row (`document_picker_gallery_row`), a scanner row (`document_scanner_view_row`), and an audio row (`audio_browser_row`).
+Browse other docs opens the system picker, package `com.google.android.documentsui`.
+The system picker opens on Recent files with filter chips Images, Audio, Videos, Documents.
+Its roots drawer lists Recent, Images, Videos, Audio, Documents, Download, device storage, and Drive accounts.
+The drawer was visible in a screenshot but missing from the dump taken at the same moment.
+Downloads search returned an error state, "Can't load content at the moment", with an hourglass illustration.
+Picking a file in Recent returns to a WhatsApp preview activity.
+The preview holds a caption field `caption`, a recipients row, and send button id `send`.
+One tap on the WhatsApp gallery row unexpectedly opened a Messages app conversation.
+The cause was not determined. Nothing was typed or sent there.
+It is recorded here because a stray tap in this picker can leave WhatsApp entirely.
+
+Document bubbles.
+Outgoing row id is `conversation_row_document`.
+Parts are `document_frame`, `document_info_container`, `file_size`, `bullet_file_size`, and `file_type`.
+The test document was a JPEG image sent as a document, so the type read "JPG" and the size matched the photo sent earlier.
+
+Location permission chain.
+Attach plus Location first showed a WhatsApp rationale activity.
+Buttons are `cancel` "Not now" and `submit` "Continue".
+Continue opened the system permission dialog.
+The dialog offers Precise and Approximate radio choices.
+Its buttons are "While using the app", "Only this time", and "Don't allow".
+After granting, a dialog warned "GPS is disabled" and asked "Show location settings?" with a single OK button.
+OK opened Android Settings Location page, activity `LocationSettingsActivity`.
+The master row is clickable with a `switch_widget` switch.
+Turning it on reveals more rows, including Wi-Fi and Bluetooth scanning.
+Back returned to the WhatsApp picker with a working fix.
+
+Location picker.
+Activity is `LocationPicker2`.
+The map view is described "Google Map" and place labels are clickable views named by place.
+Map controls are `full_screen` "Hide places list" and `my_location` "Move to your location".
+The bottom sheet holds `live_location_btn` "Share live location" and `request_live_location_btn` "Request location".
+Below them is `places_list` with a "Nearby places" header.
+The first row is `send_current_location_btn`, text "Send your current location" with accuracy text such as "Accurate to 15 meters".
+Place rows hold `location_icon`, `location_name`, and a full `location_description` address.
+
+Current location bubble.
+Row id is `conversation_row_location`.
+Inside are `map_frame`, a clickable `thumb_button` described "Location", `location_bubble_frame`, and `map_holder` with an embedded Google Map and a "Location marker" view.
+
+Live location flow.
+Choosing Share live location first shows an explainer dialog titled through `header_logo`.
+It has a "Learn more" link, Cancel, and Continue.
+Continue shows a sheet on the map with a duration radio group.
+Options are `duration_15_min`, `duration_60_min`, and `duration_480_min`.
+The default selection observed was 8 hours, confirmed by the sent bubble label.
+A comment field `comment` with hint "Add comment" and a send button id `send` sits under the durations.
+The sender bubble shows `live_location_info_holder`, `live_location_label` such as "Live for 8 hours", and an empty `live_location_caption` when no comment was added.
+The sender bubble also carries a `stop_share_btn` text button labelled "Stop sharing".
+
+Contact attach flow.
+The picker title is "Contacts to send".
+Rows are full-width layouts described "Send contact: NAME".
+The toolbar has Search.
+Selecting a row marks it and shows a "1 selected" header and a selected tray.
+The Next button id is `next_btn`.
+Next opens a "Send contact" confirmation with one row per contact and a send button `send_btn`.
+
+Contact bubbles.
+Row id is `conversation_row_contact` with the contact name in its description.
+Parts are an `action_button` described "Forward contact" and a clickable `contact_card`.
+The card holds `picture`, `vcard_text` with the name, and a bottom strip `msg_contact_btn` labelled "Message".
+
+Voice notes, recording.
+A single tap on the mic does nothing visible.
+Hold and release sends the note.
+Slide up while holding is meant to lock recording, per the button description.
+A background hold started through ADB produced a 39 second note even though a dump taken during it showed the normal compose bar.
+That timing anomaly is unresolved.
+The locked recording screen was captured by screenshot only, because dumps taken during a hold failed or showed the idle compose bar.
+Screenshot contents, locked recording: elapsed timer, waveform, trash cancel button at bottom left, a Pause button, a green send arrow at bottom right, and a view-once toggle showing "1" at the top right of the recording bar.
+Node IDs for the recording screen are unverified.
+
+Voice note bubbles and playback.
+Outgoing bubble parts are an avatar frame with `picture` and `mic_overlay`, a player view, `control_btn`, `audio_seekbar`, `audio_visualizer`, and a `description` holding duration like "0:01".
+The seek bar description reads "Voice message, 0 seconds elapsed".
+The tick state sits in `date_wrapper` beside the time.
+Tapping play on a 1 second note finished before a playing-state dump could be taken.
+Pause description and any speed toggle remain unverified.
+Playback from the chat list side was not attempted.
+
+View once.
+Toggling view once the first time opens a bottom sheet explainer.
+Title id is `vo_sp_title`, "View once messages give you more privacy".
+Bullets state that the media disappears after it is opened, and that the recipient cannot share, forward, copy, save, or screenshot.
+Buttons are `vo_sp_bottom_sheet_ok_button` "OK" and a Learn more button.
+After OK, the gallery toggle description becomes "Turn off view once".
+The toggle also exists in the media editor top row.
+A sent view-once photo bubble is a small row, `view_once_media_container_small`, clickable.
+Inside are `view_once_download_small`, `view_once_control_icon`, and `view_once_media_type_small` reading "Photo" plus an invisible character.
+Opening a received view-once item was not yet studied.
+The locked recording screen shows a view-once toggle for voice notes, but sending one with the toggle on was not completed.
+
+W44. Poll creation fields are `poll_question_input` and repeated `poll_option_input` fields, with one new empty field appearing after filled options.
+W45. The poll send button moves with keyboard state, so coordinates from one keyboard state fail in the other.
+W46. Poll bubbles expose vote counts in descriptions and a View votes details screen with voter names and timestamps.
+W47. Poll selection actions are Reply and Delete only.
+W48. Message notifications carry MessagingStyle sender and text extras readable in `dumpsys notification --noredact`.
+W49. Twin account notifications appear in the main shade under the clone app label.
+W50. Notification actions Reply, Mark as read, and Mute share one resource ID and differ only by text.
+W51. Inline shade reply uses `remote_input_text` and `remote_input_send` and clears the notification on send.
+W52. Recents cards are centred one at a time. Adjacent cards peek from the edges and a horizontal swipe centres them.
+W53. Recents has a Close all button with memory text. It was not tapped while a backup ran.
+W54. Gallery selection happens in a bottom tray with caption, view once toggle, counter, and send button. The editor is a second screen behind the tray thumbnail.
+W55. The media viewer has Save, Forward, and Status desc-only buttons, plus working quick reaction nodes with IDs.
+W56. Viewer overflow includes Edit, Share, Star, Show in chat, Create sticker, Ask Meta AI, Delete, and Report.
+W57. Document attach starts in a WhatsApp picker with Browse, gallery, scanner, and audio rows, then the system DocumentsUI Recent list.
+W58. DocumentsUI Downloads search can fail with a load error state.
+W59. Document preview has caption and recipients before send, like photo preview.
+W60. Document bubbles show size and type, for example "117 kB" and "JPG".
+W61. Location sending needs a chain: WhatsApp rationale, system permission, then possibly the GPS disabled dialog into Android Settings.
+W62. The location picker map labels are clickable place views, and the bottom sheet holds live, request live, current location, and nearby places.
+W63. Live location durations are 15 minutes, 1 hour, and 8 hours, with 8 hours observed as the default.
+W64. The sender's live bubble contains a Stop sharing button.
+W65. Contact sending is pick, Next, confirm, send, with ids `next_btn` and `send_btn`.
+W66. Contact bubbles have a Forward contact quick button and a Message strip that opens a chat with that contact.
+W67. Holding the mic and releasing sends a voice note. A tap alone does nothing.
+W68. Voice note playback controls are `control_btn`, `audio_seekbar`, and `audio_visualizer`.
+W69. The first view-once toggle shows an explainer bottom sheet that must be dismissed with OK.
+W70. Sent view-once photo bubbles are small rows with a control icon and a type label.
+
 ## Not captured
 
 Removing a reaction by tapping it again.
 The plus button full emoji picker from the reaction pill.
 A delivered-but-unread Message Info screen with a Delivered section.
-Sending or playing any media beyond reading one existing voice note row.
-Sending a voice note.
+Node IDs for the locked voice recording screen. Only a screenshot was captured.
+Voice note playing state on a longer note, including pause description and speed toggle.
+Sending a view-once voice note with the toggle on.
+Opening received view-once items in the main account. This includes the opened state and any second-open behaviour.
+Receiving-side handling in the main account for the clone's photo, document, current location, live location, contact card, and voice note bubbles.
+Tapping received bubbles to open the map, document viewer, contact card screen, and live map.
+Stopping live location from the sender bubble. The button was identified but not tapped.
+In-app camera capture and sending from the camera.
+Sending a video and a view-once video.
 Payments flows beyond their entry buttons.
 QR code scanning.
-In-app camera capture.
 Placing or receiving a call.
-Group creation and group info screens.
+Group creation screens. Group info was captured, creation was not.
 Status viewing and posting screens.
 Meta AI chat screens.
 Business account screens.
 Edit profile and username screens.
 Deep screens under Settings rows such as Privacy and Chats settings.
 Scroll behaviour beyond one swipe in long lists.
-Notification shade behaviour, which belongs to the system UI study rather than this app study.
+Recents card More menu contents, swipe-to-close a card, split screen entry, and Close all behaviour. Close all was deliberately not tapped while a backup ran.
+Mark as read and Mute notification actions. Reply was captured.
+WhatsApp backup screens and progress. A backup was running on the device during this round and was left alone.
 
 ## Capture index
 
@@ -444,4 +681,35 @@ They are gitignored and are not part of the repo.
 24-message-info-group: group message info with Read by section.
 25-group-clean: group after deleting test messages.
 26-cleaned: self chat after deleting its test message.
-Screenshots: 01-home.png, 04-chat.png, 20-react-bar.png, 20-reacted.png, 21-message-info.png, local only.
+27-media-start to 27-poll-deleted2: poll create, send, vote, details, and delete, including the poll info detour.
+28-clone-mainchat: clone account chat with the main number.
+28-notification-dumpsys: notification records while a clone message arrived, local only.
+28-shade: notification shade with main and clone rows.
+28-shade-reply: inline reply field in the shade.
+28-clone-after-shadereply: clone chat list preview after the shade reply.
+29-gallery and 29-gallery2: gallery grid in group and one-to-one chats.
+29-photo-editor: editor tool buttons.
+29-gallery-tray and 29-caption-typed: selection tray with caption entered.
+29-photo-sent-clone: outgoing photo bubble with caption.
+30-recents to 30-recents4: recents cards, switching between accounts by centred card taps.
+30-photo-viewer and 30-photo-viewer2: media viewer toolbar and quick reactions.
+30-viewer-overflow: media viewer overflow menu.
+31-doc-picker: WhatsApp document picker rows.
+31-doc-system and 31-doc-roots: system picker recent list and roots drawer screenshot.
+31-doc-downloads: Downloads folder grid.
+31-doc-search and 31-doc-search2: Downloads search load failure.
+31-doc-confirm and 31-doc-captioned: document preview with caption.
+31-doc-sent-clone: outgoing document bubble.
+32-location-perm: system location permission dialog.
+32-location-settings and 32-location-on: Android Settings location page off and on.
+32-location-picker3: location picker map and bottom sheet.
+32-location-sent-clone: outgoing current location bubble.
+32-live-duration and 32-live-duration2: live location explainer and duration sheet.
+32-live-sent-clone: outgoing live location bubble.
+33-contact-picker to 33-contact-sent-clone: contact picker, selection, confirm, and sent card bubble.
+34-voice-recording: idle compose after a tap, no recording.
+34-voice-locked: sent voice note bubble after hold and release.
+34-voice-playing: play tap on a 1 second note.
+35-viewonce-gallery to 35-viewonce-sent-clone: toggle, explainer sheet, on state, sent view-once photo bubble.
+35-voiceonce-mode: screenshot of the locked recording screen with view-once toggle visible.
+Screenshots: 01-home.png, 04-chat.png, 20-react-bar.png, 20-reacted.png, 21-message-info.png, 30-photo-tap.png, 30-recents.png, 31-doc-roots.png, 31-doc-search2.png, 32-location-picker3.png, 35-voiceonce-mode.png, local only.
