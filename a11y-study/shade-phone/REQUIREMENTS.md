@@ -107,6 +107,7 @@ Notification cards in the shade can be expanded in place with `alternate_expand_
 No notification action buttons were present to test.
 The dialer itself is reachable by intent, with `android.intent.action.DIAL` opening keypad entry.
 That is how this study launched it.
+System-wide headless paths for media control, torch, volume, brightness, calling, and SMS are audited in `NO_UI_PATHS.md`.
 In-call UI lives in `com.android.incallui` and was not opened, since no call was placed.
 
 ## Not captured in this study
