@@ -9,7 +9,7 @@ if [ -z "${JAVA_HOME:-}" ] && [ -x /usr/libexec/java_home ]; then
     export JAVA_HOME
 fi
 OFFLINE=${OFFLINE---offline}
-MODULES="whatsapp youtube swiggy spotify maps instagram"
+MODULES="whatsapp youtube swiggy spotify maps instagram rapido chennaione"
 # App tasks only: core is consumed as classes, and packaging it as an AAR needs lint artifacts
 # that an offline cache may not have.
 TASKS=":core:testDebugUnitTest"

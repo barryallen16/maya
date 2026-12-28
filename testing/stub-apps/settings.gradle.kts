@@ -16,4 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "maya-stub-apps"
 include(":core")
-include(":whatsapp", ":youtube", ":swiggy", ":spotify", ":maps", ":instagram")
+include(":whatsapp", ":youtube", ":swiggy", ":spotify", ":maps", ":instagram", ":rapido", ":chennaione")

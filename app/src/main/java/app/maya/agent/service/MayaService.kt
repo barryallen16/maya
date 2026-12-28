@@ -84,7 +84,12 @@ internal class Turn(
 )
 
 /** [placedCall]: the plan rang someone, so no listening window may follow it. */
-internal class PlanOutcome(val result: LoopResult?, val uiGoal: String?, val placedCall: Boolean = false)
+internal class PlanOutcome(
+    val result: LoopResult?,
+    val uiGoal: String?,
+    val placedCall: Boolean = false,
+    val appTask: app.maya.agent.task.AppTask? = null,
+)
 
 internal const val TAG = "Maya"
 // Benchmarked on Tanglish, Tamil, English and Hinglish commands: codemix keeps the user's own
@@ -723,6 +728,7 @@ class MayaService : AccessibilityService() {
         // Everything else: one planner call turns the command into tool steps that run directly.
         var agentGoal = utterance
         var plannerPreparedScreen = false
+        var appTask: app.maya.agent.task.AppTask? = null
         if (!stopped.get()) {
             val outcome = runCatching { planAndRun(utterance, english, client, apiKey, currentOverlay, currentExecutor) }
                 .onFailure { RawLog.log("plan", "error type=${it.javaClass.simpleName}") }
@@ -735,11 +741,12 @@ class MayaService : AccessibilityService() {
                 agentGoal = it
                 plannerPreparedScreen = true
             }
+            appTask = outcome?.appTask
         }
         if (stopped.get() || !session.isCurrentEpoch(epoch)) {
             return Turn(LoopResult("stopped", 0, "Stopped"), "plan", spoken = false)
         }
-        return runScreenAgent(utterance, agentGoal, plannerPreparedScreen, epoch, ctx)
+        return runScreenAgent(utterance, agentGoal, plannerPreparedScreen, epoch, ctx, appTask)
     }
 
     /** Ends the turn: mood, the caller's callback, the spoken outcome, then listening if wanted. */
@@ -864,6 +871,10 @@ class MayaService : AccessibilityService() {
     /** Debug builds only: calls and message sends are logged instead of performed. */
     @Volatile
     var debugDryRun: Boolean = false
+
+    /** Debug builds only: scripted answers to questions asked in the middle of a task, in order. */
+    @Volatile
+    var debugAnswers: ArrayDeque<String> = ArrayDeque()
 
     @Volatile
     internal var contactsCache: Pair<Long, List<ContactEntry>>? = null

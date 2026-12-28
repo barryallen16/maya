@@ -338,6 +338,14 @@ internal fun MayaService.runPlan(
             val goal = DeepLinks.fallbackGoal(step.action, step.query) + (rest?.let { ". Then: ${uiTaskGoal(it)}" } ?: "")
             return PlanOutcome(null, goal)
         }
+        if (step is PlanStep.AppTask) {
+            verify("app_task", "kind" to step.task.kind.wire, "app" to step.task.app)
+            val pkg = step.task.app?.takeIf { packageManager.getLaunchIntentForPackage(it) != null }
+                ?: app.maya.agent.task.TaskApps.forKind[step.task.kind].orEmpty().firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
+            pkg?.let { p -> packageManager.getLaunchIntentForPackage(p)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+            if (pkg != null) Thread.sleep(PLAN_SETTLE_MS)
+            return PlanOutcome(null, "app task", appTask = step.task)
+        }
         if (step is PlanStep.UiTask) {
             verify("ui_task", "app" to step.app)
             val needsLocation = step.app in setOf(DeepLinks.RAPIDO, DeepLinks.UBER, DeepLinks.MAPS) ||
@@ -468,7 +476,7 @@ internal fun MayaService.runToolStep(
         is PlanStep.Ask -> { speakBlocking(apiKey, step.question); true }
         is PlanStep.ReadMessages -> readMessagesAloud(step.contactIndex?.let { candidates[it].contact.name }, apiKey)
         is PlanStep.ReplyMessage -> replyToMessage(candidates[step.contactIndex].contact.name, step.text, apiKey)
-        is PlanStep.UiTask, is PlanStep.WhatsAppCall, is PlanStep.AppLink -> false
+        is PlanStep.UiTask, is PlanStep.WhatsAppCall, is PlanStep.AppLink, is PlanStep.AppTask -> false
     }
 }
 

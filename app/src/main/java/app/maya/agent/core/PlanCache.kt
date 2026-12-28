@@ -237,6 +237,8 @@ class PlanCache(
             // Answers go stale and questions need the user; neither is worth replaying. Message
             // reading/replying depends on what has arrived, and app links are cheap to re-plan.
             is PlanStep.Say, is PlanStep.Ask, is PlanStep.ReadMessages, is PlanStep.ReplyMessage, is PlanStep.AppLink -> return null
+            // An errand depends on what the app shows and what the user answers on the way.
+            is PlanStep.AppTask -> return null
         }
         return o
     }

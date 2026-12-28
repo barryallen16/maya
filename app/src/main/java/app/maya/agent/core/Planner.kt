@@ -33,6 +33,8 @@ sealed class PlanStep {
     data class Say(val text: String) : PlanStep()
     data class Ask(val question: String) : PlanStep()
     data class UiTask(val goal: String, val app: String?, val hint: String?) : PlanStep()
+    /** A multi-screen errand with the user's choices on the way: a ride, a metro ticket. */
+    data class AppTask(val task: app.maya.agent.task.AppTask) : PlanStep()
 }
 
 /**
@@ -54,6 +56,9 @@ data class Plan(val say: String, val steps: List<PlanStep>, val awaiting: FlowSt
  * inventing names, and direct tools are preferred over driving the screen.
  */
 object Planner {
+    private const val FRAME_CONTACT_SCORE = 0.85
+    private val CALL_WORD = Regex("(?i)\\b(call|phone|ring|dial|koopidu|koopdu|vilikku|lagao|kaal)\\b|கால்|போன்|फोन|कॉल")
+    private val CLOCK_WORD = Regex("(?i)\\b(alarm|timer|wake|remind)\\b|அலாரம்|டைமர்|अलार्म|टाइमर")
     private val MEDIA_ACTIONS = setOf("play", "pause", "play_pause", "next", "previous", "stop")
     private val VOLUME = setOf("up", "down", "mute", "unmute", "max")
     private val PANELS = setOf("wifi", "bluetooth", "internet", "display", "sound", "battery", "location", "nfc", "settings", "apps", "notifications")
@@ -144,6 +149,8 @@ Tools (use these whenever they fit; they are instant and reliable):
 {"tool":"say","text":"<answer to a question you can answer yourself>"}
 {"tool":"ask","question":"<one short question when a required detail is missing>"}
 {"tool":"ui_task","goal":"<what to do on screen, in English>","app":"<package or null>","hint":"<strategy, e.g. tap Search and type X, then tap the first result>"}
+{"tool":"book_ride","app":"<ride app package or null>","to":"<destination as the user said it>","from":"<home, current, or a place; null if not said>","vehicle":"<bike|auto|cab, or null>","only_fares":<true when the user only asks the price>}
+{"tool":"metro_ticket","app":"<package or null>","from":"<station>","to":"<station>","tickets":<int, default 1>,"journey":"single|return"}
 
 Rules:
 - Only use contact numbers and app packages from the lists given. If the person is not in the contact list, use "ask".
@@ -159,11 +166,11 @@ Rules:
 - New messages ("read my messages", "Vikram enna sonnaan", "any messages?") = read_messages. Replying to a message that just came ("Vikram-kku reply pannu ...", "reply to Amma ...") = reply_message.
 - Reading or checking an older/sent chat ("Vikram-க்கு கடைசியா என்ன message அனுப்பிச்சிருக்கேன்னு பாக்க சொல்லு", "check last message I sent to Vikram") = ui_task "open the chat with <name> and finish with a one-line summary of the last messages" (app: com.whatsapp). Never use whatsapp_message for checking or reading messages.
 - Recent call history ("Naan yaarukku call pannirukkenu paarthu sollu", "who did I call last") = ui_task "check the recent call log and tell me who I called last" on the dialer app directly. Never run read_messages first.
-- Ride/fare/cost-to-go queries ("CMBT-க்கு போறதுக்கு எவ்ளோ ஆகும்னு பாரு", "fare to airport", "how much for auto/cab") = open_app/ui_task on com.rapido.passenger or com.ubercab (or navigate for route/time). Never search Play Store (com.android.vending) for fares or rides.
+- Booking a ride (Rapido, Uber, Ola, "auto book pannu", "cab to the airport") = book_ride; fare or cost-to-go questions ("CMBT-க்கு போறதுக்கு எவ்ளோ ஆகும்னு பாரு", "fare to airport") = book_ride with only_fares true (navigate for route or time). Metro tickets ("metro ticket Koyambedu to Airport", "Chennai One-la ticket") = metro_ticket. Never ui_task for these, and never search Play Store (com.android.vending) for fares or rides.
 - Never send money (UPI, bank transfer, GPay/PhonePe/Paytm payments, bill payments, recharges): use "say" to explain that Maya does not do payments.
 - Searching inside an app ("Swiggy la biryani", "Amazon la phone cover", "Spotify la Ilaiyaraaja songs", "Netflix la Money Heist") = app_search, then a short ui_task for only what is left (e.g. "open the first result"). Never a ui_task that searches when app_search fits.
-- A named profile, channel or chat (Instagram user, Telegram username, YouTube channel handle), an email to an address, or an Uber ride to a place = app_open, then a short ui_task for what is left.
-- Ordering food, groceries, shopping, booking rides or tickets = app_search (or open_app when there is nothing to search), then ui_task in that app up to the final "Place order"/"Book"/"Pay" button, which Maya asks the user about.
+- A named profile, channel or chat (Instagram user, Telegram username, YouTube channel handle), an email to an address = app_open, then a short ui_task for what is left.
+- Ordering food, groceries or shopping = app_search (or open_app when there is nothing to search), then ui_task in that app up to the final "Place order"/"Pay" button, which Maya asks the user about. Rides and metro tickets use book_ride and metro_ticket.
 - If the command continues, answers or corrects the previous command ("continue", "again", "kaalai anju manikku", "illa, ..."), plan the full corrected request with the same action: a call stays a call, an alarm stays a set_alarm at the new time.
 - "say", "ask" and spoken answers: short, natural spoken Tamil in Tamil script with English nouns kept in English (e.g. "சரி, alarm வச்சிட்டேன்.", "என்ன பண்ணணும்?"), never formal/literary Tamil or Romanized Tanglish. Use plain English if the user spoke only English. Keep "say" under 6 words.
 - Tamil numbers: onnu 1, rendu 2, moonu 3, naalu 4, anju 5, aaru 6, ezhu 7, ettu 8, onbadhu 9, pathu 10; ara/arai = half (ara mani = 30 minutes), kaal = quarter, mukkal = three quarters; saayangalam/raathiri = pm.
@@ -174,7 +181,7 @@ Rules:
 - A question you can answer from general knowledge or simple arithmetic, or a joke or short story = one "say" step only, no search, no app.
 - Directions or a route to a place = navigate (never a ui_task in Maps). Nearby places ("pakkathula petrol bunk", "nearest ATM") = navigate "<place> near me"; home ("veetukku", "ghar") = navigate "home"; travel time or traffic to a place = navigate.
 - Bare "paatu podu"/"play music"/"resume" with no song, artist or app = media play; "adutha"/"next" = next, "munthaiya"/"previous" = previous.
-- youtube_search is only for YouTube. For YouTube Music, Spotify, Swiggy, Zomato, Blinkit, Netflix, Maps, Play Store, Chrome and Google App use app_search; for apps without search links (like Google Tasks, Rapido, JioSaavn) use open_app then ui_task.
+- youtube_search is only for YouTube. For YouTube Music, Spotify, Swiggy, Zomato, Blinkit, Netflix, Maps, Play Store, Chrome and Google App use app_search; for apps without search links (like Google Tasks, JioSaavn) use open_app then ui_task.
 - In hints, quote screen labels with single quotes, never double quotes.
 - "About the user" lists places and people the user taught Maya: "veedu"/"home", "office" and relations such as "en friend" mean those (e.g. "veetukku vazhi kaattu" = navigate to the home place). Use them only when the command refers to them.
 - When the user says "home" / "my home" / "என் வீடு" / "வீட்ல", use the home location from "About the user" / "User facts", never a contact name containing "house" or "home".
@@ -193,6 +200,9 @@ Examples (contact numbers refer to that example's list):
 "10 nimishathula alarm vai" -> {"say":"சரி, alarm வச்சிட்டேன்.","steps":[{"tool":"alarm_in","minutes":10}]}
 "Amma-kku 500 rupees GPay pannu" -> {"say":"","steps":[{"tool":"say","text":"மன்னிக்கவும், payment Maya பண்ணாது."}]}
 "India capital enna" -> {"say":"","steps":[{"tool":"say","text":"India-வோட capital New Delhi."}]}
+"Rapido-la CMBT metro-kku auto book pannu" -> {"say":"","steps":[{"tool":"book_ride","app":"com.rapido.passenger","to":"CMBT Metro","from":null,"vehicle":"auto","only_fares":false}]}
+"how much is a cab to the airport from home" -> {"say":"","steps":[{"tool":"book_ride","app":null,"to":"airport","from":"home","vehicle":"cab","only_fares":true}]}
+"Koyambedu to Airport metro ticket, 2 people" -> {"say":"","steps":[{"tool":"metro_ticket","app":"in.mobility.cumta","from":"Koyambedu","to":"Airport","tickets":2,"journey":"single"}]}
 Previous "Jaya-kku message pannu naan late-aa varen", now "illa, Jaya Akka-kku anuppu" (2. Jaya Akka) -> {"say":"","steps":[{"tool":"whatsapp_message","contact":2,"text":"naan late-aa varen"}]}
 Previous "Vikram-kku message pannu", now "naan late-aa varen" (1. Vikram) -> {"say":"","steps":[{"tool":"whatsapp_message","contact":1,"text":"naan late-aa varen"}]}
 In a message, "text" is only what should be sent: drop the person's name, the command words (message pannu, sollu, anuppu, kelu, ask, send, tell, saying, கேளு, சொல்லு, அனுப்பு) and a closing "nu".
@@ -264,6 +274,14 @@ In a message, "text" is only what should be sent: drop the person's name, the co
     ): Plan? {
         val json = extractJson(raw) ?: return null
         var say = json.optString("say").trim().take(120)
+        // The message, cut from the user's words: dictated text is sent as said, whatever the model wrote.
+        val frame = transcript?.let { MessageFrames.parse(it, contactNames) }
+        // An exact name wins over a near one ("Jaya Akka" is never "Jaya ❤️").
+        val frameContact = frame?.recipient?.let { r ->
+            contactNames.indices.firstOrNull { ContactResolver.normalize(contactNames[it]) == ContactResolver.normalize(r) }
+                ?: contactNames.indices.maxByOrNull { ContactResolver.score(r, contactNames[it]) }
+                    ?.takeIf { ContactResolver.score(r, contactNames[it]) >= FRAME_CONTACT_SCORE }
+        }
         val arr = json.optJSONArray("steps") ?: JSONArray()
         val steps = ArrayList<PlanStep>()
         // An app search with no link became a screen task; the screen task after it must not be lost.
@@ -331,6 +349,17 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                     step.copy(text = stripQuoteMarker(step.text))
                 }
             }
+            // A message step for someone other than the person the user named is left as it is here and
+            // dropped after the loop; only the first one for that person carries the message.
+            if (step is PlanStep.WhatsAppMessage && frame != null && (frameContact == null || step.contactIndex == frameContact) &&
+                steps.none { it is PlanStep.WhatsAppMessage }
+            ) {
+                step = when (frame.kind) {
+                    MessageFrame.Kind.DICTATED -> step.copy(text = frame.content ?: step.text)
+                    MessageFrame.Kind.MISSING -> askFor("என்ன message அனுப்பணும்?", step.contactIndex, null)
+                    MessageFrame.Kind.INDIRECT -> step
+                }
+            }
             if (step is PlanStep.Navigate) {
                 val cleaned = step.place.replace(Regex("\\s+from\\s+.+$", RegexOption.IGNORE_CASE), "").trim()
                 if (cleaned.length >= 2) step = step.copy(place = cleaned)
@@ -340,12 +369,13 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                     step = PlanStep.Ask("எந்த இடத்துக்கு போகணும்?")
                 }
             }
-            if (step is PlanStep.WhatsAppMessage && transcript != null &&
+            if (step is PlanStep.WhatsAppMessage && transcript != null && frame?.kind != MessageFrame.Kind.DICTATED &&
                 (isWholeCommand(step.text, transcript) || isLiteralIndirectFragment(step.text, transcript, contactNames, step.contactIndex))
             ) {
                 step = askFor("என்ன message அனுப்பணும்?", step.contactIndex, null)
             }
-            if (step is PlanStep.WhatsAppMessage && transcript != null && !isValidMessageText(step.text, transcript, previous) &&
+            if (step is PlanStep.WhatsAppMessage && transcript != null && frame?.kind != MessageFrame.Kind.DICTATED &&
+                !isValidMessageText(step.text, transcript, previous) &&
                 !(previous != null && CORRECTION.containsMatchIn(transcript) && textCameFrom(step.text, previous))
             ) {
                 step = askFor("என்ன message அனுப்பணும்?", step.contactIndex, null)
@@ -364,6 +394,25 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 val extra = o.optString("action").ifBlank { o.optString("goal") }.trim()
                 val nextIsUi = arr.optJSONObject(i + 1)?.optString("tool")?.trim()?.lowercase() == "ui_task"
                 if (extra.length > 3 && !nextIsUi) steps.add(PlanStep.UiTask(extra.take(300), null, null))
+            }
+        }
+        if (frame != null && frame.kind != MessageFrame.Kind.MISSING && transcript != null) {
+            val command = MessageFrames.withoutContent(transcript, frame)
+            val firstMessage = steps.firstOrNull { it is PlanStep.WhatsAppMessage && (frameContact == null || it.contactIndex == frameContact) }
+            val wrongPerson = steps.any { it is PlanStep.WhatsAppMessage && frameContact != null && it.contactIndex != frameContact }
+            steps.removeAll { st ->
+                ((st is PlanStep.Call || st is PlanStep.CallNumber || st is PlanStep.WhatsAppCall) && !CALL_WORD.containsMatchIn(command)) ||
+                    ((st is PlanStep.SetAlarm || st is PlanStep.SetTimer || st is PlanStep.AlarmIn) && !CLOCK_WORD.containsMatchIn(command)) ||
+                    (st is PlanStep.WhatsAppMessage && st !== firstMessage)
+            }
+            // A rephrasing the model wrote for the wrong person is not sent to the right one: ask instead.
+            if (frame.kind == MessageFrame.Kind.INDIRECT && wrongPerson && firstMessage == null && frameContact != null) {
+                steps.add(0, askFor("என்ன message அனுப்பணும்?", frameContact, null))
+            }
+            if (frame.kind == MessageFrame.Kind.DICTATED && frame.content != null && frameContact != null &&
+                steps.none { it is PlanStep.WhatsAppMessage || it is PlanStep.Ask }
+            ) {
+                steps.add(0, PlanStep.WhatsAppMessage(frameContact, frame.content))
             }
         }
         // Money never moves through Maya, whatever the model planned. A plain message that only
@@ -739,6 +788,21 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             "read_screen" -> PlanStep.ReadScreen
             "say" -> str("text")?.let { PlanStep.Say(it.take(300)) }
             "ask" -> str("question")?.let { PlanStep.Ask(it.take(200)) }
+            "book_ride" -> str("to")?.let { to ->
+                val slots = linkedMapOf("to" to to.take(120))
+                str("from")?.let { slots["from"] = it.take(120) }
+                str("vehicle")?.let { slots["vehicle"] = it.take(30) }
+                if (o.optBoolean("only_fares", false)) slots["only_fares"] = "true"
+                PlanStep.AppTask(app.maya.agent.task.AppTask(app.maya.agent.task.TaskKind.RIDE, appPkg("app"), slots))
+            } ?: PlanStep.Ask("எங்க போகணும்?")
+            "metro_ticket" -> {
+                val slots = linkedMapOf<String, String>()
+                str("from")?.let { slots["from"] = it.take(80) }
+                str("to")?.let { slots["to"] = it.take(80) }
+                o.optInt("tickets", 1).takeIf { it in 1..6 }?.let { slots["tickets"] = it.toString() }
+                str("journey")?.let { slots["journey"] = it.take(10) }
+                PlanStep.AppTask(app.maya.agent.task.AppTask(app.maya.agent.task.TaskKind.METRO, appPkg("app"), slots))
+            }
             "ui_task" -> str("goal")?.let { goal ->
                 PlanStep.UiTask(goal.take(300), appPkg("app"), str("hint")?.take(300))
             }

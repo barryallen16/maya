@@ -1,0 +1,48 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application
+        android:allowBackup="false"
+        android:icon="@android:drawable/ic_menu_directions"
+        android:label="${stubLabel}"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <!-- Maya opens Rapido by package (getLaunchIntentForPackage); the app has no links it uses. -->
+        <activity
+            android:name="app.maya.stubs.rapido.HomeActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name="app.maya.stubs.rapido.LoginActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+
+        <activity
+            android:name="app.maya.stubs.rapido.SearchActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+
+        <activity
+            android:name="app.maya.stubs.rapido.RideOptionsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name="app.maya.stubs.rapido.BookingActivity"
+            android:exported="false" />
+
+        <!-- Test switches (promo, surge, no captains, ...): see the README. Only the shell and the
+             system hold DUMP, and the receiver acts only on an emulator. -->
+        <receiver
+            android:name="app.maya.stubs.rapido.RapidoConfigReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="${applicationId}.stub.CONFIG" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

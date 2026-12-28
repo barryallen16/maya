@@ -57,8 +57,11 @@ object Ui {
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
 
-    /** A borderless icon button: framework drawable, content description, no text. */
-    fun iconButton(ctx: Context, icon: Int, description: String, id: Int = View.NO_ID, onClick: (View) -> Unit): ImageButton =
+    /**
+     * A borderless icon button: framework drawable, content description, no text. A null
+     * [description] leaves it unlabeled, as some buttons in the real apps are.
+     */
+    fun iconButton(ctx: Context, icon: Int, description: String?, id: Int = View.NO_ID, onClick: (View) -> Unit): ImageButton =
         ImageButton(ctx).apply {
             if (id != View.NO_ID) this.id = id
             setImageResource(icon)
@@ -80,13 +83,17 @@ object Ui {
             setOnClickListener(onClick)
         }
 
-    /** The theme's "up" arrow, labelled "Navigate up" like every Material toolbar. */
-    fun backButton(activity: Activity, onClick: (View) -> Unit = { activity.onBackPressed() }): ImageButton {
+    /** The theme's "up" arrow drawable. */
+    fun backIcon(activity: Activity): Int {
         val attrs = activity.obtainStyledAttributes(intArrayOf(android.R.attr.homeAsUpIndicator))
         val icon = attrs.getResourceId(0, android.R.drawable.ic_menu_revert)
         attrs.recycle()
-        return iconButton(activity, icon, "Navigate up", onClick = onClick)
+        return icon
     }
+
+    /** The theme's "up" arrow, labelled "Navigate up" like every Material toolbar. */
+    fun backButton(activity: Activity, onClick: (View) -> Unit = { activity.onBackPressed() }): ImageButton =
+        iconButton(activity, backIcon(activity), "Navigate up", onClick = onClick)
 
     /** A toolbar row: optional back arrow, a title area that takes the free space, then actions. */
     fun toolbar(activity: Activity, title: View?, back: Boolean = true, color: Int = Color.WHITE, actions: List<View> = emptyList()): LinearLayout =

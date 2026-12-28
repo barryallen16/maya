@@ -3,7 +3,7 @@
 STUB_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
 # Module name -> package of the real app it stands in for.
-STUBS="whatsapp:com.whatsapp youtube:com.google.android.youtube swiggy:in.swiggy.android spotify:com.spotify.music maps:com.google.android.apps.maps instagram:com.instagram.android"
+STUBS="whatsapp:com.whatsapp youtube:com.google.android.youtube swiggy:in.swiggy.android spotify:com.spotify.music maps:com.google.android.apps.maps instagram:com.instagram.android rapido:com.rapido.passenger chennaione:in.mobility.cumta"
 
 if [ -z "${ADB:-}" ]; then
     if command -v adb >/dev/null 2>&1; then ADB=adb

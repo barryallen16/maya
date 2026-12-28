@@ -38,6 +38,7 @@ internal fun MayaService.runScreenAgent(
     plannerPreparedScreen: Boolean,
     epoch: Long,
     ctx: TurnContext,
+    appTask: app.maya.agent.task.AppTask? = null,
 ): Turn {
     val client = ctx.client
     val apiKey = ctx.apiKey
@@ -212,8 +213,8 @@ internal fun MayaService.runScreenAgent(
         }
 
         override fun askUser(question: String): String? {
-            // Test runs answer by text commands, never through the microphone.
-            if (debugConfirm != null) return null
+            // Test runs answer by text commands or scripted answers, never through the microphone.
+            if (debugConfirm != null) return debugAnswers.removeFirstOrNull()
             if (!session.nextClarify()) return null
             session.recordMaya(question)
             val answer = promptAndListenUser(
@@ -314,7 +315,16 @@ internal fun MayaService.runScreenAgent(
     }
 
     val agentResult = try {
-        AgentLoop(
+        if (appTask != null) app.maya.agent.task.TaskRunner(
+            runtime = runtime,
+            task = appTask,
+            lang = turnLanguage.code.substringBefore('-'),
+            installed = { pkg -> packageManager.getLaunchIntentForPackage(pkg) != null },
+            playbooks = Playbooks.load(this),
+            screenWidth = ctx.screenWidth,
+            screenHeight = ctx.screenHeight,
+            log = { RawLog.log("task", it) },
+        ).run() else AgentLoop(
             runtime = runtime,
             trustedContacts = savedContacts,
             matchedContacts = safeMatchedNames,
