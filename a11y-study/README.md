@@ -60,6 +60,9 @@ Status: QS tiles, brightness, dialer recents, dialpad, and contacts mapped, 2026
 Rapido: see `rapido/REQUIREMENTS.md`.
 Status: home, place search, autocomplete, and fare estimate mapped, 2026-12-28. No ride was booked.
 
+Swiggy: see `swiggy/REQUIREMENTS.md`.
+Status: address sheet, search, restaurant menu, add-to-cart, and cart mapped, 2026-12-28. No order was placed, test item removed.
+
 ## App queue
 
 One app at a time, in the order the team picks.
