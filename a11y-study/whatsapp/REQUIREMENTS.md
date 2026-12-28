@@ -603,20 +603,196 @@ W68. Voice note playback controls are `control_btn`, `audio_seekbar`, and `audio
 W69. The first view-once toggle shows an explainer bottom sheet that must be dismissed with OK.
 W70. Sent view-once photo bubbles are small rows with a control icon and a type label.
 
+## Wake, sleep, unlock, receiving, and cleanup additions, 2026-12-28 later round
+
+Third interactive round on the same device.
+The phone had disconnected from ADB at the end of the previous round and was reconnected.
+Cleanup from the previous round was finished first, then the receiving study ran.
+All test items were deleted again at the end of this round.
+Details below are grouped by topic.
+
+Wake and lock screen.
+With the device asleep, dumpsys power reports wakefulness Asleep and the launcher is the resumed activity behind the lock.
+Keyevent 224 (WAKEUP) wakes the device onto the SystemUI lock screen.
+The lock screen is package `com.android.systemui`.
+Notification rows on it are `expandableNotificationRow` frames.
+WhatsApp grouped lines inside show `message_text` previews such as a sent voice message with its duration.
+The unlock affordance is `lock_icon` with description "Unlock".
+This device has no credential set.
+Lock settings report credential type None for the main user, so unlock is swipe only.
+Swiping up from the bottom did not dismiss this lock screen in two attempts.
+The `wm dismiss-keyguard` command also had no visible effect.
+Keyevent 82 (MENU) unlocked the device and landed on the launcher.
+After that unlock, a sleep and wake cycle (keyevent 26 then 224) returned straight to the launcher with no keyguard shown.
+The screen_off_timeout setting value is 300000, which is 5 minutes.
+A device with a PIN or pattern was not available for study, so credential unlock behaviour is unverified.
+
+Stopping live location and turning GPS off.
+The sender live bubble "Stop sharing" button opens a confirmation dialog.
+The dialog text is "Stop sharing live location with NAME?" with Cancel as `button2` and Stop as `button1`.
+After stopping, the label in `live_location_label` becomes "Live location ended" on the sender side too.
+Device Location was turned back off on the Android Settings Location page by tapping the `switch_widget` switch from On to Off.
+The live sharing had been started in the previous round with the 8 hour duration.
+
+In-app camera.
+Attach plus Camera asks for the system camera permission the first time.
+The permission dialog buttons are "While using the app", "Only this time", and "Don't allow".
+The camera activity is `com.whatsapp/.camera.ui.CameraActivity`.
+Its controls are `close_camera_btn` "Close", `gallery_btn` "Gallery", `switch_camera_btn` "Switch to front camera", and `flash_btn` described "Flash off".
+The shutter `shutter` description reads "Shutter, Button. Double tap to take a picture, double tap and hold to start recording, release to stop recording."
+Mode tabs are `camera_mode_video_tab` "Video" and `camera_mode_video_note_tab` "Video note".
+A film strip of recent media thumbnails sits above the shutter.
+Tapping the shutter opens the same editor used for gallery photos.
+The editor there carries `filter_swipe_button` "Edit with AI", `add_button` "Add media", `view_once_toggle`, a recipients layout, and send button `send`.
+Editor tool descriptions are "Cancel", "Save to gallery", "HD quality, off", "Crop and rotate", "Add a sticker", "Add text", and "Draw", with ids `back`, `download_button`, `media_upload_quality_settings`, `crop`, `shape_tool_button_container`, `text`, and `pen`.
+Leaving the editor with its top left icon returned to the camera activity, and a further back press returned to the conversation.
+The captured photo was not sent.
+No discard confirmation dialog was observed.
+Camera video recording and video note capture were not exercised.
+
+Voice note playback state.
+Tapping play on a 55 second incoming note started playback.
+Screenshots during playback show a pause icon in place of the play triangle.
+The elapsed counter under the waveform counts up, for example 0:18 part way through.
+The waveform knob moves along the wave and turns blue.
+A speed pill appears on the right side of the bubble where the sender avatar sits when idle.
+The pill shows "1x" at first.
+Tapping the pill cycles the speed, observed changing to "1.5x".
+The pill stays visible after pausing, still showing the chosen speed while the bubble shows the play triangle again.
+After the note finishes, the play triangle returns and the knob rests at the end of the wave.
+The duration text still shows the total length.
+Accessibility dumps during conversation playback are stale.
+The `control_btn` description stayed "Play voice message" and the `audio_seekbar` description stayed "Voice message, 0 seconds elapsed" while the note was audibly playing.
+The speed pill and the pause state do not appear in dumps at all.
+Only screenshots show the playing state.
+In the view-once voice viewer the seek bar description did update during playback, reading "Voice message, 15 seconds elapsed" with the duration text beside it.
+That inconsistency between the conversation player and the viewer player is recorded as observed.
+
+Sending view-once voice and video.
+In the locked recording screen the view-once toggle showing "1" sits at the top right of the recording bar.
+Tapping it applies view once to the recording.
+A toast confirms "Voice message set to view once".
+Sending then produces a small sender bubble with `view_once_media_type_small` reading "Voice" plus an invisible character.
+A view-once video sent from the gallery produces the same small sender bubble with type "Video".
+There is no view-once option for text messages.
+The compose bar has no such toggle, and the toggle appears only in the gallery tray, the media editor, the camera, and the voice recording bar.
+
+Receiving view-once items.
+The incoming large bubble row is `conversation_row_view_once_media_incoming`.
+Its container `view_once_media_container_large` is clickable with a spoken description like "View once photo, 117 kB, 11:33" or "View once video, 1.5 MB, 12:57".
+Inside are `view_once_download_large`, `view_once_control_icon`, `view_once_media_type_large` reading Photo, Voice, or Video, and `view_once_file_size`.
+The first tap downloads the media instead of opening it.
+After that tap the download icon changes to the view-once circle icon, the size line disappears, and the container description loses the size.
+The second tap opens the viewer.
+View-once photos and videos open in `MediaViewActivity`, the same activity as normal media.
+The view-once toolbar has only Back, a title holder, an "About view once" button, and the overflow button.
+There are no Save, Forward, or Status buttons like the normal media viewer.
+The quick reactions reply bar at the bottom is the same as in the normal viewer.
+View-once voice notes open in `ViewOnceViewerActivity`, not in the media viewer.
+That screen has `view_once_viewer_layout`, a back button, `menu_view_once_info` "About view once", an overflow item "More options", and `view_once_fragment_container` holding its own `control_btn` and `audio_seekbar` player.
+The "About view once" button opens a bottom sheet.
+The sheet title id is `vo_sp_title` and reads "This is a view once photo so it's more private".
+Its bullets are `vo_sp_first_bullet_summary` "It will disappear from the chat after you close it." and `vo_sp_second_bullet_summary` "You can't share, forward, copy, save, or take a screenshot of it."
+Buttons are `vo_sp_bottom_sheet_ok_button` "OK" and a Learn more button, under a drag handle `wds_bottom_sheet_handle_view`.
+Screenshots taken inside any view-once viewer come back as zero byte files.
+Screencap is blocked there for photo, video, and voice viewers alike.
+Conversation screenshots elsewhere are unaffected.
+The view-once viewer overflow menu has only two items, Delete (`menuitem_media_view_delete`) and Report (`menuitem_media_view_report_message`).
+The normal media viewer overflow has nine items.
+The video viewer exposes `video_view`, `video_frame`, and `subtitles` nodes.
+Its `controlView` and `playback_control_root` frames contain no child nodes in dumps, even after tapping the frame to show controls.
+Closing a viewer after opening consumes the item.
+The bubble shrinks to a small row, `view_once_media_container_small`, which is not clickable.
+Its type text becomes "Opened" and the text renders grey and italic.
+The sender side bubble also flips to the same small "Opened" row once the recipient opens it.
+No way to reopen was observed, because the small row takes no clicks and long-pressing it only enters selection mode.
+
+Receiving other bubble types.
+Tapping a received current location bubble `thumb_button` "Location" leaves WhatsApp.
+It opens the system resolver activity with the installed map and travel apps as choices.
+No default is preselected, so a tap on the bubble alone does not open a map.
+Tapping a received live location bubble `thumb_button` "Live location" stays inside WhatsApp.
+It opens `GroupChatLiveLocationsActivity2` with a full screen Google Map, a marker view described "Location marker for NAME", an overflow button, and Back.
+Tapping a received contact card `contact_card` stays inside WhatsApp too.
+It opens `ViewSharedContactArrayActivity`.
+That screen shows `primary_action_btn` holding `title_tv` with the number and `subtitle_tv` "Mobile".
+Beside it are `secondary_action_btn` "Voice call NAME" and `third_action_btn` "Video call NAME".
+A received document first needs its `control_btn` "Download" tapped.
+After downloading, the download button disappears from the bubble.
+Tapping the downloaded document frame then opens the system resolver activity with external viewer apps.
+The incoming document bubble shows the same `file_size` and `file_type` parts as the outgoing one.
+
+Selection mode and delete dialogs.
+Long-pressing any bubble enters selection mode.
+The top bar becomes `action_mode_bar` with the count in `action_bar_title` and an `action_mode_close_button`.
+Its action buttons are description-only Buttons named Reply, Star message, Delete, and Forward, told apart only by their descriptions and bounds.
+Button positions shift with the selection.
+For a single text message the order left to right is Reply, Star, Delete, Forward.
+When the selection includes a location bubble, Reply disappears and Star, Delete, and Forward slide right.
+With seven or eight messages selected, only Delete remains, at the far right.
+A tap aimed at the Delete slot from a different selection shape hit Star instead and starred two messages, which then showed a star glyph beside their times.
+Delete dialogs differ by batch composition.
+A batch of only incoming messages shows "Delete N messages?" with a Delete for me button.
+A batch of only own messages shows the same title with "Delete for everyone" stacked above "Delete for me".
+A mixed batch of own and incoming messages offers only Delete for me.
+Single incoming delete titles the dialog "Delete message from NAME?".
+Single own delete titles it "Delete message?".
+When the batch contains gallery media, the dialog adds `delete_media_checkbox` labelled "Also delete media in this chat from the device gallery".
+The checkbox was left unchecked in every cleanup batch, so gallery originals stayed in place.
+Delete for everyone converts the sender bubbles into `conversation_row_revoked` placeholders reading "You deleted this message", and the other side reads "This message was deleted".
+Those placeholders cannot be removed.
+
+Cleanup performed at the end of this round.
+On the main account, today's received test items were deleted for me in batches of 3, 8, and 2, plus the view-once video on its own.
+That covers the normal photo, the document, both locations, the contact card, three voice notes, two view-once photos, the view-once voice note, and the older clone text and shade reply text.
+On the clone account, its own sent items were deleted for everyone in batches of 3, 7, 1, and 1, plus the view-once video.
+Its received copy of the shade reply was deleted for me.
+Revoked placeholders remain on the clone side where its sends were deleted for everyone.
+The group poll from the previous round had already been deleted for everyone.
+Live location sharing was stopped and device Location was turned back off.
+Older real messages in both chats were left untouched.
+
+Recents card menu.
+The centred card "More" button `oplus_task_header_menu_button` opens an Oplus launcher popup menu.
+Its rows are plain linear layouts with a `text` label and no resource ids.
+The items are Lock, Split screen, and Manage.
+None of them was tapped.
+
+Account switching by shell launch.
+Launching the main account home activity with `--user 0` lands on the system chooser activity.
+The chooser items are `resolver_item_name` "WhatsApp" and "WhatsApp (Clone)".
+Tapping the main item opens the existing main task at its chat list.
+The same applies with `--user 999` for the clone item.
+
+W71. Wakeup keyevent 224 moves from asleep to the lock screen. Menu keyevent 82 unlocked this credential-free device when swipes and dismiss-keyguard failed.
+W72. After a first unlock, sleep and wake returned straight to the launcher with no keyguard on this device.
+W73. The sender live bubble Stop sharing path is confirm dialog, then the label becomes "Live location ended".
+W74. The in-app camera shutter description spells out tap for photo and hold for video, and the editor after capture matches the gallery editor.
+W75. Conversation voice playback state is invisible to accessibility dumps. Pause icon, elapsed counter, and speed pill appear only in screenshots.
+W76. The playback speed pill starts at 1x, cycles on tap (1.5x observed), and persists on the paused bubble.
+W77. The view-once voice player seek bar description updates during playback, unlike the conversation player.
+W78. Received view-once items need two taps to open: first downloads, second opens the viewer.
+W79. The view-once media toolbar drops Save, Forward, and Status, keeping only About view once and overflow. Its overflow has only Delete and Report.
+W80. View-once voice opens in its own viewer activity with an info button and its own player.
+W81. Screencap returns zero byte files inside every view-once viewer.
+W82. An opened view-once bubble becomes a small non-clickable "Opened" row on both sides.
+W83. There is no view-once text message. The toggle exists only for media and voice recording.
+W84. Received current location and downloaded documents leave WhatsApp through the system app chooser. Live location and contact cards open in-app screens.
+W85. Selection action button positions shift with selection size and type, so a fixed coordinate can hit Star instead of Delete.
+W86. Delete dialogs branch by ownership: everyone only for all-own batches, for-me for incoming and mixed batches, with an optional gallery media checkbox when media is included.
+W87. The recents card More menu is Lock, Split screen, and Manage, with no resource ids on its rows.
+W88. Shell launches per user land on the system chooser, and tapping the account item opens that account's existing task.
+
 ## Not captured
 
 Removing a reaction by tapping it again.
 The plus button full emoji picker from the reaction pill.
 A delivered-but-unread Message Info screen with a Delivered section.
 Node IDs for the locked voice recording screen. Only a screenshot was captured.
-Voice note playing state on a longer note, including pause description and speed toggle.
-Sending a view-once voice note with the toggle on.
-Opening received view-once items in the main account. This includes the opened state and any second-open behaviour.
-Receiving-side handling in the main account for the clone's photo, document, current location, live location, contact card, and voice note bubbles.
-Tapping received bubbles to open the map, document viewer, contact card screen, and live map.
-Stopping live location from the sender bubble. The button was identified but not tapped.
-In-app camera capture and sending from the camera.
-Sending a video and a view-once video.
+View-once items opened a second time. The small Opened row takes no clicks, so no reopen path was found to test.
+Credential unlock on a device with a PIN, pattern, or biometrics. This device has none set.
+Camera video recording and the video note tab.
+Video playback control nodes. The control frames expose no children in dumps.
 Payments flows beyond their entry buttons.
 QR code scanning.
 Placing or receiving a call.
@@ -627,9 +803,9 @@ Business account screens.
 Edit profile and username screens.
 Deep screens under Settings rows such as Privacy and Chats settings.
 Scroll behaviour beyond one swipe in long lists.
-Recents card More menu contents, swipe-to-close a card, split screen entry, and Close all behaviour. Close all was deliberately not tapped while a backup ran.
+Recents card swipe-to-close, the Split screen and Manage and Lock menu actions, and Close all behaviour. Close all was deliberately not tapped while a backup ran.
 Mark as read and Mute notification actions. Reply was captured.
-WhatsApp backup screens and progress. A backup was running on the device during this round and was left alone.
+WhatsApp backup screens and progress. A backup was running on the device during an earlier round and was left alone.
 
 ## Capture index
 
@@ -712,4 +888,38 @@ They are gitignored and are not part of the repo.
 34-voice-playing: play tap on a 1 second note.
 35-viewonce-gallery to 35-viewonce-sent-clone: toggle, explainer sheet, on state, sent view-once photo bubble.
 35-voiceonce-mode: screenshot of the locked recording screen with view-once toggle visible.
-Screenshots: 01-home.png, 04-chat.png, 20-react-bar.png, 20-reacted.png, 21-message-info.png, 30-photo-tap.png, 30-recents.png, 31-doc-roots.png, 31-doc-search2.png, 32-location-picker3.png, 35-voiceonce-mode.png, local only.
+36-lock-screen to 36-relock: lock screen notifications, wake, swipe attempts, MENU unlock, and sleep plus wake back.
+37-clone-stop-find to 37-stopped: clone chat live bubble and the stop sharing confirmation.
+37-gps-page and 37-gps-off: Settings Location page switching the master switch off.
+38-camera and 38-camera2: camera permission dialog and camera screen controls.
+38-camera-shot: editor after a shutter tap.
+38-camera-cancel and 38-after-camera: leaving the editor and returning to the conversation.
+38-voiceonce-rec: screenshot of the locked recording screen before sending.
+38-vo-photo-on to 38-vo-photo-sent2: view-once photo toggle, explainer sheet, and sent bubble.
+38-vo-voice-rec and 38-vo-voice-sent: locked recording with the view-once toast, then the sent small Voice bubble.
+39-main-switch-try and 39-main-list: system chooser and main chat list after switching accounts.
+39-main-selfjio and 39-main-bottom: received items in the main account from top and bottom positions.
+39-voice-playing and 39-voice-playing2: dumps during playback showing stale player state, with screenshot 39-voice-playing.png showing pause, elapsed, and the 1x pill.
+39-voice-speed: screenshot showing the pill cycled to 1.5x.
+39-vo-voice-open and 39-vo-voice-playing: view-once voice viewer, its player, and the zero byte screenshot.
+39-vo-voice-after: the small Opened bubble after consumption.
+39-vo-photo-open2: view-once photo opened in the media viewer with the reduced toolbar.
+39-vo-about: About view once bottom sheet.
+39-vo-overflow: view-once viewer overflow with only Delete and Report.
+39-recv-top: received location, live location, contact, and voice rows.
+39-location-open: system chooser after tapping a received current location.
+39-live-open: in-app live map for a received live location.
+39-contact-open: shared contact screen after tapping a received contact card.
+39-recv-doc2, 39-doc-downloaded, and 39-doc-open: document download state and the system chooser on open.
+40-del-photo-sel to 40-after-del2: main side multi-select batches, the star-by-mistap, and delete dialogs.
+41-resume-chooser to 41-after-del: resuming after a pause, re-selecting the last 2 items, and deleting them.
+42-clone-switch to 42-after-del4: clone side delete-for-everyone batches and final cleanup state.
+43-vo-video-attach to 43-vo-video-sent: gallery video picked, view-once toggled on, and sent small Video bubble.
+43-main-bottom and 43-vo-video-dl: incoming view-once video bubble before and after download.
+43-vo-video-open2 and 43-vo-video-controls: video viewer nodes with a zero byte screenshot, and the empty control frames.
+43-vo-video-after: the small Opened row after the video was opened.
+43-del-main-sel to 43-after-main-del: deleting the opened video on the main side.
+43-clone-chat to 43-after-clone-del: deleting the video for everyone on the clone side.
+44-recents and 44-recents-more: recents cards and the card More menu with Lock, Split screen, and Manage.
+Screenshots: 01-home.png, 04-chat.png, 20-react-bar.png, 20-reacted.png, 21-message-info.png, 30-photo-tap.png, 30-recents.png, 31-doc-roots.png, 31-doc-search2.png, 32-location-picker3.png, 35-voiceonce-mode.png, 38-voiceonce-rec.png, 39-main-bottom.png, 39-voice-playing.png, 39-voice-speed.png, 39-vo-voice-after.png, 39-vo-photo-open.png, 40-del-dialog1.png, local only.
+Zero byte screenshots where screencap was blocked: 39-vo-voice-open.png, 39-vo-photo-open2.png, 43-vo-video-open2.png.
