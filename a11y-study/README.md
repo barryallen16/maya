@@ -45,6 +45,9 @@ Status: messaging mapped including groups, reactions, reel sharing, and replies,
 Settings: see `settings/REQUIREMENTS.md`.
 Status: core pages mapped including Apps, Accessibility, Developer options, Display, Wi-Fi, and Notifications, 2026-12-28. Read-only study, nothing changed.
 
+Clock: see `clock/REQUIREMENTS.md`.
+Status: all five tabs mapped including alarm add/edit/delete, timer presets, and Clock Settings, 2026-12-28. Test alarm and timer changes were reverted.
+
 ## App queue
 
 One app at a time, in the order the team picks.
