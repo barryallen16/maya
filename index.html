@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Maya - Voice control for Android</title>
-  <meta name="description" content="Voice control for Android 11+ in Tamil, English, and Hindi. Try the routing rules, watch the demos, and download v0.3.1 APK.">
+  <meta name="description" content="Voice control for Android 11+ in Tamil, English, and Hindi. Try the routing rules, watch the demos, and download v0.3.3 APK.">
   <meta name="theme-color" content="#0b0c0e">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Maya - Voice control for Android">
@@ -45,7 +45,7 @@
             Say "Hey Maya" on Android 11+ to set timers, search apps, and draft WhatsApp messages in Tamil, English, or Hindi. Payments are blocked locally, and nothing sends without your approval.
           </p>
           <div class="hero-ctas">
-            <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.1/maya-v0.3.1-arm64-v8a.apk">Download v0.3.1 APK</a>
+            <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.3/maya-v0.3.3-arm64-v8a.apk">Download v0.3.3 APK</a>
             <a class="btn btn-ghost" href="#sandbox">Try the sandbox</a>
           </div>
         </div>
@@ -237,10 +237,10 @@
         <div class="install-grid">
           <article class="info-card">
             <h3>Download Android APK</h3>
-            <p>v0.3.1 (28.0 MB, debug-signed) installs straight onto an arm64-v8a phone on Android 11 or newer.</p>
-            <p class="card-meta">Includes the retrained wake word, Android Keystore key encryption, and the voice-assistant triple-tap trigger. Add your own Sarvam key inside the Android app.</p>
+            <p>v0.3.3 (28.2 MB, debug-signed) installs straight onto an arm64-v8a phone on Android 11 or newer.</p>
+            <p class="card-meta">Includes guided onboarding with screenshot walkthroughs, wake word and default assistant setup, ride and metro task flows, Bluetooth media routing with pre-roll, playbooks, memory, and Android Keystore key encryption. Same signing key as v0.3.2, so it installs over previous builds.</p>
             <div class="card-links">
-              <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.1/maya-v0.3.1-arm64-v8a.apk">Download v0.3.1 APK</a>
+              <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.3/maya-v0.3.3-arm64-v8a.apk">Download v0.3.3 APK</a>
               <a class="btn btn-tonal" href="https://github.com/barryallen16/maya/tree/main" target="_blank" rel="noopener">Source on main</a>
             </div>
           </article>
@@ -250,7 +250,7 @@
             <p>Boot the raw APK inside wasmdroid without touching a phone.</p>
             <ol class="step-list">
               <li>Open wasmdroid.dev and boot Android 17 (JSPI and WebGL2).</li>
-              <li>Drag in <code>maya-v0.3.1-arm64-v8a.apk</code>.</li>
+              <li>Drag in <code>maya-v0.3.3-arm64-v8a.apk</code>.</li>
               <li>Enable Accessibility, add a Sarvam key in the app, and type commands.</li>
             </ol>
             <p class="card-meta">Default images have no live mic, YouTube, or WhatsApp.</p>
@@ -309,6 +309,28 @@
                 <figure class="guide-step" role="listitem">
                   <img src="img/setup/restricted-unlocked.jpeg" width="576" height="1280" alt="Maya settings toggle unlocked" loading="lazy">
                   <figcaption><strong>3.</strong> Return to Maya's Accessibility setting and switch it on.</figcaption>
+                </figure>
+              </div>
+            </div>
+            <div class="guide-block">
+              <h3>Set Maya as default assistant (optional)</h3>
+              <p>Makes the assist gesture (hold Home or swipe from the corner) open Maya instead of your current assistant. You can switch back any time in Android settings.</p>
+              <div class="guide-strip guide-strip-4" role="list" aria-label="Set Maya as default assistant steps">
+                <figure class="guide-step" role="listitem">
+                  <img src="img/setup/assistant-settings.jpeg" width="576" height="1280" alt="Digital assistant app screen in Android settings" loading="lazy">
+                  <figcaption><strong>1.</strong> Tap <strong>Default digital assistant app</strong>.</figcaption>
+                </figure>
+                <figure class="guide-step" role="listitem">
+                  <img src="img/setup/assistant-picker.jpeg" width="576" height="1280" alt="Assistant picker list showing Maya" loading="lazy">
+                  <figcaption><strong>2.</strong> Choose <strong>Maya</strong> from the list.</figcaption>
+                </figure>
+                <figure class="guide-step" role="listitem">
+                  <img src="img/setup/assistant-confirm.jpeg" width="576" height="1280" alt="Confirmation dialog for default assistant access" loading="lazy">
+                  <figcaption><strong>3.</strong> Tap <strong>OK</strong> to confirm.</figcaption>
+                </figure>
+                <figure class="guide-step" role="listitem">
+                  <img src="img/setup/assistant-done.jpeg" width="576" height="1280" alt="Default digital assistant app list with Maya selected" loading="lazy">
+                  <figcaption><strong>4.</strong> Maya is selected. Return to the app.</figcaption>
                 </figure>
               </div>
             </div>
@@ -372,12 +394,16 @@
           <div class="limit-col">
             <h3>Works today</h3>
             <ul>
-              <li>On-device "Hey Maya" wake word and PairFree headphone triple-tap trigger via Android's assistant role</li>
+              <li>On-device "Hey Maya" wake word and headphone triple-tap trigger via Android's assistant role</li>
+              <li>Guided onboarding with live status polling, optional step skip, and bundled screenshot guides for Play Protect, restricted Accessibility settings, and default assistant setup</li>
+              <li>Redesigned UI with mascot expressions, live status pill, and permission indicators in Settings</li>
               <li>Encrypted API key storage using Android Keystore (AES/GCM/NoPadding)</li>
               <li>Timers, alarms, reminders, time, date, torch, volume, media, math, and Maps navigation</li>
-              <li>Zero-step YouTube, Swiggy, Zomato, Spotify, and Netflix search deep links</li>
-              <li>WhatsApp send confirmation with spoken or typed edits, plus hard local refusal on payments</li>
-              <li>Tamil, English, Hindi, and Telugu confirm words</li>
+              <li>Bluetooth media routing with audio pre-roll so spoken replies do not clip</li>
+              <li>Zero-step YouTube, Swiggy, Zomato, Spotify, and Netflix search deep links, plus Morphe package aliases</li>
+              <li>Ride and metro task flows for guided app actions, plus playbooks and saved memory</li>
+              <li>WhatsApp send confirmation that sends dictated messages as said, supports spoken or typed edits, and blocks payments locally</li>
+              <li>Tamil, English, Hindi, and Telugu confirm words, truncated STT fallback, planner guards, and TTS first-audio timeout recovery</li>
             </ul>
           </div>
           <div class="limit-col">
