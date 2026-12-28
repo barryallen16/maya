@@ -28,3 +28,7 @@ testing/voice/runs/
 testing/ui/artifacts/
 testing/sarvam-mock/reports/
 research/evals/planner-results-extended.jsonl
+
+# Accessibility study captures contain real names and messages
+
+a11y-study/*/captures/

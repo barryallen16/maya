@@ -1,0 +1,39 @@
+# Accessibility studies
+
+This folder holds one study per app.
+Each study captures what the app's screens look like to an automation agent, screen by screen.
+The notes record screens, node IDs, navigation paths, dialogs, ads, and edge cases.
+No implementation plans live here.
+Planning happens elsewhere, from these notes.
+
+## Method
+
+Captures are made over ADB with `uiautomator dump`.
+`uiautomator dump` returns the active window hierarchy.
+Maya's AccessibilityService sees all windows separately, including dialogs and the keyboard, so dump results and Maya's view can differ in details.
+The study notes say so wherever it matters.
+
+Helper script: `tools/a11y.py`.
+It launches apps, dumps and summarises hierarchies, taps by text, ID, or row, sends keys, swipes, and saves screenshots.
+Run it with Python 3 from the repo root.
+
+## Privacy
+
+Raw captures contain real names, numbers, and message text from the study phone.
+Each app folder keeps raw captures in a `captures/` directory.
+Those directories are gitignored.
+Study notes describe structure and patterns only.
+Never commit a capture, a screenshot, or quoted private text from a study.
+
+## Studies
+
+WhatsApp: see `whatsapp/REQUIREMENTS.md`.
+Status: first study complete, 2026-12-28.
+
+## App queue
+
+One app at a time, in the order the team picks.
+Apps with existing playbooks in `app/src/main/assets/playbooks/` are natural early candidates.
+System surfaces Maya touches often are also candidates: Settings, Play Store, Phone, and the notification shade.
+The study phone has 106 third-party packages installed.
+The full list is available from the device with `adb shell pm list packages -3`.
