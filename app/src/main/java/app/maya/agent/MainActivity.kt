@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -16,6 +17,7 @@ import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.text.LineBreaker
 import android.net.Uri
@@ -38,6 +40,7 @@ import android.view.animation.OvershootInterpolator
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -86,6 +89,7 @@ class MainActivity : Activity() {
     private lateinit var stateSubtitle: TextView
     private lateinit var setupTimelineCard: LinearLayout
     private lateinit var setupSegRow: LinearLayout
+    private lateinit var setupSkipBtn: Button
     private lateinit var setupStepsHost: LinearLayout
     private lateinit var setupMetaText: TextView
     private lateinit var readySummaryRow: LinearLayout
@@ -105,6 +109,7 @@ class MainActivity : Activity() {
     private lateinit var settingsContactsChip: TextView
     private lateinit var settingsMessagesChip: TextView
     private lateinit var settingsLangButton: Button
+    private var settingsAssistantBtn: Button? = null
     private var settingsSummaryText: TextView? = null
     private var settingsA11yBtn: Button? = null
     private var settingsMicBtn: Button? = null
@@ -129,8 +134,47 @@ class MainActivity : Activity() {
 
     private var showingSettings = false
     private var isTaskRunning = false
+    private var lastSetupSignature: String? = null
+
+    /**
+     * Setup status can change without this activity resuming: the user turns Maya on with the
+     * Accessibility button while Maya stays in front, and nothing redraws. Poll the eight
+     * setup states once a second and refresh only when one actually flips, so the card
+     * advances on its own but never flickers or loses scroll position while nothing changed.
+     */
+    private val setupPoll = object : Runnable {
+        override fun run() {
+            if (currentSetupStates().toString() != lastSetupSignature) {
+                refreshStatus()
+            }
+            mainHandler.postDelayed(this, SETUP_POLL_MS)
+        }
+    }
+
+    private fun currentSetupStates(): List<Boolean> = listOf(
+        SecretStore.hasApiKey(this),
+        MayaService.instance != null,
+        checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
+        SetupPermissions.contactsStatus { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }.allGranted,
+        MessageListener.isGranted(this),
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        },
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() == true
+        } else {
+            true
+        },
+        getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true,
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_WAKE_WORD, false),
+        isDefaultAssistant(),
+    )
     private var pendingWakeEnable = false
     private var forceSetupOpen = false
+    // -1 means "auto": expand the first unfinished setup step. Tapping a step row sets this.
+    private var expandedStep = -1
     private var activeMood: MascotMood = MascotMood.IDLE
     private var idleCycleIdx = 0
 
@@ -185,9 +229,12 @@ class MainActivity : Activity() {
         super.onResume()
         refreshStatus()
         startMascotLife()
+        mainHandler.removeCallbacks(setupPoll)
+        mainHandler.postDelayed(setupPoll, SETUP_POLL_MS)
     }
 
     override fun onPause() {
+        mainHandler.removeCallbacks(setupPoll)
         stopMascotLife()
         super.onPause()
     }
@@ -215,10 +262,16 @@ class MainActivity : Activity() {
             }
             if (granted) {
                 showTemporaryMood(MascotMood.DONE, 1800L)
+            } else {
+                Toast.makeText(this, "Microphone not allowed. Maya needs it for voice. Tap Allow again on the setup steps.", Toast.LENGTH_LONG).show()
             }
             pendingWakeEnable = false
             refreshStatus()
         } else if (requestCode == REQ_CONTACTS || requestCode == REQ_NOTIFICATIONS) {
+            val anyGranted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            if (!anyGranted) {
+                Toast.makeText(this, "Not allowed. Tap the setup step button again when you are ready.", Toast.LENGTH_LONG).show()
+            }
             refreshStatus()
         }
     }
@@ -260,6 +313,10 @@ class MainActivity : Activity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            // Solid background: the middle column scrolls under this bar, and content showing
+            // through behind the brand and gear button reads as a rendering bug.
+            setBackgroundColor(colorBg)
+            setPadding(0, 0, 0, dp(MayaTokens.SPACE_2))
             layoutParams = LinearLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val brand = TextView(this).apply {
@@ -395,6 +452,13 @@ class MainActivity : Activity() {
         }
         setupTimelineCard.addView(setupMetaText)
         setupTimelineCard.addView(setupSegRow)
+        // Shown only after the three required steps are done. Tapping it settles the optional
+        // steps without granting them, so they stay available in Settings.
+        setupSkipBtn = styledPillButton("Skip optional steps", colorSurfaceHi, colorMuted, colorAccent, MayaTokens.SPACE_1) {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_SETUP_SKIPPED, true).apply()
+            refreshStatus()
+        }
+        setupTimelineCard.addView(setupSkipBtn)
         setupTimelineCard.addView(setupStepsHost)
         middle.addView(setupTimelineCard)
 
@@ -540,9 +604,25 @@ class MainActivity : Activity() {
         keyInput = styledInput("Paste key from indus.sarvam.ai", SecretStore.readApiKey(this), password = true, labelId = keyLabelId)
         setupCard.addView(keyInput)
         setupCard.addView(styledPillButton("Save key", colorAccent, colorInk, colorBg, MayaTokens.SPACE_3) {
-            val saved = SecretStore.saveApiKey(this@MainActivity, keyInput.text.toString())
+            val text = keyInput.text.toString()
+            if (text.isBlank()) {
+                Toast.makeText(this@MainActivity, "Paste a key first. Tap Get my key below.", Toast.LENGTH_LONG).show()
+                return@styledPillButton
+            }
+            val saved = SecretStore.saveApiKey(this@MainActivity, text)
             refreshStatus()
             Toast.makeText(this@MainActivity, if (saved) "Key saved" else "Could not save key", Toast.LENGTH_SHORT).show()
+        })
+        setupCard.addView(captionText(
+            "No key yet? Tap the button, sign up or log in at indus.sarvam.ai, open API Keys, create a key and copy it. " +
+                "Come back here, paste it above, and tap Save key.",
+            colorMuted,
+        ).apply { setPadding(0, dp(MayaTokens.SPACE_2), 0, 0) })
+        setupCard.addView(styledPillButton("Get my key from indus.sarvam.ai", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+            openSarvamKeyPage()
+        })
+        setupCard.addView(styledPillButton("Setup guide with screenshots", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+            showSetupGuide(0)
         })
         settingsA11yChip = stateChip(colorMuted, colorSurfaceHi)
         setupCard.addView(labeledStateRow("Accessibility service", settingsA11yChip, colorCream, MayaTokens.SPACE_4))
@@ -550,14 +630,16 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         setupCard.addView(settingsA11yBtn)
+        setupCard.addView(captionText("Toggle grayed out? Android 13+ needs Allow restricted settings first. The photos show each tap.", colorMuted).apply {
+            setPadding(0, dp(MayaTokens.SPACE_2), 0, 0)
+        })
+        setupCard.addView(styledPillButton("Grayed out? Show me how", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+            showSetupGuide(SetupGuide.RESTRICTED_START)
+        })
         settingsMicChip = stateChip(colorMuted, colorSurfaceHi)
         setupCard.addView(labeledStateRow("Microphone access", settingsMicChip, colorCream, MayaTokens.SPACE_4))
         settingsMicBtn = styledPillButton("Allow microphone", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
-            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(SetupPermissions.MICROPHONE.toTypedArray(), REQ_MIC)
-            } else {
-                Toast.makeText(this@MainActivity, "Microphone already allowed", Toast.LENGTH_SHORT).show()
-            }
+            requestRuntimeOrAppSettings(SetupPermissions.MICROPHONE, REQ_MIC, ASKED_MIC, "Microphone")
         }
         setupCard.addView(settingsMicBtn)
         col.addView(setupCard)
@@ -662,6 +744,16 @@ class MainActivity : Activity() {
                 .show()
         }
         voiceCard.addView(settingsLangButton)
+        voiceCard.addView(captionText("Makes the assist gesture (hold Home) open Maya instead of the current assistant.", colorMuted).apply {
+            setPadding(0, dp(MayaTokens.SPACE_3), 0, 0)
+        })
+        settingsAssistantBtn = styledPillButton("Make Maya my assistant", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+            openDefaultAssistantSetup()
+        }
+        voiceCard.addView(settingsAssistantBtn)
+        voiceCard.addView(styledPillButton("Show me how", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+            showSetupGuide(SetupGuide.ASSISTANT_START)
+        })
         col.addView(voiceCard)
 
         val safetyCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
@@ -699,11 +791,7 @@ class MainActivity : Activity() {
         settingsContactsSub = captionText("Matches names, places calls, and answers by voice.", colorMuted)
         permCard.addView(settingsContactsSub)
         settingsContactsBtn = styledPillButton("Allow contacts & calls", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
-            val missing = SetupPermissions.missing(SetupPermissions.CONTACTS_AND_CALLS) {
-                checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
-            }
-            if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), REQ_CONTACTS)
-            else Toast.makeText(this@MainActivity, "All 3 active", Toast.LENGTH_SHORT).show()
+            requestRuntimeOrAppSettings(SetupPermissions.CONTACTS_AND_CALLS, REQ_CONTACTS, ASKED_CONTACTS, "Contacts & calls")
         }
         permCard.addView(settingsContactsBtn)
 
@@ -722,11 +810,7 @@ class MainActivity : Activity() {
             settingsNotifChip = stateChip(colorMuted, colorSurfaceHi)
             permCard.addView(labeledStateRow("Reminder notifications", settingsNotifChip!!, colorCream, MayaTokens.SPACE_4))
             settingsNotifBtn = styledPillButton("Allow reminder notifications", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
-                val missing = SetupPermissions.missing(SetupPermissions.NOTIFICATIONS) {
-                    checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
-                }
-                if (missing.isEmpty()) Toast.makeText(this@MainActivity, "Already active", Toast.LENGTH_SHORT).show()
-                else requestPermissions(missing.toTypedArray(), REQ_NOTIFICATIONS)
+                requestRuntimeOrAppSettings(SetupPermissions.NOTIFICATIONS, REQ_NOTIFICATIONS, ASKED_NOTIFICATIONS, "Reminder notifications")
             }
             permCard.addView(settingsNotifBtn)
         }
@@ -734,30 +818,16 @@ class MainActivity : Activity() {
             settingsExactChip = stateChip(colorMuted, colorSurfaceHi)
             permCard.addView(labeledStateRow("Exact reminder times", settingsExactChip!!, colorCream, MayaTokens.SPACE_4))
             settingsExactBtn = styledPillButton("Allow exact reminder times", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
-                val alarms = getSystemService(android.app.AlarmManager::class.java)
-                if (alarms?.canScheduleExactAlarms() == true) {
-                    Toast.makeText(this@MainActivity, "Already active", Toast.LENGTH_SHORT).show()
-                } else {
-                    runCatching {
-                        startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
-                    }
-                }
+                val granted = getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() == true
+                openExactAlarmSettings(granted)
             }
             permCard.addView(settingsExactBtn)
         }
         settingsBatteryChip = stateChip(colorMuted, colorSurfaceHi)
         permCard.addView(labeledStateRow("Screen-off listening (Battery)", settingsBatteryChip!!, colorCream, MayaTokens.SPACE_4))
         settingsBatteryBtn = styledPillButton("Allow battery exemption", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
-            val pm = getSystemService(android.os.PowerManager::class.java)
-            if (pm?.isIgnoringBatteryOptimizations(packageName) == true) {
-                Toast.makeText(this@MainActivity, "Already active", Toast.LENGTH_SHORT).show()
-            } else {
-                runCatching {
-                    startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-                }.onFailure {
-                    runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-                }
-            }
+            val granted = getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true
+            openBatteryExemption(granted)
         }
         permCard.addView(settingsBatteryBtn)
         col.addView(permCard)
@@ -910,6 +980,7 @@ class MainActivity : Activity() {
             true
         }
         val hasBattery = getSystemService(android.os.PowerManager::class.java)?.isIgnoringBatteryOptimizations(packageName) == true
+        val hasAssistantDefault = isDefaultAssistant()
         val wakeOn = prefs.getBoolean(KEY_WAKE_WORD, false)
         val useVoiceCue = prefs.getBoolean(KEY_VOICE_WAKE_CUE, false)
         val borderless = prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
@@ -918,6 +989,8 @@ class MainActivity : Activity() {
         val doneCount = listOf(hasKey, hasA11y, hasMic).count { it }
         val allReady = doneCount == 3
         val optStates = buildList {
+            add(wakeOn)
+            add(hasAssistantDefault)
             add(contactsStatus.allGranted)
             add(hasMessages)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(hasNotif)
@@ -925,6 +998,9 @@ class MainActivity : Activity() {
             add(hasBattery)
         }
         settingsSummaryText?.text = SetupPermissions.statusSummary(doneCount, 3, optStates.count { it }, optStates.size)
+        lastSetupSignature = listOf(
+            hasKey, hasA11y, hasMic, contactsStatus.allGranted, hasMessages, hasNotif, hasExact, hasBattery, wakeOn, hasAssistantDefault,
+        ).toString()
 
         fun stylePermButton(btn: Button?, active: Boolean, activeLabel: String, missingLabel: String) {
             btn ?: return
@@ -976,73 +1052,427 @@ class MainActivity : Activity() {
         chimeToggleBtn?.let { applyToggleAppearance(it, "Fast wake chime", !useVoiceCue) }
         borderToggleBtn?.let { applyToggleAppearance(it, "Mascot white border", !borderless) }
         settingsLangButton.text = "Reply language: " + languageLabel(langPref)
+        stylePermButton(settingsAssistantBtn, hasAssistantDefault, "Maya is default assistant", "Make Maya my assistant")
 
         wakePillText.text = if (wakeOn) "Wake on" else "Wake off"
         langPillText.text = ReplyLanguages.pinned(langPref)?.englishName ?: "Auto lang"
 
+        val allOptionalDone = optStates.all { it }
+        val skippedOptional = prefs.getBoolean(KEY_SETUP_SKIPPED, false)
+        val optionalSettled = allOptionalDone || skippedOptional
         if (!isTaskRunning) {
-            if (allReady) {
+            if (allReady && optionalSettled) {
                 stateTitle.text = "Ready"
                 stateSubtitle.text = "Say Hey Maya or type a task below."
+            } else if (allReady) {
+                stateTitle.text = "Almost ready"
+                stateSubtitle.text = "The optional steps below make calls, messages and reminders hands-free. Skip them if you prefer."
             } else {
-                stateTitle.text = "Setup ($doneCount/3)"
+                stateTitle.text = "Setup ($doneCount/3 required)"
                 stateSubtitle.text = when {
-                    !hasKey -> "Add your Sarvam key to wake Maya."
-                    !hasA11y -> "Turn on Accessibility so Maya can act."
+                    !hasKey -> "Step 1 below gets your free Sarvam key."
+                    !hasA11y -> "Turn on Accessibility so Maya can act. Grayed out? Photos below show the fix."
                     else -> "Allow microphone access for voice."
                 }
             }
         }
 
-        val showTimeline = !allReady || forceSetupOpen
+        val showTimeline = !allReady || !optionalSettled || forceSetupOpen
         setupTimelineCard.visibility = if (showTimeline) View.VISIBLE else View.GONE
-        readySummaryRow.visibility = if (allReady) View.VISIBLE else View.GONE
+        readySummaryRow.visibility = if (allReady && optionalSettled) View.VISIBLE else View.GONE
+        setupSkipBtn.visibility = if (allReady && !optionalSettled) View.VISIBLE else View.GONE
+        // While setup is showing, the mascot at full size pushes the first step's Save button
+        // below the fold. Shrink it until setup is done.
+        val targetMascot = dp(if (showTimeline) 96 else 164)
+        if (mascotWrap.layoutParams.width != targetMascot) {
+            mascotWrap.layoutParams = LinearLayout.LayoutParams(targetMascot, targetMascot).apply {
+                topMargin = dp(MayaTokens.SPACE_2)
+                bottomMargin = dp(MayaTokens.SPACE_4)
+            }
+            mascotImg.layoutParams = FrameLayout.LayoutParams(targetMascot - dp(20), targetMascot - dp(20), Gravity.CENTER)
+        }
         if (showTimeline) {
-            renderSetupTimeline(hasKey, hasA11y, hasMic)
+            renderSetupTimeline(hasKey, hasA11y, hasMic, contactsStatus, hasMessages, hasNotif, hasExact, hasBattery)
         }
         applyMascotDrawable()
     }
 
-    private fun renderSetupTimeline(hasKey: Boolean, hasA11y: Boolean, hasMic: Boolean) {
-        val doneCount = listOf(hasKey, hasA11y, hasMic).count { it }
-        setupMetaText.text = "Step ${minOf(doneCount + 1, 3)} of 3 - $doneCount complete"
+    /**
+     * Shows Android's prompt for every permission in [perms] that is still missing. If the user
+     * already said no and ticked "don't ask again" (Android stops showing the prompt and
+     * rationale flips to false), the prompt would silently fail, so route to App info instead,
+     * where the same switches can be turned on by hand.
+     */
+    private fun requestRuntimeOrAppSettings(perms: List<String>, code: Int, askedKey: String, label: String) {
+        val missing = SetupPermissions.missing(perms) {
+            checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            Toast.makeText(this, "$label already active", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val askedBefore = prefs.getBoolean(askedKey, false)
+        if (askedBefore && missing.all { !shouldShowRequestPermissionRationale(it) }) {
+            Toast.makeText(this, "Android will not ask again. Turn $label on in App info, Permissions.", Toast.LENGTH_LONG).show()
+            openAppInfo()
+            return
+        }
+        prefs.edit().putBoolean(askedKey, true).apply()
+        requestPermissions(missing.toTypedArray(), code)
+    }
 
-        setupSegRow.removeAllViews()
-        listOf(hasKey, hasA11y, hasMic).forEachIndexed { idx, done ->
-            val seg = View(this).apply {
-                background = GradientDrawable().apply {
-                    setColor(if (done) colorAccent else colorSurfaceHi)
-                    cornerRadius = dp(4).toFloat()
+    private fun isDefaultAssistant(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roles = getSystemService(android.app.role.RoleManager::class.java)
+            if (roles != null && roles.isRoleAvailable(android.app.role.RoleManager.ROLE_ASSISTANT)) {
+                return roles.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT)
+            }
+        }
+        val current = Settings.Secure.getString(contentResolver, "voice_interaction_service").orEmpty()
+        return current.contains(packageName) && current.contains("MayaVoiceInteractionService")
+    }
+
+    private fun openDefaultAssistantSetup() {
+        if (isDefaultAssistant()) {
+            Toast.makeText(this, "Maya is already your default assistant", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // The RoleManager request dialog looks right, but OxygenOS dismisses it instantly with
+        // "Role is not requestable" (verified in logcat on OnePlus). The voice input settings
+        // page is where this build lets the user pick the assistant app, and it works on stock
+        // Android too, so go straight there. Status updates through the poll on return.
+        val opened = runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }.isSuccess
+        if (!opened) {
+            Toast.makeText(this, "Open Android Settings, Apps, Default apps, Assistant, and choose Maya.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openSarvamKeyPage() {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(SetupGuide.SARVAM_KEY_URL))
+        runCatching { startActivity(intent) }.onFailure {
+            Toast.makeText(
+                this,
+                "No browser found. Open indus.sarvam.ai in your browser, copy your key, then paste it here.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
+
+    private fun openAppInfo() {
+        runCatching {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        }
+    }
+
+    private fun openExactAlarmSettings(granted: Boolean) {
+        if (granted) {
+            Toast.makeText(this, "Exact reminder times already active", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching {
+            startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+        }
+    }
+
+    private fun openBatteryExemption(granted: Boolean) {
+        if (granted) {
+            Toast.makeText(this, "Battery exemption already active", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        }.onFailure {
+            runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        }
+    }
+
+    /**
+     * Full-screen photo viewer for the setup screenshots. The old modal squeezed each tall
+     * screenshot into half the screen height, which made the text inside it unreadable.
+     * Here the photo takes all of the middle space, swipe and buttons both move, and the
+     * caption plus position dots stay anchored at the bottom. Pattern: open-ui carousel
+     * onboarding (entry 1641945550) - one item centered, prev/next controls, copy changes
+     * together with the item.
+     */
+    private fun showSetupGuide(startIndex: Int) {
+        val steps = SetupGuide.STEPS
+        var idx = startIndex.coerceIn(steps.indices)
+
+        val dialog = Dialog(this).apply {
+            requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(colorBg)
+            setPadding(dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_5))
+        }
+        val title = TextView(this).apply {
+            typeface = fontLabel
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, MayaTokens.TEXT_HEADLINE)
+            setTextColor(colorCream)
+            isAccessibilityHeading = true
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(MayaTokens.SPACE_3) }
+        }
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val closeBtn = styledPillButton("Close", colorSurfaceHi, colorCream, colorCream, 0, fullWidth = false) {
+            dialog.dismiss()
+        }
+        headerRow.addView(title)
+        headerRow.addView(closeBtn)
+        root.addView(headerRow)
+
+        val image = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Setup screenshot"
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f,
+            ).apply { topMargin = dp(MayaTokens.SPACE_3); bottomMargin = dp(MayaTokens.SPACE_3) }
+        }
+        root.addView(image)
+
+        val caption = bodyText("", colorCream, true)
+        root.addView(caption)
+
+        val dotsHost = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(MayaTokens.SPACE_3)
+            }
+        }
+        root.addView(dotsHost)
+
+        val navRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(MayaTokens.SPACE_3)
+            }
+        }
+        val backBtn = styledPillButton("Back", colorSurfaceHi, colorCream, colorCream, 0, fullWidth = false) {
+            // Replaced by setOnClickListener below, once renderGuidePhoto exists.
+        }
+        val nextBtn = styledPillButton("Next photo", colorAccent, colorInk, colorBg, 0, fullWidth = false) {
+            // Replaced by setOnClickListener below, once renderGuidePhoto exists.
+        }
+        backBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(MayaTokens.SPACE_2) }
+        nextBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        navRow.addView(backBtn)
+        navRow.addView(nextBtn)
+        root.addView(navRow)
+
+        fun renderGuidePhoto() {
+            val step = steps[idx]
+            title.text = step.title
+            image.setImageResource(step.imageRes)
+            image.contentDescription = step.caption
+            caption.text = step.caption
+            backBtn.isEnabled = idx > 0
+            backBtn.alpha = if (idx > 0) 1f else 0.4f
+            nextBtn.isEnabled = idx < steps.lastIndex
+            nextBtn.alpha = if (idx < steps.lastIndex) 1f else 0.4f
+            nextBtn.text = if (idx == steps.lastIndex) "Close" else "Next photo"
+            dotsHost.removeAllViews()
+            steps.indices.forEach { i ->
+                val current = i == idx
+                val dot = View(this@MainActivity).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = dp(4).toFloat()
+                        setColor(if (current) colorAccent else colorSurfaceHi)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(dp(if (current) 20 else 8), dp(8)).apply {
+                        if (i < steps.lastIndex) marginEnd = dp(MayaTokens.SPACE_1)
+                    }
                 }
-                layoutParams = LinearLayout.LayoutParams(0, dp(4), 1f).apply {
-                    if (idx < 2) marginEnd = dp(MayaTokens.SPACE_1)
+                dotsHost.addView(dot)
+            }
+        }
+        backBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            if (idx > 0) { idx -= 1; renderGuidePhoto() }
+        }
+        nextBtn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            if (idx < steps.lastIndex) { idx += 1; renderGuidePhoto() } else dialog.dismiss()
+        }
+
+        var downX = 0f
+        image.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val dx = event.x - downX
+                    if (dx < -dp(60) && idx < steps.lastIndex) {
+                        idx += 1
+                        renderGuidePhoto()
+                    } else if (dx > dp(60) && idx > 0) {
+                        idx -= 1
+                        renderGuidePhoto()
+                    }
+                    true
+                }
+                else -> true
+            }
+        }
+
+        dialog.setContentView(root)
+        renderGuidePhoto()
+        dialog.show()
+        dialog.window?.apply {
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setBackgroundDrawable(ColorDrawable(colorBg))
+        }
+    }
+
+    /** Why this step exists, in one strong line, then the taps in numbered rows. */
+    private fun addWhyHow(host: LinearLayout, why: String, how: List<String>) {
+        host.addView(bodyText(why, colorCream, true).apply {
+            setPadding(0, 0, 0, dp(MayaTokens.SPACE_2))
+        })
+        how.forEachIndexed { i, line ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.TOP
+                setPadding(0, 0, 0, dp(MayaTokens.SPACE_1))
+            }
+            val num = TextView(this).apply {
+                text = "${i + 1}"
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = fontLabel
+                setTextColor(colorInk)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(colorAccent)
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply {
+                    marginEnd = dp(MayaTokens.SPACE_2)
+                    topMargin = dp(2)
                 }
             }
-            setupSegRow.addView(seg)
+            row.addView(num)
+            row.addView(captionText(line, colorMuted), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            host.addView(row)
         }
+    }
 
-        setupStepsHost.removeAllViews()
-        val firstMissing = when {
-            !hasKey -> 0
-            !hasA11y -> 1
-            !hasMic -> 2
-            else -> -1
+    /**
+     * Inline strip of setup photos at the point of use, so the user never leaves the step to
+     * read instructions. Tapping a photo opens it full screen in the viewer above.
+     */
+    private fun addPhotoStrip(host: LinearLayout, startIndex: Int, count: Int, caption: String) {
+        val steps = SetupGuide.STEPS
+        host.addView(captionText(caption, colorCream).apply {
+            typeface = fontBodyMedium
+            setPadding(0, dp(MayaTokens.SPACE_3), 0, dp(MayaTokens.SPACE_2))
+        })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (off in 0 until count) {
+            val idx = startIndex + off
+            val step = steps.getOrNull(idx) ?: continue
+            val frame = FrameLayout(this).apply {
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Photo ${off + 1}: ${step.caption}. Tap to see full screen."
+                setOnClickListener { showSetupGuide(idx) }
+                layoutParams = LinearLayout.LayoutParams(dp(104), dp(208)).apply {
+                    if (off < count - 1) marginEnd = dp(MayaTokens.SPACE_2)
+                }
+            }
+            val thumb = ImageView(this).apply {
+                setImageResource(step.imageRes)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                contentDescription = null
+                background = GradientDrawable().apply {
+                    setColor(colorSurfaceHi)
+                    cornerRadius = dp(MayaTokens.RADIUS_MD).toFloat()
+                }
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+            frame.addView(thumb)
+            val badge = TextView(this).apply {
+                text = "${off + 1}"
+                gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = fontLabel
+                setTextColor(colorInk)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(colorAccent)
+                }
+                layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP or Gravity.START).apply {
+                    topMargin = dp(MayaTokens.SPACE_1)
+                    leftMargin = dp(MayaTokens.SPACE_1)
+                }
+            }
+            frame.addView(badge)
+            row.addView(frame)
         }
+        val scroller = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        host.addView(scroller)
+        host.addView(captionText("Tap a photo to see it full screen.", colorMuted).apply {
+            setPadding(0, dp(MayaTokens.SPACE_1), 0, 0)
+        })
+    }
 
-        addTimelineStep(
-            index = 0,
-            title = "Sarvam API key",
-            done = hasKey,
-            statusLabel = if (hasKey) "Saved" else "Needed",
-            isExpanded = firstMissing == 0,
-            isLast = false,
-        ) { host ->
-            val inlineKey = styledInput("Paste key from indus.sarvam.ai", SecretStore.readApiKey(this), password = true, contentDesc = "Sarvam API key")
-            host.addView(inlineKey)
-            host.addView(styledPillButton("Save key", colorAccent, colorInk, colorBg, MayaTokens.SPACE_2) {
-                val saved = SecretStore.saveApiKey(this@MainActivity, inlineKey.text.toString())
+    private fun renderSetupTimeline(
+        hasKey: Boolean,
+        hasA11y: Boolean,
+        hasMic: Boolean,
+        contactsStatus: SetupPermissions.ContactsPermStatus,
+        hasMessages: Boolean,
+        hasNotif: Boolean,
+        hasExact: Boolean,
+        hasBattery: Boolean,
+    ) {
+        // Every permission Maya can ask for, in the order a new user should meet them.
+        // The first three are required for Maya to work at all. The rest are optional, but
+        // each one unlocks a named feature, so the walkthrough offers them all up front
+        // instead of hiding them in Settings.
+        val stepBodies = mutableListOf<LinearLayout.() -> Unit>()
+        val stepTitles = mutableListOf<String>()
+        val stepDone = mutableListOf<Boolean>()
+        val stepStatus = mutableListOf<String>()
+
+        stepTitles += "Sarvam API key - required"
+        stepDone += hasKey
+        stepStatus += if (hasKey) "Saved" else "Needed"
+        stepBodies += {
+            addWhyHow(
+                this,
+                "Maya thinks and speaks through Sarvam AI. Without a key, voice commands cannot work. Your key stays on this phone.",
+                listOf(
+                    "Tap Get my key below. indus.sarvam.ai opens in your browser.",
+                    "Sign up or log in, then open API Keys.",
+                    "Create a key and copy it.",
+                    "Come back here, paste it, and tap Save key.",
+                ),
+            )
+            addView(styledPillButton("Get my key from indus.sarvam.ai", colorAccent, colorInk, colorBg, MayaTokens.SPACE_2) {
+                openSarvamKeyPage()
+            })
+            val inlineKey = styledInput("Paste the key you copied", SecretStore.readApiKey(this@MainActivity), password = true, contentDesc = "Sarvam API key")
+            addView(inlineKey)
+            addView(styledPillButton("Save key", colorAccent, colorInk, colorBg, MayaTokens.SPACE_2) {
+                val text = inlineKey.text.toString()
+                if (text.isBlank()) {
+                    Toast.makeText(this@MainActivity, "Paste a key first. Tap Get my key above if you do not have one yet.", Toast.LENGTH_LONG).show()
+                    return@styledPillButton
+                }
+                val saved = SecretStore.saveApiKey(this@MainActivity, text)
                 if (saved) {
-                    keyInput.setText(inlineKey.text.toString())
+                    keyInput.setText(text)
                     showTemporaryMood(MascotMood.WINK, 1400L)
                 }
                 refreshStatus()
@@ -1050,32 +1480,274 @@ class MainActivity : Activity() {
             })
         }
 
-        addTimelineStep(
-            index = 1,
-            title = "Accessibility service",
-            done = hasA11y,
-            statusLabel = if (hasA11y) "On" else "Needs you",
-            isExpanded = firstMissing == 1,
-            isLast = false,
-        ) { host ->
-            host.addView(captionText("Lets Maya read screens and tap controls safely.", colorMuted))
-            host.addView(styledPillButton("Open Accessibility settings", colorAccent, colorInk, colorBg, MayaTokens.SPACE_2) {
+        stepTitles += "Accessibility service - required"
+        stepDone += hasA11y
+        stepStatus += if (hasA11y) "On" else "Needed"
+        stepBodies += {
+            addWhyHow(
+                this,
+                "This is Maya's hands and eyes. Without it, Maya cannot read your screen or tap controls for you.",
+                listOf(
+                    "Tap Open Accessibility settings below.",
+                    "Find Maya in the list and switch it on.",
+                    "Confirm the dialog Android shows.",
+                ),
+            )
+            addView(styledPillButton("Open Accessibility settings", colorAccent, colorInk, colorBg, MayaTokens.SPACE_2) {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            })
+            addPhotoStrip(
+                this,
+                SetupGuide.RESTRICTED_START,
+                3,
+                "Switch grayed out? Android 13 and newer locks it until you allow restricted settings. Follow these photos:",
+            )
+            addView(styledPillButton("Open Maya App info", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_3) {
+                openAppInfo()
             })
         }
 
-        addTimelineStep(
-            index = 2,
-            title = "Microphone access",
-            done = hasMic,
-            statusLabel = if (hasMic) "Allowed" else "Needs you",
-            isExpanded = firstMissing == 2,
-            isLast = true,
-        ) { host ->
-            host.addView(captionText("Needed for voice commands and Hey Maya.", colorMuted))
-            host.addView(styledPillButton("Allow microphone", colorAccent, colorInk, colorBg, MayaTokens.SPACE_2) {
-                requestPermissions(SetupPermissions.MICROPHONE.toTypedArray(), REQ_MIC)
+        stepTitles += "Microphone - required"
+        stepDone += hasMic
+        stepStatus += if (hasMic) "Allowed" else "Needed"
+        stepBodies += {
+            addWhyHow(
+                this,
+                "Without the microphone, Maya cannot hear your voice commands or the Hey Maya wake word.",
+                listOf(
+                    "Tap Allow microphone below.",
+                    "Tap Allow in the dialog Android shows.",
+                    "You can change this later in App info, Permissions.",
+                ),
+            )
+            addView(styledPillButton("Allow microphone", colorAccent, colorInk, colorBg, MayaTokens.SPACE_2) {
+                requestRuntimeOrAppSettings(SetupPermissions.MICROPHONE, REQ_MIC, ASKED_MIC, "Microphone")
             })
+        }
+
+        stepTitles += "Hey Maya wake word - optional"
+        stepDone += getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_WAKE_WORD, false)
+        stepStatus += if (stepDone.last()) "On" else "Off"
+        stepBodies += {
+            addWhyHow(
+                this,
+                "Hands-free start: say Hey Maya and Maya listens for your command. The wake word itself is detected on this phone.",
+                listOf(
+                    "Tap Turn on Hey Maya below.",
+                    "Allow the microphone if Android asks.",
+                    "Then just say Hey Maya, anywhere.",
+                ),
+            )
+            val wakeNow = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_WAKE_WORD, false)
+            addView(styledPillButton(
+                if (wakeNow) "Turn Hey Maya off" else "Turn on Hey Maya",
+                if (wakeNow) colorSurfaceHi else colorAccent,
+                if (wakeNow) colorCream else colorInk,
+                if (wakeNow) colorCream else colorBg,
+                MayaTokens.SPACE_2,
+            ) {
+                val prefsNow = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val next = !prefsNow.getBoolean(KEY_WAKE_WORD, false)
+                if (next && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    pendingWakeEnable = true
+                    requestRuntimeOrAppSettings(SetupPermissions.MICROPHONE, REQ_MIC, ASKED_MIC, "Microphone")
+                    return@styledPillButton
+                }
+                pendingWakeEnable = false
+                prefsNow.edit().putBoolean(KEY_WAKE_WORD, next).apply()
+                MayaService.instance?.setWakeWordEnabled(next)
+                refreshStatus()
+            })
+        }
+
+        stepTitles += "Default assistant - optional"
+        stepDone += isDefaultAssistant()
+        stepStatus += if (stepDone.last()) "Active" else "Off"
+        stepBodies += {
+            addWhyHow(
+                this,
+                "So the assist gesture opens Maya. Hold Home, or swipe from the corner, and Maya listens instead of the current assistant.",
+                listOf(
+                    "Tap Make Maya my assistant below.",
+                    "In Android settings, choose Maya as the assist app.",
+                    "Your previous assistant stays one tap away in Android settings.",
+                ),
+            )
+            val assistantNow = isDefaultAssistant()
+            addView(styledPillButton(
+                if (assistantNow) "Maya is your default assistant" else "Make Maya my assistant",
+                if (assistantNow) colorSurfaceHi else colorAccent,
+                if (assistantNow) colorCream else colorInk,
+                if (assistantNow) colorCream else colorBg,
+                MayaTokens.SPACE_2,
+            ) {
+                openDefaultAssistantSetup()
+            })
+            addView(styledPillButton("Show me how", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+                showSetupGuide(SetupGuide.ASSISTANT_START)
+            })
+        }
+
+        stepTitles += "Contacts and calls - optional"
+        stepDone += contactsStatus.allGranted
+        stepStatus += contactsStatus.label
+        stepBodies += {
+            addWhyHow(
+                this,
+                "So you can say a name and Maya calls them. Name matching happens on this phone; your phonebook is never uploaded.",
+                listOf(
+                    "Tap Allow contacts and calls below.",
+                    "Allow each item in Android's prompt.",
+                    "After that, saying a confirmed name places the call directly.",
+                ),
+            )
+            addView(styledPillButton(
+                if (contactsStatus.allGranted) "Contacts and calls active" else "Allow contacts and calls",
+                colorAccent, colorInk, colorBg, MayaTokens.SPACE_2,
+            ) {
+                requestRuntimeOrAppSettings(SetupPermissions.CONTACTS_AND_CALLS, REQ_CONTACTS, ASKED_CONTACTS, "Contacts & calls")
+            })
+        }
+
+        stepTitles += "Read and reply to messages - optional"
+        stepDone += hasMessages
+        stepStatus += if (hasMessages) "Active" else "Off"
+        stepBodies += {
+            addWhyHow(
+                this,
+                "So Maya can read your latest chats aloud and reply after your spoken yes.",
+                listOf(
+                    "Tap Allow message access below.",
+                    "Turn on Maya in the Notification access list.",
+                    "Confirm the dialog Android shows.",
+                ),
+            )
+            addView(styledPillButton(
+                if (hasMessages) "Message access active" else "Allow message access",
+                colorAccent, colorInk, colorBg, MayaTokens.SPACE_2,
+            ) {
+                if (hasMessages) {
+                    Toast.makeText(this@MainActivity, "Message access is already on", Toast.LENGTH_SHORT).show()
+                } else {
+                    MessageListener.openAccessSettings(this@MainActivity)
+                }
+            })
+            addPhotoStrip(
+                this,
+                SetupGuide.RESTRICTED_START,
+                3,
+                "Switch grayed out? Unlock restricted settings first, with Maya's App info:",
+            )
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            stepTitles += "Reminder notifications - optional"
+            stepDone += hasNotif
+            stepStatus += if (hasNotif) "Active" else "Off"
+            stepBodies += {
+                addWhyHow(
+                    this,
+                    "Maya says reminders aloud either way. This permission also shows them as notifications.",
+                    listOf(
+                        "Tap Allow reminder notifications below.",
+                        "Tap Allow in the dialog Android shows.",
+                    ),
+                )
+                addView(styledPillButton(
+                    if (hasNotif) "Notifications active" else "Allow reminder notifications",
+                    colorAccent, colorInk, colorBg, MayaTokens.SPACE_2,
+                ) {
+                    requestRuntimeOrAppSettings(SetupPermissions.NOTIFICATIONS, REQ_NOTIFICATIONS, ASKED_NOTIFICATIONS, "Reminder notifications")
+                })
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            stepTitles += "Exact reminder times - optional"
+            stepDone += hasExact
+            stepStatus += if (hasExact) "Active" else "Off"
+            stepBodies += {
+                addWhyHow(
+                    this,
+                    "So a reminder fires at the exact minute you said. Without it, Maya sets a labeled alarm in your Clock app instead.",
+                    listOf(
+                        "Tap Allow exact reminder times below.",
+                        "Switch on Alarms and reminders for Maya.",
+                    ),
+                )
+                addView(styledPillButton(
+                    if (hasExact) "Exact times active" else "Allow exact reminder times",
+                    colorAccent, colorInk, colorBg, MayaTokens.SPACE_2,
+                ) {
+                    openExactAlarmSettings(hasExact)
+                })
+            }
+        }
+
+        stepTitles += "Screen-off listening - optional"
+        stepDone += hasBattery
+        stepStatus += if (hasBattery) "Active" else "Off"
+        stepBodies += {
+            addWhyHow(
+                this,
+                "Without this, Android can put Maya to sleep when the screen is off, and Hey Maya stops listening.",
+                listOf(
+                    "Tap Allow battery exemption below.",
+                    "Choose Allow, or Don't restrict, for Maya in the battery dialog.",
+                ),
+            )
+            addView(styledPillButton(
+                if (hasBattery) "Battery exemption active" else "Allow battery exemption",
+                colorAccent, colorInk, colorBg, MayaTokens.SPACE_2,
+            ) {
+                openBatteryExemption(hasBattery)
+            })
+        }
+
+        val total = stepDone.size
+        val firstMissing = stepDone.indexOfFirst { !it }
+        // Count the three required steps first. Counting all steps up front shows "1 complete"
+        // on a brand new install wherever Android pre-grants an optional permission (exact
+        // alarms on Android 12), which reads as progress the user never made.
+        setupMetaText.text = when {
+            firstMissing < 0 -> "All $total steps done"
+            firstMissing < 3 -> "Required step ${firstMissing + 1} of 3"
+            else -> "Required done. Optional step ${firstMissing - 2} of ${total - 3}"
+        }
+
+        setupSegRow.removeAllViews()
+        stepDone.forEachIndexed { idx, done ->
+            val seg = View(this).apply {
+                background = GradientDrawable().apply {
+                    // Done, current, and upcoming need three different colors. Before, the
+                    // current step looked the same as every step after it.
+                    setColor(when {
+                        done -> colorAccent
+                        idx == firstMissing -> colorPink
+                        else -> colorSurfaceHi
+                    })
+                    cornerRadius = dp(4).toFloat()
+                }
+                layoutParams = LinearLayout.LayoutParams(0, dp(4), 1f).apply {
+                    if (idx < total - 1) marginEnd = dp(MayaTokens.SPACE_1)
+                }
+            }
+            setupSegRow.addView(seg)
+        }
+
+        setupStepsHost.removeAllViews()
+        val effectiveExpanded = if (expandedStep in stepDone.indices) expandedStep else firstMissing
+        stepTitles.forEachIndexed { idx, title ->
+            addTimelineStep(
+                index = idx,
+                title = title,
+                done = stepDone[idx],
+                statusLabel = stepStatus[idx],
+                isExpanded = effectiveExpanded == idx,
+                isLast = idx == total - 1,
+            ) { host ->
+                stepBodies[idx](host)
+            }
         }
     }
 
@@ -1135,7 +1807,14 @@ class MainActivity : Activity() {
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(24)
+            minimumHeight = dp(MayaTokens.MIN_TOUCH)
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Step ${index + 1}: $title, $statusLabel. Tap to ${if (isExpanded) "collapse" else "expand"}."
+            setOnClickListener {
+                expandedStep = if (expandedStep == index) -1 else index
+                refreshStatus()
+            }
         }
         head.addView(TextView(this).apply {
             text = title
@@ -1632,6 +2311,9 @@ class MainActivity : Activity() {
         private const val REQ_MIC = 1001
         private const val REQ_CONTACTS = 1002
         private const val REQ_NOTIFICATIONS = 1003
+        private const val ASKED_MIC = "asked_mic"
+        private const val ASKED_CONTACTS = "asked_contacts"
+        private const val ASKED_NOTIFICATIONS = "asked_notifications"
         const val PREFS_NAME = "maya_prefs"
         const val KEY_API = "sarvam_api_key"
         const val KEY_TRUSTED_CONTACTS = "trusted_contacts"
@@ -1640,5 +2322,7 @@ class MainActivity : Activity() {
         const val KEY_VOICE_WAKE_CUE = "voice_wake_cue"
         const val KEY_EXTRA_SENSITIVE_APPS = "extra_sensitive_apps"
         const val KEY_REPLY_LANGUAGE = "reply_language"
+        const val KEY_SETUP_SKIPPED = "setup_skipped_optional"
+        private const val SETUP_POLL_MS = 1000L
     }
 }
