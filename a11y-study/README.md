@@ -42,6 +42,9 @@ Status: mapped including routes and a brief navigation start and exit, 2026-12-2
 Instagram: see `instagram/REQUIREMENTS.md`.
 Status: messaging mapped including groups, reactions, reel sharing, and replies, 2026-12-28. Search, settings, activity, and stories viewer not captured.
 
+Settings: see `settings/REQUIREMENTS.md`.
+Status: core pages mapped including Apps, Accessibility, Developer options, Display, Wi-Fi, and Notifications, 2026-12-28. Read-only study, nothing changed.
+
 ## App queue
 
 One app at a time, in the order the team picks.
