@@ -1,0 +1,156 @@
+package app.maya.agent.task
+
+import app.maya.agent.core.Action
+import app.maya.agent.core.AgentRuntime
+import app.maya.agent.core.Bounds
+import app.maya.agent.core.ConfirmOutcome
+import app.maya.agent.core.ScreenNode
+import app.maya.agent.core.ScreenTree
+import app.maya.agent.core.TargetInfo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The ride flow against a small in-memory ride app: rows built from child texts, a payment sheet, a booked screen. */
+class RideFlowTest {
+    private class FakeRideApp(
+        answers: List<String>,
+        private val approve: Boolean = true,
+        private val cashOffered: Boolean = true,
+        private val promo: Boolean = false,
+    ) : AgentRuntime {
+        val pkg = TaskApps.RAPIDO
+        var screen = if (promo) "promo" else "home"
+        var typed: String? = null
+        var vehicle: String? = null
+        var payment = "UPI"
+        var booked = false
+        private var bookedPolls = 0
+        val asked = mutableListOf<String>()
+        val confirms = mutableListOf<String>()
+        private val replies = ArrayDeque(answers)
+
+        private fun n(id: Int, label: String, top: Int, bottom: Int, clickable: Boolean = false, viewId: String? = null,
+                      editable: Boolean = false, left: Int = 0, right: Int = 1000) =
+            ScreenNode(id, pkg, label, if (editable) "EditText" else "TextView", viewId?.let { "$pkg:id/$it" },
+                Bounds(left, top, right, bottom), clickable, editable, false)
+
+        override fun captureTree(): ScreenTree = ScreenTree(pkg, when (screen) {
+            "promo" -> listOf(n(1, "Flat 50% off on your first ride", 400, 500), n(2, "Close", 520, 580, clickable = true, viewId = "dismissButton"))
+            "home" -> listOf(
+                n(3, "", 100, 200, clickable = true), n(4, "Current location · Anna Salai", 110, 190),
+                n(5, "", 300, 400, clickable = true), n(6, "Where are you going?", 310, 390),
+            )
+            "search" -> buildList {
+                add(n(10, typed ?: "Search destination", 100, 180, viewId = "drop_text", editable = true))
+                if (typed != null) {
+                    add(n(11, "", 200, 300, clickable = true)); add(n(12, "Koyambedu CMBT Metro", 210, 250)); add(n(13, "Koyambedu, Chennai", 255, 295))
+                    add(n(14, "", 300, 400, clickable = true)); add(n(15, "Koyambedu Market", 310, 350)); add(n(16, "Koyambedu Wholesale Market", 355, 395))
+                }
+            }
+            "options" -> listOf(
+                n(20, "", 500, 600, clickable = true), n(21, "Bike", 510, 540), n(22, "₹45", 510, 540, left = 800), n(23, "3 mins away", 550, 590),
+                n(24, "", 600, 700, clickable = true), n(25, "Auto", 610, 640), n(26, "₹92", 610, 640, left = 800), n(27, "5 mins away", 650, 690),
+                n(28, "", 700, 800, clickable = true), n(29, "Cab Economy", 710, 740), n(30, "₹180", 710, 740, left = 800), n(31, "7 mins away", 750, 790),
+                n(40, payment, 850, 900, clickable = true, viewId = "payment_mode"),
+                n(41, "Book ${vehicle ?: "Bike"}", 920, 990, clickable = true, viewId = "fe_book_now_btn"),
+            )
+            "payment" -> buildList {
+                if (cashOffered) add(n(50, "Cash", 500, 560, clickable = true))
+                add(n(51, "UPI", 560, 620, clickable = true)); add(n(52, "Rapido Wallet", 620, 680, clickable = true))
+            }
+            "booked" -> if (bookedPolls++ < 2) listOf(n(60, "Looking for captains near you", 400, 500)) else listOf(
+                n(61, "Captain Ravi", 300, 350), n(62, "TN 09 AB 1234", 350, 400), n(63, "OTP 4821", 400, 450), n(64, "3 mins away", 450, 500),
+            )
+            else -> emptyList()
+        })
+
+        override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+            when (action) {
+                is Action.Tap -> when (screen to action.elementId) {
+                    "promo" to 2 -> screen = "home"
+                    "home" to 5, "home" to 6 -> screen = "search"
+                    "search" to 11 -> screen = "options"
+                    "options" to 20 -> vehicle = "Bike"
+                    "options" to 24 -> vehicle = "Auto"
+                    "options" to 28 -> vehicle = "Cab Economy"
+                    "options" to 40 -> screen = "payment"
+                    "options" to 41 -> { booked = true; screen = "booked" }
+                    "payment" to 50 -> { payment = "Cash"; screen = "options" }
+                    "payment" to 51 -> { payment = "UPI"; screen = "options" }
+                    else -> return false
+                }
+                is Action.Type -> if (screen == "search" && action.elementId == 10) typed = action.text else return false
+                is Action.Back -> if (screen == "payment") screen = "options"
+                else -> Unit
+            }
+            return true
+        }
+
+        override fun askModel(systemPrompt: String, userPrompt: String) = "0"
+        override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+        override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = null
+        override fun confirm(prompt: String): Boolean = approve
+        override fun confirmAction(prompt: String, allowAutoSend: Boolean, allowRevise: Boolean): ConfirmOutcome {
+            confirms += prompt
+            return if (approve) ConfirmOutcome.Approve else ConfirmOutcome.Deny
+        }
+        override fun askUser(question: String): String? { asked += question; return replies.removeFirstOrNull() }
+        override fun isStopped(): Boolean = false
+    }
+
+    private fun run(app: FakeRideApp, slots: Map<String, String>) =
+        TaskRunner(app, AppTask(TaskKind.RIDE, TaskApps.RAPIDO, slots), "en", installed = { it == TaskApps.RAPIDO }).run()
+
+    @Test fun booksTheChosenRideWithCashAfterTheSpokenYes() {
+        val app = FakeRideApp(answers = listOf("auto"), promo = true)
+        val result = run(app, mapOf("to" to "CMBT Metro"))
+        assertEquals("done", result.status)
+        assertTrue(app.booked)
+        assertEquals("Auto", app.vehicle)
+        assertEquals("Cash", app.payment)
+        assertTrue(app.asked.single().contains("Auto, 92 rupees"))
+        assertTrue(app.confirms.single().contains("Book Auto") && app.confirms.single().contains("92"))
+        assertTrue(result.summary, result.summary.contains("OTP 4821"))
+        assertTrue(result.summary, result.summary.contains("TN 09 AB 1234"))
+    }
+
+    @Test fun theVehicleTheUserAlreadyNamedIsNotAskedAgain() {
+        val app = FakeRideApp(answers = emptyList())
+        val result = run(app, mapOf("to" to "CMBT Metro", "vehicle" to "bike"))
+        assertEquals("done", result.status)
+        assertEquals("Bike", app.vehicle)
+        assertTrue(app.asked.isEmpty())
+    }
+
+    @Test fun aNoAtTheFinalQuestionBooksNothing() {
+        val app = FakeRideApp(answers = listOf("cheapest"), approve = false)
+        val result = run(app, mapOf("to" to "CMBT Metro"))
+        assertEquals("denied", result.status)
+        assertFalse(app.booked)
+    }
+
+    @Test fun withoutCashTheUserTakesOverAndNothingIsBooked() {
+        val app = FakeRideApp(answers = listOf("auto"), cashOffered = false)
+        val result = run(app, mapOf("to" to "CMBT Metro"))
+        assertEquals("needs_input", result.status)
+        assertFalse(app.booked)
+        assertEquals("UPI", app.payment)
+    }
+
+    @Test fun aFareQuestionReadsTheFaresAndBooksNothing() {
+        val app = FakeRideApp(answers = emptyList())
+        val result = run(app, mapOf("to" to "CMBT Metro", "only_fares" to "true"))
+        assertEquals("done", result.status)
+        assertFalse(app.booked)
+        assertTrue(result.summary, result.summary.contains("Bike, 45 rupees") && result.summary.contains("Cab Economy, 180 rupees"))
+    }
+
+    @Test fun anAppThatIsNotInstalledIsSaidSoAndNothingElseOpens() {
+        val app = FakeRideApp(answers = emptyList())
+        val result = TaskRunner(app, AppTask(TaskKind.RIDE, TaskApps.RAPIDO, mapOf("to" to "CMBT")), "en", installed = { false }).run()
+        assertEquals("failed", result.status)
+        assertTrue(result.summary, result.summary.contains("isn't installed"))
+    }
+}

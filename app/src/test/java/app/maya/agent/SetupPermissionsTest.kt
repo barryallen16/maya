@@ -38,6 +38,19 @@ class SetupPermissionsTest {
     }
 
     @Test
+    fun setupGuidePhotosAreBundledAndKeyLinkIsHttps() {
+        assertEquals(12, SetupGuide.STEPS.size)
+        assertEquals(SetupGuide.STEPS.size, SetupGuide.STEPS.map { it.imageFile }.toSet().size)
+        SetupGuide.STEPS.forEach { step ->
+            assertTrue("missing drawable ${step.imageFile}", File("src/main/res/drawable-nodpi/${step.imageFile}").isFile)
+            assertTrue("blank caption for ${step.imageFile}", step.caption.isNotBlank())
+        }
+        assertEquals(5, SetupGuide.RESTRICTED_START)
+        assertEquals(8, SetupGuide.ASSISTANT_START)
+        assertTrue(SetupGuide.SARVAM_KEY_URL.startsWith("https://"))
+    }
+
+    @Test
     fun contactsAndCallsAsksOnlyForWhatIsStillMissing() {
         val granted = setOf(Manifest.permission.READ_CONTACTS)
         assertEquals(

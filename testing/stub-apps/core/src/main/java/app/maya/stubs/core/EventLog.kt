@@ -27,7 +27,11 @@ object EventLog {
 
     fun file(context: Context): File = File(context.applicationContext.filesDir, FILE_NAME)
 
-    /** Appends one record and returns it as JSON. */
+    /**
+     * Appends one record and returns it as JSON. A field named like a common one (`seq`, `time`,
+     * `iso`, `pkg`, `type`) is dropped, so name record fields after what they hold ("vehicle",
+     * "ticket_type"), never "type".
+     */
     fun record(context: Context, type: String, fields: Map<String, Any?> = emptyMap()): String = synchronized(lock) {
         val f = file(context)
         if (nextSeq < 0) nextSeq = countLines(f) + 1

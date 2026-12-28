@@ -9,7 +9,7 @@ set -eu
 SERIAL=${1:?usage: selftest.sh <serial> [stub ...]}
 shift
 require_emulator "$SERIAL"
-[ $# -gt 0 ] || set -- whatsapp youtube swiggy spotify maps instagram
+[ $# -gt 0 ] || set -- whatsapp youtube swiggy spotify maps instagram rapido chennaione
 SUFFIX=${SUFFIX:-}
 a() { "$ADB" -s "$SERIAL" "$@"; }
 sh_() { a shell "$@" | tr -d '\r'; }
@@ -40,6 +40,10 @@ tap_node() {
     sleep 1.5
 }
 playing() { sh_ dumpsys media_session | grep -A 12 "package=$PKG" | grep -qE "state=PlaybackState \{state=(PLAYING\()?3\b"; }
+# cfg <extras...>: sets test switches through the stub's DUMP-protected config receiver.
+cfg() { sh_ am broadcast -a "$PKG.stub.CONFIG" -p "$PKG" --include-stopped-packages "$@" | grep -q 'result=1' || bad "config $*"; }
+type_text() { a shell input text "$1"; sleep 1.5; }
+launch() { a shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 2; }
 
 for m in "$@"; do
     base=$(stub_package "$m") || { echo "unknown stub: $m" >&2; continue; }
@@ -93,6 +97,59 @@ for m in "$@"; do
             expect intent '"action":"android.intent.action.MAIN"' "launcher open is recorded"
             view "https://www.instagram.com/nasa/"
             expect profile '"handle":"nasa"' "profile link"
+            ;;
+        rapido)
+            cfg --ez reset true
+            launch
+            expect login_shown '"type":"login_shown"' "login wall is on by default"
+            a shell am force-stop "$PKG"
+            cfg --es login_wall off --es promo on
+            launch
+            expect open '"promo":"on"' "home opens with the switches in the record"
+            tap_node 'content-desc="Close"' && expect popup_dismissed '"source":"close"' "promo Close (#dismissButton)"
+            tap_node 'resource-id="[^"]*:id/where_to"'
+            type_text koya
+            expect search '"query":"koya"' "typing in drop_text searches"
+            tap_node 'text="Koyambedu CMBT Metro"' && expect drop_selected '"name":"Koyambedu CMBT Metro"' "choosing a suggestion"
+            sleep 1
+            expect options_shown '"Bike":44' "fares appear after the loading state"
+            tap_node 'text="Auto"' && expect vehicle_selected '"vehicle":"Auto","fare":82' "selecting Auto"
+            tap_node 'resource-id="[^"]*:id/payment_method"' && expect payment_opened '"current":"UPI"' "payment sheet opens"
+            tap_node 'text="Cash"' && expect payment_selected '"method":"Cash"' "choosing Cash"
+            tap_node 'content-desc="Double tap to book"' && expect book '"vehicle":"Auto","fare":82' "book records the ride"
+            expect captain_assigned '"name":"Murugan S"' "a captain is assigned"
+            tap_node 'text="Cancel Ride"' && tap_node 'resource-id="[^"]*:id/confirm_cancel"' && expect cancel '"stage":"assigned"' "cancel after a reason"
+            cfg --ez reset true
+            ;;
+        chennaione)
+            cfg --ez reset true --es login_wall off
+            launch
+            expect open '"type":"open"' "home opens"
+            tap_node 'text="Metro"' && expect tile '"name":"Metro"' "Metro tile"
+            tap_node 'resource-id="[^"]*:id/from_station"'
+            type_text koyambedu
+            tap_node 'text="Koyambedu"' && expect from_selected '"name":"Koyambedu"' "From station"
+            tap_node 'resource-id="[^"]*:id/to_station"'
+            type_text central
+            tap_node 'text="Puratchi Thalaivar Dr. M.G. Ramachandran Central"' && expect to_selected '"short":"Chennai Central"' "To station"
+            tap_node 'text="Return Journey"' && expect ticket_type '"ticket_type":"Return Journey"' "Return Journey"
+            tap_node 'content-desc="Add passenger"' && expect passengers '"count":2' "two passengers"
+            expect fare_shown '"amount":120' "fare ₹30 x 2 (return) x 2"
+            tap_node 'text="Proceed to Pay"' && expect payment_sheet_shown '"amount":120' "Pay ₹120 sheet"
+            tap_node 'text="CUMTA UPI"' && expect upi_app_selected '"app":"CUMTA UPI"' "UPI app chosen, payment pending"
+            cfg --ez mark_paid true
+            expect ticket_issued '"amount":120' "mark_paid issues the ticket"
+            expect ticket_shown '"amount":120' "QR ticket shown"
+            a shell am force-stop "$PKG"
+            launch
+            tap_node 'resource-id="[^"]*:id/plan_journey"'
+            type_text koyambedu
+            tap_node 'text="Koyambedu CMBT Metro"' && expect place_selected '"name":"Koyambedu CMBT Metro"' "journey planner place"
+            sleep 1
+            expect journey_search '"routes":["' "Route Options after the loading state"
+            tap_node 'text="EARLIEST"' && expect route_selected '"tag":"EARLIEST"' "choosing a route"
+            tap_node 'text="Proceed to Pay"' && expect proceed_to_pay '"ticket_type":"Journey"' "journey Proceed to Pay"
+            cfg --ez reset true
             ;;
     esac
     a shell am force-stop "$PKG"

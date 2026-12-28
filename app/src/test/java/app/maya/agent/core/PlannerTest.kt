@@ -122,8 +122,9 @@ class PlannerTest {
     @Test
     fun messageThatCopiesTheWholeCommandBecomesAQuestion() {
         val cmd = "Jaya-kku message pannu naan late-aa varen"
+        // The message is cut from the command itself, so a model that copies the whole command still sends only the message.
         val copied = plan("""{"steps":[{"tool":"whatsapp_message","contact":1,"text":"$cmd"}]}""", cmd)!!
-        assertTrue(copied.steps.single() is PlanStep.Ask)
+        assertEquals(listOf(PlanStep.WhatsAppMessage(0, "naan late-aa varen")), copied.steps)
         val good = plan("""{"steps":[{"tool":"whatsapp_message","contact":1,"text":"naan late-aa varen"}]}""", cmd)!!
         assertEquals(listOf(PlanStep.WhatsAppMessage(0, "naan late-aa varen")), good.steps)
         // An answer to "what message?" may legitimately be the whole utterance.
@@ -281,8 +282,9 @@ class PlannerMessageOriginTest {
     @Test
     fun messageTextMustComeFromWhatWasJustSaid() {
         val reused = """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"naan late-aa varen"}]}"""
+        // The text the user just dictated is sent, never the earlier one the model reused.
         val p = Planner.parse(reused, names, apps, "send a message to Jaya saying I will be late", "Jaya-kku message pannu naan late-aa varen")!!
-        assertEquals(listOf(PlanStep.Ask("என்ன message அனுப்பணும்?")), p.steps)
+        assertEquals(listOf(PlanStep.WhatsAppMessage(0, "I will be late")), p.steps)
         // An explicit correction may reuse the earlier text.
         val corrected = """{"steps":[{"tool":"whatsapp_message","contact":2,"text":"naan late-aa varen"}]}"""
         val c = Planner.parse(corrected, names, apps, "illa, Jaya Akka-kku anuppu", "Jaya-kku message pannu naan late-aa varen")!!
@@ -297,8 +299,9 @@ class PlannerMessageOriginTest {
         // Speech recognition keeps the words as spoken (codemix), so the message must match them;
         // an English rewrite of a Tamil message becomes a question instead of a send.
         val said = "Jaya-க்கு message பண்ணு, நான் late-ஆ வரேன்"
+        // A translation by the model is replaced by the words as said.
         val translated = """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"I will come late"}]}"""
-        assertEquals(listOf(PlanStep.Ask("என்ன message அனுப்பணும்?")), Planner.parse(translated, names, apps, said)!!.steps)
+        assertEquals(listOf(PlanStep.WhatsAppMessage(0, "நான் late-ஆ வரேன்")), Planner.parse(translated, names, apps, said)!!.steps)
         val verbatim = """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"நான் late-ஆ வரேன்"}]}"""
         assertEquals(listOf(PlanStep.WhatsAppMessage(0, "நான் late-ஆ வரேன்")), Planner.parse(verbatim, names, apps, said)!!.steps)
         // The answer to "what message?" keeps the user's words too, wrappers aside.

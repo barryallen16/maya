@@ -10,7 +10,7 @@ set -eu
 SERIAL=${1:?usage: install.sh <serial> [stub ...]}
 shift
 require_emulator "$SERIAL"
-[ $# -gt 0 ] || set -- whatsapp youtube swiggy spotify maps instagram
+[ $# -gt 0 ] || set -- whatsapp youtube swiggy spotify maps instagram rapido chennaione
 status=0
 for m in "$@"; do
     pkg=$(stub_package "$m") || { echo "unknown stub: $m" >&2; status=1; continue; }

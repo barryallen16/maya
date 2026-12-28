@@ -205,7 +205,9 @@ class ActionExecutor(
                     out.add(WalkItem(snapshotOf(id, pkg, node, activeContact, label), node))
                 }
             }
-            if (rolledUp && !hasInteractiveChild(node)) return seen
+            // A row whose texts did not all fit in its label keeps them as children; otherwise a price or
+            // time after the third text is lost ("Bike · 1 · FASTEST" without its ₹ fare).
+            if (rolledUp && !truncated && !hasInteractiveChild(node)) return seen
             childCovered = when {
                 isClickableNode -> rolledUp && !truncated && !node.isEditable
                 else -> ancestorCovered

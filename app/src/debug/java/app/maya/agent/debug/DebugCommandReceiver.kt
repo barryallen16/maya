@@ -14,6 +14,7 @@ import app.maya.agent.service.MayaService
  *   adb shell am broadcast -a app.maya.agent.DEBUG_RUN -p app.maya.agent \
  *     --es goal "call jaya" --es confirm no --ez dryrun true
  * confirm: yes|no answers Maya's spoken yes/no question without the mic.
+ * answers: ';'-separated replies to questions a task asks on the way ("auto;yes"), used in order.
  * dryrun: calls and message sends are logged instead of performed.
  * fresh: forget the previous command first (default true; false to test follow-ups).
  *
@@ -55,9 +56,11 @@ class DebugCommandReceiver : BroadcastReceiver() {
         }
         service.debugConfirm = confirm
         service.debugDryRun = intent.getBooleanExtra("dryrun", true)
+        // answers: replies to questions asked in the middle of a task ("which ride?"), in order, ';'-separated.
+        service.debugAnswers = ArrayDeque(intent.getStringExtra("answers")?.split(';')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty())
         // fresh=true (default): no previous command, so test runs do not influence each other.
         if (intent.getBooleanExtra("fresh", true)) service.resetConversation()
-        Log.d("Maya", "[debug] run confirm=$confirm dryrun=${service.debugDryRun} chars=${goal.length}")
+        Log.d("Maya", "[debug] run confirm=$confirm dryrun=${service.debugDryRun} chars=${goal.length} answers=${service.debugAnswers.size}")
         Handler(Looper.getMainLooper()).post {
             service.runTask(goal, speakOutcome = intent.getBooleanExtra("speak", true))
         }

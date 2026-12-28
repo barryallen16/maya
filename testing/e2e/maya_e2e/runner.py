@@ -265,6 +265,9 @@ class Runner:
         cmd = (f"am broadcast -a {ACTION} -p {PKG} --es goal {shell_quote(goal)} --es confirm {sc['confirm']} "
                f"--ez dryrun {str(bool(sc['dryrun'])).lower()} --ez fresh {str(bool(sc['fresh'])).lower()} "
                f"--ez speak {str(bool(sc['speak'])).lower()}")
+        if sc.get("answers"):
+            # Replies to questions a task asks on the way ("which ride?"), used in order by the debug hook.
+            cmd += f" --es answers {shell_quote(';'.join(sc['answers']))}"
         start = time.time()
         if sc["input"] == "broadcast":
             sent = self.dev.sh(cmd)
