@@ -54,6 +54,9 @@ Status: all five tabs mapped including alarm add/edit/delete, timer presets, and
 Google Tasks: see `google-tasks/REQUIREMENTS.md`.
 Status: lists, add/edit/complete/delete, and date picker mapped including API and shortcut paths, 2026-12-28. Test task was deleted again.
 
+Notification shade and phone: see `shade-phone/REQUIREMENTS.md`.
+Status: QS tiles, brightness, dialer recents, dialpad, and contacts mapped, 2026-12-28. No call was placed.
+
 ## App queue
 
 One app at a time, in the order the team picks.
