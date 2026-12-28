@@ -15,3 +15,9 @@ None of these were confirmed, because the exact failure sequence was never captu
 Rebuild it on the Sarvam pipeline, which only works after the key step is done.
 Or keep it gated off behind a flag until a supervised test passes.
 - **History:** This replaced issue 15 in `ISSUES.md`, which was deleted when the code was removed.
+
+## 2. Quiet-mic nudge (parked 2026-12-28)
+
+- **Idea:** When the mic captures near-silence or a turn ends with empty speech, show a short calm nudge telling the user to move closer or speak again instead of timing out silently.
+- **Source:** Spotted while trying Ishaara (`https://ishaara-sarvam.vercel.app/`) during the Sarvam buildathon swap checkpoint, where a quiet mic showed `"Hard to hear. Move the phone closer to them."` instead of an error.
+- **Why worth considering:** Prevents the "did Maya freeze?" moment during real-world and first-time tests with minimal code (~10 lines on low RMS or empty STT).
