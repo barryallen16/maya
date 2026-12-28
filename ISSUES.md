@@ -149,6 +149,107 @@ The model still emitted `open youtube music | done ...` from Google Search and r
 - Neither fix ran during `20:38 - 20:42`, so both still need a live check.
 - Screen unlock (`20:42:00`, `locked=true` -> `ok=true`) worked as designed, though it fired on a false wake turn.
 
+## 12. Stranger test on father's phone (`v0.3.2`, `22:11 - 22:16`, 2026-12-27)
+
+- Status: Open (logged from screen recording `257a68296955db78-120363423969948185_g_us-AC24F6DEA7A7E1288CBB3FF0CC85983C.mp4`; local device logs were wiped when the app was uninstalled)
+- Worked on the first try: Sending `"hi"` to `Surya Jio` on WhatsApp (`00:10 - 00:28`), closing WhatsApp (`00:31 - 00:37`), and opening Camera to take a photo (`00:41 - 00:53`).
+
+### Issues observed
+
+1. False `"The screen did not change."` on Blinkit product pages (`01:28 - 01:37`, `02:03 - 02:09`): After saying `"Allow"` to tap a Cornetto in search results, the product detail page opened with `Add to cart` visible.
+Maya stopped anyway and said `"The screen did not change."` both times.
+2. `"Add this to the cart"` navigated back instead of tapping `Add to cart` (`01:46 - 01:58`): While already on the Oreo product page, asking Maya to add it to the cart sent her back to search results and prompted to tap a different ice cream (Butterscotch).
+3. Extra confirmation loop after item was already added (`02:22 - 02:46`): After adding 1 item (`View cart 1 item`), Maya kept trying to tap `Double Chocolate Frozen`.
+Saying `"Open cart"` while the prompt was up re-triggered the same confirmation card, and the user had to say `"Cancel"` three times before it cleared.
+4. No clear listening window after TTS finishes (`00:55`, `01:39`, `01:59`, `02:10`, `02:41`): The user repeated `"Hey Maya"`, `"Allow"`, and `"Cancel"` multiple times because the mic was not accepting speech while the previous prompt was finishing.
+5. STT misheard `"view cart"` as `"view vault"` (`02:51 - 02:57`): The misunderstood command opened Google Gemini onboarding instead of Blinkit cart.
+6. Checkout total not read aloud before auto-cancel (`03:17 - 03:20`): Maya opened Checkout showing `₹101` and stopped before tapping `Place Order` (good safety gate), but said `"Cancelled"` almost immediately without reading the total out loud.
+7. Odd close-camera phrasing (`01:02`): Closing Camera worked, but Maya said `"Okay, I have covered the camera."` instead of saying it closed the camera.
+8. First turn cut off early (`00:00 - 00:04`): Listening stopped mid-command (`"Send to..."`) and returned `"I did not understand. Please say it again."`.
+9. Logs lost on uninstall: Uninstalling Maya from the test phone deleted all `RawLog` files and voice clips stored in `filesDir`, leaving no trace for post-test debugging (export/toggle requirement logged in `REQUIREMENTS.md` Section 8).
+
+## 13. Full stranger test recording - code and UI/UX issues (`v0.3.2`, `00:00 - 12:55`, 2026-12-27)
+
+- Status: Open (logged from full screen recording `84e89cf7a7ff1dc0-919380072144_s_whatsapp_net-AC575BF81834CAEE6973B31D99DC4458.mp4`; complements Section 12, which covered only the last 3m27s).
+- Security note: A live Sarvam API key was visible inside a WhatsApp chat during this recording (`part_2` `01:42`); rotate it and never upload the untrimmed video.
+- What worked: First-run setup (`00:00 - 00:45`), opening Camera and taking a photo on the coached turn (`09:35`), sending `"hi"` / `"call me"` on WhatsApp after clearing the chooser, and gating `Place Order` on Blinkit.
+
+### Code issues
+
+1. Android app chooser breaks dual-WhatsApp phones (`04:08`, `04:40`, `05:20`): When both `WhatsApp` and `virgo WhatsApp` are installed, launching WhatsApp shows an `Open with` chooser.
+Maya does not auto-select `WhatsApp` (or ask which clone to use), so three consecutive sends timed out with `"I could not send the message. That did not work."`.
+2. Non-app / unsupported request routes into Maps and returns `"App not found."` (`01:29 - 02:39`): Asking for an `"Aluminium composite panel quote"` fell into a destination prompt (`"location or the destination you want to go to?"`), accepted `"Chennai"`, asked `"What command do you want me to give?"`, and failed with `"App not found."`.
+Unsupported tasks need a clear fallback instead of being forced into navigation or `open_app`.
+3. Valid camera request returned `"App not found."` (`02:44 - 02:55`): Right after the broken quote turn, `"Please take a photo of me"` failed with `"Okay, on it. App not found."` instead of opening Camera.
+4. Contact name `"Surya"` translated as `"the Sun"` (`03:06 - 03:20`): On `"Message to Surya has to call me"`, translation turned the proper name into `"the Sun"` (`"What is the message that needs to be delivered to the Sun?"`).
+On retry, Maya lost the drafting context completely and asked `"Which app do you want to open?"`.
+5. False `"The screen did not change."` on valid navigation (`06:50`, `07:35`, `10:40`, `11:20`): On both YouTube and Blinkit, taps that expanded a mini-player or opened a product detail page changed the screen cleanly, but Maya aborted with `"The screen did not change."`.
+6. YouTube search rewrote query and PiP state check lied (`05:50 - 07:40`): Asking for `"Ilaiyaraaja hits"` caused Maya to search twice, pick a different suggestion (`ilaiyaraaja melody songs tamil`), and land on a sponsored ad.
+While YouTube was playing in PiP, Maya said in Tamil that YouTube was not open and needed no action.
+One `"Close YouTube"` turn also reported `"I have closed it"` while YouTube stayed visible.
+7. Confirm-card voice reply missed `"Send"` (`04:03`): On `"Shall I send it?"`, saying `"Send"` triggered a redundant `"Yes or no?"` prompt before accepting `"Yes"`.
+8. STT misheard contact and cart commands (`08:40`, `12:05`): `"Surya Jio"` was transcribed as `"Coria Jio"` (dropped the draft after two failed retries), and `"view cart"` was transcribed as `"view vault"` (launched Google Gemini onboarding).
+9. Checkout total not read aloud before auto-cancel (`12:40`): Maya stopped before `Place Order` on `₹101`, but spoke `"Cancelled"` immediately without telling the user the total.
+10. Close-camera TTS phrasing (`09:50`): Closing Camera spoke `"Okay, I have covered the camera."` instead of saying it closed Camera.
+
+### UI/UX issues
+
+1. No guidance after opening an app (`00:58 - 01:07`): When Maya opened Virgo's login screen and asked `"What should I do now?"`, a first-time user froze and had no hint of what Maya can actually do inside the app (or what it cannot do, like creating business quotes).
+2. Unclear mic readiness during TTS playback (`04:03`, `05:10`, `08:35`, `11:10`, `11:55`): Both users repeated `"Hey Maya"`, `"Yes"`, `"Allow"`, and `"Cancel"` because the pill changed before the mic actually started listening, and there is no crisp cue telling eyes-free users when to speak.
+3. No recovery or explanation when a task is unsupported (`01:29 - 02:39`): Maya kept asking follow-up questions (`which quote?`, `location?`, `what command?`) for a task it cannot perform instead of stating its limit in one sentence.
+4. No chooser prompt or feedback for dual apps (`04:08 - 05:25`): On the `Open with` sheet, Maya sat silently and then reported a generic `"That did not work."` without telling the user it got stuck on app selection.
+5. Status pill truncates live transcripts and stays noisy (`00:58 - 12:55`): Long commands show only the tail (`"...d take a photo."`), and internal routing labels (`bulbul:v4 cached`, `105b-conv`, `prism 0.04 72ms`, `saaras:v4-stream`) clutter the user-facing pill during normal use.
+6. Confirmation modal uses raw bracketed package label (`[customerapp] Allow tap on ...`): The dialog header leaks `[customerapp]` and truncates product names mid-word (`"Frozen Dess?"`).
+7. Redundant wake taps and mixed-language replies (`06:20`, `06:50`): Switching unexpectedly into Tamil (`"YouTube செயலி தற்போது திறக்கப்படவில்லை..."`) right after English commands confuses users who spoke English.
+8. First-run Settings leaves wake word off by default (`00:36`): After setup completes, `Wake off` is shown on the Ready screen without explaining that users must either turn it on or tap the floating pill to talk.
+
+## 14. Additional small and visual issues from full stranger test (`00:00 - 12:55`, 2026-12-27)
+
+- Status: Open (every smaller code, routing, timing, copy, and UI/UX flaw spotted in `84e89cf7...mp4` beyond Sections 12 and 13).
+
+### Setup and Settings
+
+1. Soft keyboard stays open over Settings (`00:38 - 00:45`): Navigating from the Ready screen into Settings does not dismiss the keyboard, leaving only about a third of the screen visible.
+2. `Key saved` toast appears late (`00:05`): The toast shows up after the Android Accessibility screen has already opened.
+3. Mascot bubble overlaps Android `Shortcut` dialog (`00:25`): Maya's overlay appears while the user is still completing Accessibility setup.
+4. Ready screen pills do not look interactive (`00:36`): `Wake off`, `Auto lang`, and `Pay blocked` lack any cue that they are tappable toggles.
+5. Inconsistent `Off` badge colors (`00:44`): `Screen-off listening (Battery)` uses a red `Off` pill while other optional permissions use muted blue `Off` pills.
+6. `All 3 active` looks like a pending action button (`07:10`): Granted permissions keep the same large button style as `Allow ...` buttons.
+7. Right-edge text clipping in Settings (`07:10 - 07:15`): The `Sarvam API key` status pill clips to `Acti`, and placeholders truncate mid-word (`comma s`, `Anna Na`, `Naga, Vikrar`, `com.example.b`).
+
+### Floating pill, mascot, and overlays
+
+8. Two floating Maya icons appear at once (`01:02` onward): A large mascot face and a smaller secondary badge on the right edge both stay visible, creating visual clutter.
+9. Rough white border on mascot (`00:36 - 12:55`): The white outline looks harsh over dark screens (Gemini, Android Settings) and blends awkwardly on white screens (Blinkit).
+10. Pill truncates its own labels (`01:02`, `01:36`, `02:25`, `08:30`): Short statuses clip to `Opened V...`, `Opened I...`, `Speaking · T...`, and `Waiting f...`.
+11. Pill leaks internal/Tamil draft text before English TTS (`05:55`, `06:45`, `09:50`): Shows `bulbul:v4 cached`, `105b-conv`, `prism 0.04 72ms`, `saaras:v4-stream`, `சரி, முடி...`, and `சரி, cam...` during normal use.
+12. Stale prompt text lingers on pill (`04:08`, `10:28`, `11:15`, `12:50`): `Yes or no?` stays up on Android's `Open with` chooser, `Say allow or cancel` stays up after the Blinkit product page opens, and `Speaking... Cancelled.` remains visible on the home screen at the end.
+13. Mascot stays pinned over system dialogs (`08:05`): Covers WhatsApp's `Delete message` dialog while the user interacts manually.
+
+### Voice, routing, and wording
+
+14. Background speech triggers accidental turns (`02:31 - 02:35`, `03:35`): Tamil chatter in the room was captured as `Pinna prachna...` and opened Android `Device & app notifications` (`03:39`) without being asked.
+15. Repeated clarifying questions (`01:43 - 01:58`): On the quote request, Maya asked `"Which type of quotation?"` and then immediately asked `"Which quote would you like to create?"` instead of detecting repetition.
+16. Misheard words fail silently or jump apps (`02:02`, `02:22`, `08:40`, `08:48`): `"ACP quote"` -> `ACP code...`, `"Chennai"` -> `Ochene.`, `"Surya Jio"` -> `Coria Jio.` and `Endha co...` with no clear `"I couldn't find X"` message.
+17. Premature `"Okay, on it."` before validation (`02:49`): Maya said `"Okay, on it. App not found."` instead of checking first, and never named which app was missing.
+18. No pause grace on mid-sentence hesitation (`09:12`): Pausing after `"Send to..."` immediately aborted with `"I did not understand. Please say it again."`.
+19. Redundant failure wording (`04:15`, `04:45`, `05:25`): `"I could not send the message. That did not work."` repeats the same point twice.
+20. App drawer flash on failure (`05:27`): After the 3rd WhatsApp chooser timeout, Maya flashed `Step failed` and left the user on the app drawer instead of home.
+21. Compound command dropped contact name (`08:35`): In `"Open WhatsApp and message Surya Jio to send me a message when he is available"`, Maya dropped `Surya Jio` and asked `"Who should I send it to?"`.
+22. No visual confirmation card for WhatsApp (`04:01`): Unlike Blinkit, WhatsApp confirmation only used TTS and the pill, leaving no on-screen `Cancel` / `Send` buttons.
+23. Background click during coaching cut speech (`03:09`): Tapping while someone was already speaking captured only the tail (`"...urya has to call me"`).
+
+### YouTube and Blinkit details
+
+24. YouTube ad overlay not dismissed (`06:08`): `"Turn on accessibility controls for the video player?"` covered the bottom third of the screen while the sponsored ad played.
+25. `"Watch list"` request never navigated to You tab (`06:55`): Maya stayed on the currently playing video instead of opening Library / Watch Later.
+26. Closing YouTube restored an earlier search page (`07:20`): After `"Close YouTube"`, the screen landed on the `Ilaiyaraaja` channel screen instead of home.
+27. Blinkit switched flavors silently (`10:45`): After `"Add this cart to..."` on Oreo (`₹64`), Maya backed out and selected Butterscotch (`₹40`) without warning the user.
+28. Confirmation dialog truncates product and task text (`10:20`, `11:05`, `12:25`): Product names cut off at `"Frozen Dess?"`, and the leaked task string cut off at `"Strate"`.
+29. Checkout confirmation shows raw middle dots (`12:25`): `"₹101 · TOTAL · Place Order"` reads awkwardly aloud as raw UI button text.
+30. Out-of-stock cart item not mentioned (`12:15`): Checkout showed `"1 item is not in stock: Sweet Potato"`, and Maya did not mention it before cancelling.
+31. Live notification shade shows recording banner during test (`01:41`): Minor test-only observation; Maya said `"I did not hear that"` immediately after the shade closed.
+
 
 
 

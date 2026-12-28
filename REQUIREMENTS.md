@@ -171,3 +171,15 @@ All four worker branches merged cleanly with zero conflicts:
 2. **Live Trip Demo Flow QA on OnePlus 7T (`c94f6691`):** Verify Google Tasks checklist, Rapido ride booking, companion coordination, call handoff, and earphone audio clarity end to end.
 3. **Temporary raw logging cleanup before public release:** Revert or gate full `RawLog` text logging and `files/voice_logs/` WAV saving behind a debug toggle before shipping publicly.
 4. **Windows test note:** `testing/e2e/run.py:17` imports POSIX `fcntl`, causing 1 Windows-only failure in `RunOutcomeTest.test_exit_code`; the other 16 harness tests pass.
+
+## 8. Planned Settings Features (Not Implemented Yet)
+
+1. **Share / Export logs button in Settings.**
+   Add a button in Settings that packages `maya_raw.log`, `maya_raw.prev.log`, and optional `voice_logs/` clips into a shareable file (for example, a zip or text file via Android's share sheet) so testers on other phones can send logs before uninstalling the app.
+   Include a clear summary of how many log files and audio clips will be exported and warn when raw logs contain spoken transcripts or audio.
+
+2. **Debug / Redacted log mode toggle in Settings.**
+   Add a toggle in Settings to switch between **Debug (raw)** logging and **Redacted** logging.
+   In **Debug (raw)** mode, `RawLog` keeps full transcripts, model payloads, and saved WAV clips in `voice_logs/` for troubleshooting.
+   In **Redacted** mode, `RawLog` strips transcripts, message contents, contact names, and API/screen payloads down to metadata only and stops saving voice WAV clips.
+   Default to **Redacted** for public releases; keep **Debug (raw)** opt-in for hackathon and device testing.
