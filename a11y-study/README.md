@@ -28,7 +28,16 @@ Never commit a capture, a screenshot, or quoted private text from a study.
 ## Studies
 
 WhatsApp: see `whatsapp/REQUIREMENTS.md`.
-Status: first study complete, 2026-12-28.
+Status: first study complete, 2026-12-28, with follow-up rounds the same day.
+
+YouTube: see `youtube/REQUIREMENTS.md`.
+Status: mapped on the Morphe build, 2026-12-28. The official package is disabled on the study phone.
+
+YouTube Music: see `youtube-music/REQUIREMENTS.md`.
+Status: mapped on the Morphe build, including QS shade controls, 2026-12-28.
+
+Google Maps: see `maps/REQUIREMENTS.md`.
+Status: mapped including routes and a brief navigation start and exit, 2026-12-28.
 
 ## App queue
 
