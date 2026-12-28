@@ -57,6 +57,9 @@ Status: lists, add/edit/complete/delete, and date picker mapped including API an
 Notification shade and phone: see `shade-phone/REQUIREMENTS.md`.
 Status: QS tiles, brightness, dialer recents, dialpad, and contacts mapped, 2026-12-28. No call was placed.
 
+Rapido: see `rapido/REQUIREMENTS.md`.
+Status: home, place search, autocomplete, and fare estimate mapped, 2026-12-28. No ride was booked.
+
 ## App queue
 
 One app at a time, in the order the team picks.
