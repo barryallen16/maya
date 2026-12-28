@@ -19,12 +19,13 @@ This file describes structure and patterns only.
 No real names or message text are quoted here.
 
 What was deliberately not done in this study.
-No message was typed or sent.
 No call was placed.
 No payment flow was entered past its entry button.
 No setting was changed.
 No status was posted.
-Screenshots were saved locally for the home and chat screens only.
+Interactive testing in two owner-approved chats was added later on 2026-12-28.
+See the interactive testing additions section near the end of this file.
+Screenshots were saved locally for selected screens only.
 
 ## Launch and the app chooser
 
@@ -249,6 +250,9 @@ W8. Row previews can be voice notes, file names, or reaction descriptions, and t
 W9. The conversation header name is `conversation_contact_name` and is the reliable recipient check.
 W10. Video and voice call buttons in the conversation toolbar have no resource IDs and are found by description only.
 W11. An empty compose box shows a voice note button where a send button is expected.
+W11a. With text entered, the voice note button is replaced by a Send button, id `send`, described "Send", inside the same `send_container` at the same position.
+W11b. With text entered, the camera button disappears and the attach button shifts right to fill its place.
+W11c. Typing with the stock keyboard auto-capitalised the first letter of test sentences ("group a11y test 1" was sent as "Group a11y test 1").
 W12. The Attach sheet includes a Payment item, and a payment button can appear in the compose bar when the sheet is open.
 W13. Sponsored messages render inside the conversation as link previews and are not from the contact.
 W14. A bottom sheet promo can cover the Settings route and must be dismissed before settings rows exist.
@@ -258,11 +262,125 @@ W17. Selection mode replaces the conversation toolbar with action buttons such a
 W18. Contact info exposes separate Voice, Video, Pay, and Search actions by ID.
 W19. Call log rows expose trailing call buttons by description, and tapping them calls that person.
 W20. Status tiles, channel rows, and community rows reuse row containers with different inner IDs per tab.
+W21. Tick state is an `ImageView` with id `status`. Its content description reads "Sent", "Delivered", or "Read".
+W22. A message sent to the other number flipped from Sent to Delivered within seconds while that account was reachable.
+W23. A group message stayed "Sent" while the group had only the sender as a member, even after 13 seconds.
+W24. After a second member was added and opened the group from the clone account, the tick description became "Read".
+W25. Messages sent before a member was added kept their old "Sent" state after the member joined.
+W26. Long-pressing a message enters selection mode. Rows gain a `conversation_row_selection` wrapper and the selected row has `selected=true`.
+W27. Selection mode replaces the toolbar with a close button (`action_mode_close_button`), a selected count, and icon-only buttons for Reply, Edit, Delete, and Forward with no resource IDs.
+W28. Selection overflow differs by chat type. One-to-one shows Verify security code, Star, Info, Copy, Pin. Group shows Star, Info, Copy, Pin.
+W29. Replying shows a quoted preview above the compose box (`quoted_message_preview_container`) with `quoted_title`, `quoted_text`, and a `quoted_preview_cancel` close button.
+W30. A sent reply renders the quote inside the bubble in `quoted_message_holder` with `bubble_quoted_message_frame`.
+W31. Deleting a message asks through a standard alert dialog. Button 1 is "Delete for everyone", button 2 is "Delete for me", button 3 is "Cancel".
+W32. After delete-for-everyone, the sender side shows a "You deleted this message" placeholder with id `message_text`.
+W33. The reaction bar is a floating pill above the selected message with seven quick reactions and a plus button. It was visible in screenshots but absent from `uiautomator dump` output in two attempts, so it likely lives in a popup window that dumps miss. Maya's accessibility service may still see it as a separate window.
+W34. An applied reaction renders as a badge button at the bubble corner, id `reactions_bubble_layout`, described as the emoji plus "reaction on previous message, view reactions". The emoji text id is `reaction_bubble_emoji_text`.
+W35. The group conversation toolbar has one "Call menu" button for voice and video calls, unlike one-to-one chats which have separate Voice call and Video call buttons.
+W36. The group header subtitle is `conversation_contact_status` and lists participants, for example just "You" for a solo group.
+W37. Group info has a `participants_card` titled with the member count, `group_title` for editing the name, and participant rows with `name` text views.
+W38. Adding a member goes through a multi-select contact picker. Tapping a contact toggles a check mark and adds a chip to `selected_items`. A group history toggle (`group_history_add_members_toggle_switch`) controls sharing recent messages, confirmed by a dialog reading "You are sending message history to the selected member" with Cancel and Continue buttons.
+W39. Message info for a group message shows the bubble, then a "Read by" section (`section_header`, `section_title`) with one row per reader holding `primary_name` and `date_time_read` such as "1 minute ago".
+W40. Message info for a solo group contains only the bubble. The list below the bubble is empty because there are no other members.
+W41. A mute dialog exists with radio options 8 hours, 1 week, Always. Its buttons are reversed versus the delete dialog: button 1 is OK and button 2 is Cancel. This dialog was captured once after a mistapped long-press on the chat list.
+W42. Opening the entry field shrinks the conversation window in dumps to the area above the keyboard. The keyboard window itself does not appear in `uiautomator dump` output.
+W43. The OnePlus twin account runs as user 999 in the same WhatsApp package. Launching WhatsApp from the shell sometimes brings the existing main task forward and sometimes shows the chooser, so launch behaviour is not deterministic from ADB.
+
+## Interactive testing additions, 2026-12-28
+
+The owner gave permission to test in two chats: a one-to-one chat with their second number, and a group containing only themselves.
+All test messages sent during this round were deleted for everyone afterwards.
+Sender-side "You deleted this message" placeholders remain in both chats.
+They cannot be removed.
+The second number was added to the group during this round, with the owner's instruction, making the group a two-member group.
+Message history sharing was left enabled, so the second account received the group history.
+
+Sending.
+With text in the box, the right-hand button id changes from `voice_note_btn` to `send`.
+The camera button disappears and Attach shifts right.
+After sending, the bubble holds `message_text`, then a `date_wrapper` with `date` and the `status` tick image.
+The keyboard auto-capitalises the first letter of typed sentences.
+
+Ticks.
+One-to-one: Sent became Delivered within seconds.
+Group with one member: stayed Sent after 13 seconds.
+Group after adding the second member: a new message showed Delivered within 2 seconds.
+After the second account opened the group in the clone app, the status became Read.
+Messages sent before the member was added kept Sent.
+
+Long-press and selection mode.
+Rows are wrapped in `conversation_row_selection`, selected row `selected=true`.
+The action toolbar has close (`action_mode_close_button`), Reply, Edit, Delete, Forward, and overflow, all icon-only except close.
+Selection overflow for one-to-one: Verify security code, Star, Info, Copy, Pin.
+Selection overflow for group: Star, Info, Copy, Pin.
+The compose bar gains a `payment_button` while selection mode is active.
+
+Reply.
+Reply shows `quoted_message_preview_container` above the entry field, with `quoted_color`, `quoted_title`, `quoted_text`, and `quoted_preview_cancel`.
+A sent reply renders `quoted_message_holder` and `bubble_quoted_message_frame` inside the bubble above the reply text.
+
+Delete.
+The dialog reads "Delete message?" with button1 "Delete for everyone", button2 "Delete for me", button3 "Cancel".
+After delete-for-everyone the sender sees a `message_text` placeholder, "You deleted this message".
+
+Reactions.
+Long-press shows a floating reaction pill above the selected message with seven quick emoji reactions and a plus button.
+The pill was confirmed by screenshot twice.
+It did not appear in `uiautomator dump` output in either attempt.
+A dump taken while the pill filled the screen still returned only the conversation window.
+This looks like a popup window that `uiautomator dump` does not include.
+Whether Maya's accessibility service sees those nodes is unverified and matters for any reaction feature.
+Tapping the heart reaction added a badge at the bubble corner.
+Badge ids are `reactions_bubble_layout` and `reaction_bubble_emoji_text`.
+The badge description reads, for a heart, "❤️ reaction on previous message, view reactions".
+Removing a reaction by tapping it again was not tested, because the test message was deleted instead.
+The plus button in the reaction pill was not opened.
+
+Message info.
+Reached by long-press, overflow, Info.
+The screen title is "Message info" and the body is a `list`.
+The first row repeats the bubble with its tick state.
+Group, two members, message read: a "Read by" section header (`section_header`, `section_title`, `section_icon`) followed by one row per reader.
+Each reader row holds `contact_photo`, a `timestamps` block with `primary_name` and `date_time_read_group` holding `date_time_read` values like "1 minute ago", and a trailing `status` icon.
+Group, one member: the list contains only the bubble, with no sections.
+A delivered-but-unread info screen was not captured, because the message moved to Read before a dump was taken in that state.
+
+Group differences from one-to-one.
+The toolbar has a single "Call menu" button instead of separate voice and video buttons.
+The header subtitle `conversation_contact_status` lists participants.
+Photo button description becomes "Group icon".
+Group info has `group_title`, `group_details_card_description`, action buttons Status (`action_add_group_status`), Share (`action_add_person`), and Search (`action_search_chat`).
+A participants card shows the member count in `participants_title` and a `participants_search` icon.
+Participant rows hold `wdsProfilePicture` and `name`.
+The toolbar gains an Invite button.
+
+Adding a member.
+Group info row `add_participant_layout`, button `add_participant_button`, text "Add members".
+The picker has a search field `search_src_text`, rows `header_footer_row` for new contact and invite via link, and contact rows `row_container` with `chat_able_contacts_row_name` and `selection_check`.
+Selecting adds the contact to `selected_items` and shows a check mark.
+A history toggle `group_history_add_members_toggle_switch` with label "recent messages" sits above the confirm button `group_history_add_members_button`.
+Confirming asks through a dialog, "You are sending message history to the selected member", Cancel and Continue.
+After Continue, the group has the new member and the new account sees the history.
+
+Clone account access.
+The OnePlus twin runs as user 999 in the same package.
+Shell launches behaved inconsistently: sometimes the chooser, sometimes the existing main task.
+Explicit `--user 999` starts still landed on the chooser.
+Tapping the Clone entry in the chooser reliably opened the twin account.
+
+Mute dialog, captured incidentally.
+A long-press on a chat list row opened a mute dialog titled "Mute message notifications".
+Options are radio buttons 8 hours, 1 week, Always, in `single_selection_options_radio_group`.
+Buttons are reversed versus the delete dialog: button1 OK, button2 Cancel.
+The dialog was cancelled without muting.
 
 ## Not captured
 
-Sending a text message, including the non-empty compose state.
+Removing a reaction by tapping it again.
+The plus button full emoji picker from the reaction pill.
+A delivered-but-unread Message Info screen with a Delivered section.
 Sending or playing any media beyond reading one existing voice note row.
+Sending a voice note.
 Payments flows beyond their entry buttons.
 QR code scanning.
 In-app camera capture.
@@ -300,4 +418,30 @@ They are gitignored and are not part of the repo.
 12-new-chat: new chat contact picker.
 13-chat-overflow: in-conversation overflow menu.
 14-emoji-panel: emoji and sticker panel open.
-Screenshots: 01-home.png and 04-chat.png, local only.
+15-keyboard-open: conversation with keyboard open, window shrunk.
+15-chat-text-entered: compose with text, Send button state.
+15-after-send-1 and 15-after-send-2: own message ticks at 1 and 5 seconds.
+16-longpress: selection mode on a message.
+16-selection-overflow: selection mode overflow menu, one-to-one.
+17-reply-compose: quoted reply preview above compose.
+17-reply-typed and 17-reply-sent: reply text entered, reply bubble sent.
+18-delete-dialog and 18-after-delete: delete confirmation and placeholder.
+18-mute-dialog: mute notifications dialog, captured incidentally, cancelled.
+18-cleaned2: self chat after deleting both test messages.
+19-group-chat: group conversation header and subtitle.
+19-group-info: group info screen, one member.
+19-group-sent1, 19-group-sent2, 19-group-sent3: solo group ticks over time.
+20-react-bar: selection mode in group, reaction pill not in dump.
+20-reacted: heart reaction badge ids after reacting.
+21-message-info: solo group message info, empty list.
+22-info-typed: self chat compose with test text.
+23-add-picker and 23-add-search: add member picker and search result.
+23-add-confirm: multi-select state with history toggle.
+23-added: group info with 2 members after adding.
+23-group2-sent: new group message Delivered at 2 seconds.
+24-clone-home and 24-clone-group: twin account home and group opened there.
+24-main-group-read: tick flipped to Read in main account.
+24-message-info-group: group message info with Read by section.
+25-group-clean: group after deleting test messages.
+26-cleaned: self chat after deleting its test message.
+Screenshots: 01-home.png, 04-chat.png, 20-react-bar.png, 20-reacted.png, 21-message-info.png, local only.
