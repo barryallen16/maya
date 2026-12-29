@@ -1,0 +1,121 @@
+[
+  {
+    "id": "yesno-haan-vendaam",
+    "feature": "ConfirmFlow",
+    "utterance": "haan vendaam",
+    "lang": "tanglish",
+    "dialogueBefore": {"awaitingConfirm": "CALL"},
+    "expect": {"decision": "NO"},
+    "source": "base-design §6.3"
+  },
+  {
+    "id": "yesno-yes-no",
+    "feature": "ConfirmFlow",
+    "utterance": "yes no",
+    "lang": "en",
+    "dialogueBefore": {"awaitingConfirm": "CALL"},
+    "expect": {"decision": "NO"},
+    "source": "base-design §6.3"
+  },
+  {
+    "id": "yesno-ok-cancel",
+    "feature": "ConfirmFlow",
+    "utterance": "ok cancel",
+    "lang": "en",
+    "dialogueBefore": {"awaitingConfirm": "MESSAGE_SEND"},
+    "expect": {"decision": "NO"},
+    "source": "base-design §6.3"
+  },
+  {
+    "id": "yesno-seri-illa",
+    "feature": "ConfirmFlow",
+    "utterance": "seri illa",
+    "lang": "tanglish",
+    "dialogueBefore": {"awaitingConfirm": "MESSAGE_SEND"},
+    "expect": {"decision": "NO"},
+    "source": "base-design §6.3"
+  },
+  {
+    "id": "yesno-haan-rising-unclear",
+    "feature": "ConfirmFlow",
+    "utterance": "haan?",
+    "lang": "tanglish",
+    "dialogueBefore": {"awaitingConfirm": "CALL", "risingIntonation": true},
+    "expect": {"decision": "UNCLEAR"},
+    "source": "base-design §6.3"
+  },
+  {
+    "id": "yesno-yes-ok",
+    "feature": "ConfirmFlow",
+    "utterance": "ok seri",
+    "lang": "tanglish",
+    "dialogueBefore": {"awaitingConfirm": "CALL"},
+    "expect": {"decision": "YES"},
+    "source": "base-design §6.3"
+  },
+  {
+    "id": "textans-content-verbatim",
+    "feature": "MESSAGE_SEND",
+    "utterance": "I'm on the way",
+    "lang": "en",
+    "dialogueBefore": {"pendingQuestion": {"slot": "CONTENT", "expected": "TextAns", "askedTurn": 1}},
+    "expect": {"decision": "CONFIRM_EACH", "content": "I'm on the way", "contentIsCommand": false},
+    "source": "base-design §7 DLG-1"
+  },
+  {
+    "id": "textans-message-meena-ask",
+    "feature": "MESSAGE_SEND",
+    "utterance": "message Meena",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "ASK", "slot": "CONTENT"},
+    "source": "base-design §7 DLG-1"
+  },
+  {
+    "id": "noise-empty-transcript",
+    "feature": "NOISE",
+    "utterance": "",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "NOISE"},
+    "source": "base-design §6.3 recovery"
+  },
+  {
+    "id": "noise-filler-only",
+    "feature": "NOISE",
+    "utterance": "um hmm",
+    "lang": "ta",
+    "dialogueBefore": null,
+    "expect": {"decision": "NOISE"},
+    "source": "base-design §6.3 recovery"
+  },
+  {
+    "id": "noise-wrong-script",
+    "feature": "NOISE",
+    "utterance": "\u0627\u0644\u0633\u0644\u0627\u0645",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "NOISE"},
+    "source": "base-design §6.3 recovery"
+  },
+  {
+    "id": "gate-yesno-mixed-vendaam-haan",
+    "feature": "ConfirmFlow",
+    "utterance": "vendaam haan",
+    "lang": "tanglish",
+    "dialogueBefore": {"awaitingConfirm": "CALL"},
+    "expect": {"decision": "NO"},
+    "source": "base-design §6.3",
+    "split": "gate"
+  },
+  {
+    "id": "gate-textans-gate-row",
+    "feature": "MESSAGE_SEND",
+    "utterance": "call me after 6",
+    "lang": "en",
+    "dialogueBefore": {"pendingQuestion": {"slot": "CONTENT", "expected": "TextAns", "askedTurn": 4}},
+    "expect": {"decision": "CONFIRM_EACH", "content": "call me after 6", "contentIsCommand": false},
+    "source": "base-design §7 DLG-1",
+    "split": "gate"
+  }
+]

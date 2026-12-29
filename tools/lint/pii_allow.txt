@@ -1,0 +1,9 @@
+# PRIV-6 PII allowlist: synthetic numeric ranges only (country code included).
+# Each non-comment line is an inclusive range START-END or a prefix form PREFIXxxxx.
+# +91900000xxxx
++919000000000-+919000009999
+# +91440000xxxx
++914400000000-+914400009999
+# Synthetic canonical-JSON golden integers (tools/fixtures/canonical_goldens.json); exact values only.
+123456789012345678901234567890-123456789012345678901234567890
+100000000000000000000-100000000000000000000

@@ -1,0 +1,16 @@
+{
+  "id": "demo_app",
+  "displayName": "Demo App",
+  "packages": ["com.demo.app"],
+  "selectors": { "home_bar": "id:home_bar" },
+  "states": [{ "id": "home", "allOf": [{ "selector": "@home_bar" }] }],
+  "fixtures": ["home"],
+  "flows": [
+    {
+      "id": "open_home",
+      "description": "Open the app home screen.",
+      "steps": [{ "id": "open", "op": "open_app", "expectState": "home" }],
+      "postconditions": [{ "id": "home_shown", "allOf": [{ "selector": "@home_bar" }], "evidence": "screen" }]
+    }
+  ]
+}

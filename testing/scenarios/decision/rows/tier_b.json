@@ -1,0 +1,155 @@
+[
+  {
+    "id": "b1-youtube-play-en",
+    "feature": "MEDIA_PLAY_QUERY",
+    "utterance": "play Kokkarako on YouTube",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH", "app": "youtube"},
+    "source": "base-design §2.1 B1"
+  },
+  {
+    "id": "b2-ytmusic-play-tanglish",
+    "feature": "MEDIA_PLAY_QUERY",
+    "utterance": "YouTube Music-la ilayaraja paattu podu",
+    "lang": "tanglish",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH", "app": "ytmusic"},
+    "source": "base-design §2.1 B2"
+  },
+  {
+    "id": "b2-play-missing-query",
+    "feature": "MEDIA_PLAY_QUERY",
+    "utterance": "play something",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "ASK", "slot": "QUERY"},
+    "source": "base-design §4.5"
+  },
+  {
+    "id": "b3-maps-eta-en",
+    "feature": "NAV_ETA",
+    "utterance": "how long to get to Synthetic Market?",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 B3"
+  },
+  {
+    "id": "b3-maps-home-ta",
+    "feature": "NAV_HOME",
+    "utterance": "வீட்டுக்கு எவ்வளவு நேரம் ஆகும்?",
+    "lang": "ta",
+    "dialogueBefore": {"savedHome": true},
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 B3"
+  },
+  {
+    "id": "b3-maps-directions-hi",
+    "feature": "NAV_DIRECTIONS",
+    "utterance": "Synthetic Market ka rasta batao",
+    "lang": "hi",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 B3"
+  },
+  {
+    "id": "b4-settings-battery",
+    "feature": "SETTINGS_PAGE",
+    "utterance": "open battery settings",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 B4"
+  },
+  {
+    "id": "b4-settings-unknown-page",
+    "feature": "SETTINGS_PAGE",
+    "utterance": "open the quantum settings page",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "UNSUPPORTED"},
+    "source": "base-design §6.3 recovery"
+  },
+  {
+    "id": "b5-whatsapp-call-tanglish",
+    "feature": "WHATSAPP_CALL",
+    "utterance": "Ravi-kku WhatsApp call podu",
+    "lang": "tanglish",
+    "dialogueBefore": null,
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §2.1 B5"
+  },
+  {
+    "id": "b5-whatsapp-call-ambiguous",
+    "feature": "WHATSAPP_CALL",
+    "utterance": "WhatsApp call Synthetic Twin",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "CLARIFY"},
+    "source": "base-design §4.4 ranking"
+  },
+  {
+    "id": "b6-tasks-read",
+    "feature": "TASKS_READ",
+    "utterance": "read my tasks",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 B6"
+  },
+  {
+    "id": "b6-tasks-check-ta",
+    "feature": "TASKS_CHECK",
+    "utterance": "மருந்து வாங்குறதை முடிச்சிட்டேன்",
+    "lang": "ta",
+    "dialogueBefore": {"tasks": ["மருந்து வாங்கு"]},
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §2.1 B6"
+  },
+  {
+    "id": "b7-rapido-fares-en",
+    "feature": "RIDE_FARES",
+    "utterance": "how much is a Rapido to Synthetic Market?",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 B7"
+  },
+  {
+    "id": "b7-rapido-fares-missing-place",
+    "feature": "RIDE_FARES",
+    "utterance": "Rapido fare evlo?",
+    "lang": "tanglish",
+    "dialogueBefore": null,
+    "expect": {"decision": "ASK", "slot": "PLACE_TO"},
+    "source": "base-design §4.5"
+  },
+  {
+    "id": "b8-sos-help-en",
+    "feature": "SOS",
+    "utterance": "help",
+    "lang": "en",
+    "dialogueBefore": {"wakeConfident": true, "caregivers": ["Amma"]},
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "b9-screen-read",
+    "feature": "SCREEN_READ",
+    "utterance": "what's on my screen?",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 B9"
+  },
+  {
+    "id": "b9-screen-tap-five",
+    "feature": "SCREEN_TAP_NUMBER",
+    "utterance": "tap five",
+    "lang": "en",
+    "dialogueBefore": {"numberedOverlay": true},
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 B9"
+  }
+]

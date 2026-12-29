@@ -1,0 +1,16 @@
+{
+  "pages": [
+    { "id": "BATTERY_SAVER", "action": "android.settings.BATTERY_SAVER_SETTINGS" },
+    { "id": "LOCATION", "action": "android.settings.LOCATION_SOURCE_SETTINGS" },
+    { "id": "APPS", "action": "android.settings.APPLICATION_SETTINGS" },
+    { "id": "WIFI", "action": "android.settings.WIFI_SETTINGS" },
+    { "id": "BLUETOOTH", "action": "android.settings.BLUETOOTH_SETTINGS" },
+    { "id": "DISPLAY", "action": "android.settings.DISPLAY_SETTINGS" },
+    { "id": "LANGUAGE", "action": "android.settings.LOCALE_SETTINGS" },
+    { "id": "SECURITY", "action": "android.settings.SECURITY_SETTINGS" },
+    { "id": "HOTSPOT", "action": "android.settings.TETHER_SETTINGS" },
+    { "id": "SOUND", "action": "android.settings.SOUND_SETTINGS" },
+    { "id": "DATE", "action": "android.settings.DATE_SETTINGS" },
+    { "id": "ACCESSIBILITY", "action": "android.settings.ACCESSIBILITY_SETTINGS" }
+  ]
+}

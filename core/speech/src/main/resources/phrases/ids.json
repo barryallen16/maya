@@ -1,0 +1,169 @@
+[
+  {
+    "id": "ANSWER",
+    "args": [
+      "Verbatim"
+    ],
+    "owner": "core:orchestrator"
+  },
+  {
+    "id": "LISTEN_CAP",
+    "args": [],
+    "owner": "core:orchestrator"
+  },
+  {
+    "id": "POLICY_REFUSE_MONEY",
+    "args": [],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_REFUSE_DESTRUCTIVE",
+    "args": [],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_REFUSE_SELF_DISABLE",
+    "args": [],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_REFUSE_NOT_A_CAPABILITY",
+    "args": [],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_REFUSE_NEGATED",
+    "args": [],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_REFUSE_UNGROUNDED",
+    "args": [],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_REFUSE_NOT_SHIPPED",
+    "args": [],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_REFUSE_NOT_INSTALLED",
+    "args": [
+      "Name"
+    ],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_REFUSE_NEEDS_GRANT",
+    "args": [
+      "Name"
+    ],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_REFUSE_NO_NETWORK",
+    "args": [],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_REFUSE_LOCKED",
+    "args": [],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_ASK_SLOT",
+    "args": [
+      "Name"
+    ],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_ASK_HEARD_NOT_FOUND",
+    "args": [
+      "Name",
+      "Verbatim"
+    ],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_CLARIFY_CHOICE",
+    "args": [
+      "Name",
+      "Num"
+    ],
+    "owner": "policy"
+  },
+  {
+    "id": "POLICY_CONFIRM_GENERIC",
+    "args": [
+      "Name"
+    ],
+    "owner": "policy"
+  },
+  {
+    "id": "DIALOGUE_ANSWER_REASK",
+    "args": [],
+    "owner": "core:dialogue"
+  },
+  {
+    "id": "DIALOGUE_CANCELLED",
+    "args": [],
+    "owner": "core:dialogue"
+  },
+  {
+    "id": "DIALOGUE_ASK_LIMIT",
+    "args": [
+      "Name"
+    ],
+    "owner": "core:dialogue"
+  },
+  {
+    "id": "CONFIRM_FLOW",
+    "args": [
+      "Step"
+    ],
+    "owner": "core:flow"
+  },
+  {
+    "id": "FLOW_ASK",
+    "args": [
+      "Step"
+    ],
+    "owner": "core:flow"
+  },
+  {
+    "id": "FLOW_PICK",
+    "args": [
+      "Step"
+    ],
+    "owner": "core:flow"
+  },
+  {
+    "id": "CONFIRM_AGENT",
+    "args": [
+      "State"
+    ],
+    "owner": "core:flow"
+  },
+  {
+    "id": "FLOW_DONE",
+    "args": [
+      "Flow"
+    ],
+    "owner": "core:orchestrator"
+  },
+  {
+    "id": "FLOW_FAILED",
+    "args": [
+      "Reason"
+    ],
+    "owner": "core:orchestrator"
+  },
+  {
+    "id": "FLOW_DENIED",
+    "args": [
+      "Reason"
+    ],
+    "owner": "core:orchestrator"
+  }
+]

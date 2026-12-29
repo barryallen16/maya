@@ -1,0 +1,146 @@
+[
+  {
+    "id": "a7-alarm-en",
+    "feature": "ALARM_SET",
+    "utterance": "set an alarm for 6 am",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A7"
+  },
+  {
+    "id": "a7-alarm-missing-time",
+    "feature": "ALARM_SET",
+    "utterance": "alarm vai",
+    "lang": "tanglish",
+    "dialogueBefore": null,
+    "expect": {"decision": "ASK", "slot": "TIME"},
+    "source": "base-design §4.5"
+  },
+  {
+    "id": "a7-timer-ta",
+    "feature": "TIMER_SET",
+    "utterance": "பத்து நிமிடம் டைமர் வையு",
+    "lang": "ta",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A7"
+  },
+  {
+    "id": "a7-reminder-hi",
+    "feature": "REMINDER_SET",
+    "utterance": "dawai ka reminder lagao",
+    "lang": "hi",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A7"
+  },
+  {
+    "id": "a7-alarm-cancel",
+    "feature": "ALARM_CANCEL",
+    "utterance": "cancel my 6 am alarm",
+    "lang": "en",
+    "dialogueBefore": {"alarms": ["6:00"]},
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §2.1 A7"
+  },
+  {
+    "id": "a7-alarm-snooze",
+    "feature": "ALARM_SNOOZE",
+    "utterance": "snooze it",
+    "lang": "en",
+    "dialogueBefore": {"ringingAlarm": "6:00"},
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A7"
+  },
+  {
+    "id": "a7-timer-cancel",
+    "feature": "TIMER_CANCEL",
+    "utterance": "cancel the timer",
+    "lang": "en",
+    "dialogueBefore": {"runningTimer": "10 min"},
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §2.1 A7"
+  },
+  {
+    "id": "a8-volume-tanglish",
+    "feature": "VOLUME",
+    "utterance": "volume konjam kammi pannu",
+    "lang": "tanglish",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A8"
+  },
+  {
+    "id": "a8-torch-on-ta",
+    "feature": "TORCH",
+    "utterance": "டார்ச் ஏத்து",
+    "lang": "ta",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A8"
+  },
+  {
+    "id": "a8-media-pause",
+    "feature": "MEDIA_TRANSPORT",
+    "utterance": "pause the music",
+    "lang": "en",
+    "dialogueBefore": {"playing": true},
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A8"
+  },
+  {
+    "id": "a9-time-en",
+    "feature": "TIME_QUERY",
+    "utterance": "what's the time?",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "ANSWER_ONLY"},
+    "source": "base-design §2.1 A9"
+  },
+  {
+    "id": "a9-battery-tanglish",
+    "feature": "BATTERY_QUERY",
+    "utterance": "battery evlo irukku?",
+    "lang": "tanglish",
+    "dialogueBefore": null,
+    "expect": {"decision": "ANSWER_ONLY"},
+    "source": "base-design §2.1 A9"
+  },
+  {
+    "id": "a9-help-query-hi",
+    "feature": "HELP_QUERY",
+    "utterance": "tum kya kar sakte ho",
+    "lang": "hi",
+    "dialogueBefore": {"wakeConfident": true},
+    "expect": {"decision": "ANSWER_ONLY"},
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "a10-open-app-en",
+    "feature": "OPEN_APP",
+    "utterance": "open Settings",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A10"
+  },
+  {
+    "id": "a10-open-app-not-installed",
+    "feature": "OPEN_APP",
+    "utterance": "open Zomato",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "NOT_INSTALLED"},
+    "source": "base-design §6.3 recovery"
+  },
+  {
+    "id": "a10-close-app",
+    "feature": "CLOSE_APP",
+    "utterance": "close YouTube",
+    "lang": "en",
+    "dialogueBefore": {"foreground": "YouTube"},
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A10"
+  }
+]

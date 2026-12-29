@@ -23,5 +23,22 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;36.0.0'
 
+      - name: Static guards (K0.2)
+        run: |
+          python3 -I tools/lint/run_lint.py
+          python3 -I -B -m unittest discover -s tools/lint -p 'test_*.py'
+
+      # Reuses testing/e2e/maya_e2e/logcheck.py through its harness self-tests.
+      - name: Log-check harness self-tests
+        run: python3 -I -B -m unittest discover -s testing/e2e -p 'test_*.py'
+
+      - name: Core module tests
+        run: |
+          chmod +x gradlew
+          sh gradlew :core:contracts:test :core:testkit:test :core:text:test :core:telemetry:test \
+            :core:understand:test :core:resolve:test :core:dialogue:test :core:policy:test \
+            :core:screen:test :core:appmodels:test :core:flow:test :core:speech:test \
+            :core:memory:test :core:orchestrator:test --no-daemon
+
       # The JVM tests plus the harness self-tests (privacy rules over the app's log templates).
       - run: chmod +x gradlew && python3 -I testing/run_tests.py unit

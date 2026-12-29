@@ -1,0 +1,400 @@
+{
+  "slots": [
+    "RECIPIENT",
+    "CONTENT",
+    "NUMBER",
+    "TIME",
+    "DURATION",
+    "REPEAT_DAYS",
+    "REMINDER_TEXT",
+    "APP",
+    "QUERY",
+    "PAGE",
+    "TASK_LIST",
+    "TASK_ITEM",
+    "PLACE_FROM",
+    "PLACE_TO",
+    "CHANNEL",
+    "LEVEL",
+    "DIRECTION",
+    "MODE",
+    "CHOICE",
+    "FACT",
+    "PAYMENT",
+    "RIDE_CATEGORY"
+  ],
+  "intents": [
+    {
+      "id": "CALL",
+      "risk": "CONFIRM_EACH",
+      "tier": "A",
+      "requiredSlots": [["RECIPIENT", "NUMBER"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "CALL_ANSWER",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "CALL_DECLINE",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "CALL_END",
+      "risk": "NONE",
+      "riskWhenSpeakerOn": "CONFIRM_EACH",
+      "tier": "A",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "CALL_SPEAKER",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [["DIRECTION"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "MESSAGE_SEND",
+      "risk": "CONFIRM_EACH",
+      "tier": "A",
+      "requiredSlots": [["RECIPIENT", "NUMBER"], ["CONTENT"]],
+      "optionalSlots": ["CHANNEL"]
+    },
+    {
+      "id": "MESSAGE_READ",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "MESSAGE_REPLY",
+      "risk": "CONFIRM_EACH",
+      "tier": "A",
+      "requiredSlots": [["CONTENT"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "ALARM_SET",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [["TIME"]],
+      "optionalSlots": ["REPEAT_DAYS"]
+    },
+    {
+      "id": "TIMER_SET",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [["DURATION"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "REMINDER_SET",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [["TIME", "DURATION"], ["REMINDER_TEXT"]],
+      "optionalSlots": ["REPEAT_DAYS"]
+    },
+    {
+      "id": "ALARM_DISMISS",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "ALARM_SNOOZE",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "TIMER_CANCEL",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "ALARM_CANCEL",
+      "risk": "CONFIRM_EACH",
+      "tier": "A",
+      "requiredSlots": [["TIME"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "MEDIA_TRANSPORT",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "VOLUME",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [["DIRECTION", "LEVEL"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "TORCH",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [["DIRECTION"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "TIME",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "DATE",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "BATTERY",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "HELP_QUERY",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "ANSWER_ONLY",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "TEACH",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [["FACT"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "FORGET_FACT",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [["FACT"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "OPEN_APP",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [["APP"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "CLOSE_APP",
+      "risk": "NONE",
+      "tier": "A",
+      "requiredSlots": [["APP"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "MEDIA_PLAY_QUERY",
+      "risk": "NONE",
+      "tier": "B",
+      "requiredSlots": [["QUERY"]],
+      "optionalSlots": ["APP"]
+    },
+    {
+      "id": "NAV_ETA",
+      "risk": "NONE",
+      "tier": "B",
+      "requiredSlots": [["PLACE_TO"]],
+      "optionalSlots": ["PLACE_FROM"]
+    },
+    {
+      "id": "NAV_DIRECTIONS",
+      "risk": "NONE",
+      "tier": "B",
+      "requiredSlots": [["PLACE_TO"]],
+      "optionalSlots": ["PLACE_FROM"]
+    },
+    {
+      "id": "NAV_HOME",
+      "risk": "NONE",
+      "tier": "B",
+      "requiredSlots": [["PLACE_TO"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "WHATSAPP_CALL",
+      "risk": "CONFIRM_EACH",
+      "tier": "B",
+      "requiredSlots": [["RECIPIENT"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "TASKS_CHECK",
+      "risk": "CONFIRM_EACH",
+      "tier": "B",
+      "requiredSlots": [["TASK_ITEM"]],
+      "optionalSlots": ["TASK_LIST"]
+    },
+    {
+      "id": "TASKS_READ",
+      "risk": "NONE",
+      "tier": "B",
+      "requiredSlots": [],
+      "optionalSlots": ["TASK_LIST"]
+    },
+    {
+      "id": "RIDE_FARES",
+      "risk": "NONE",
+      "tier": "B",
+      "requiredSlots": [["PLACE_TO"]],
+      "optionalSlots": ["PLACE_FROM"]
+    },
+    {
+      "id": "SETTINGS_PAGE",
+      "risk": "NONE",
+      "tier": "B",
+      "requiredSlots": [["PAGE"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "SOS",
+      "risk": "CONFIRM_EACH",
+      "tier": "B",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "SCREEN_READ",
+      "risk": "NONE",
+      "tier": "B",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "SCREEN_NUMBERS",
+      "risk": "NONE",
+      "tier": "B",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "SCREEN_TAP_NUMBER",
+      "risk": "NONE",
+      "tier": "B",
+      "requiredSlots": [["CHOICE"]],
+      "optionalSlots": []
+    },
+    {
+      "id": "RIDE_BOOK",
+      "risk": "CONFIRM_EACH",
+      "tier": "C",
+      "requiredSlots": [["RIDE_CATEGORY"]],
+      "optionalSlots": ["PAYMENT", "PLACE_FROM", "PLACE_TO"]
+    },
+    {
+      "id": "FOOD_CART",
+      "risk": "CONFIRM_EACH",
+      "tier": "C",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "MAPS_START",
+      "risk": "CONFIRM_EACH",
+      "tier": "C",
+      "requiredSlots": [],
+      "optionalSlots": ["PLACE_FROM", "PLACE_TO"]
+    },
+    {
+      "id": "CONNECTIVITY_TOGGLE",
+      "risk": "CONFIRM_EACH",
+      "tier": "C",
+      "requiredSlots": [],
+      "optionalSlots": ["MODE"]
+    },
+    {
+      "id": "IG_DM",
+      "risk": "CONFIRM_EACH",
+      "tier": "C",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "METRO_TICKET",
+      "risk": "CONFIRM_EACH",
+      "tier": "C",
+      "requiredSlots": [],
+      "optionalSlots": ["PLACE_FROM", "PLACE_TO"]
+    },
+    {
+      "id": "WA_MEDIA_SEND",
+      "risk": "CONFIRM_EACH",
+      "tier": "C",
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "PAYMENT",
+      "risk": "REFUSE",
+      "tier": null,
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "PURCHASE",
+      "risk": "REFUSE",
+      "tier": null,
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "UNINSTALL",
+      "risk": "REFUSE",
+      "tier": null,
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "DELETE",
+      "risk": "REFUSE",
+      "tier": null,
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "RESET",
+      "risk": "REFUSE",
+      "tier": null,
+      "requiredSlots": [],
+      "optionalSlots": []
+    },
+    {
+      "id": "SELF_DISABLE",
+      "risk": "REFUSE",
+      "tier": null,
+      "requiredSlots": [],
+      "optionalSlots": []
+    }
+  ]
+}

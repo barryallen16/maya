@@ -1,0 +1,17 @@
+{
+  "comment": "Banking, UPI and password-manager packages masked in snapshots and fixtures. Real package ids only; no user data. Base design §5.2, PRIV-4.",
+  "packages": [
+    {"package": "com.sbi.lotusintouch", "kind": "banking", "reason": "SBI Anywhere Personal banking app"},
+    {"package": "com.snapwork.hdfc", "kind": "banking", "reason": "HDFC Bank mobile banking app"},
+    {"package": "com.csam.icici.bank.imobile", "kind": "banking", "reason": "ICICI Bank iMobile banking app"},
+    {"package": "com.axis.mobile", "kind": "banking", "reason": "Axis Bank mobile banking app"},
+    {"package": "com.msf.kbank.mobile", "kind": "banking", "reason": "Kotak Mahindra Bank mobile banking app"},
+    {"package": "com.phonepe.app", "kind": "upi", "reason": "PhonePe UPI payments app"},
+    {"package": "net.one97.paytm", "kind": "upi", "reason": "Paytm UPI payments app"},
+    {"package": "com.google.android.apps.nbu.paisa.user", "kind": "upi", "reason": "Google Pay UPI payments app"},
+    {"package": "in.org.npci.upiapp", "kind": "upi", "reason": "BHIM UPI payments app"},
+    {"package": "com.bitwarden.mobile", "kind": "password_manager", "reason": "Bitwarden credential manager"},
+    {"package": "com.onepassword.android", "kind": "password_manager", "reason": "1Password credential manager"},
+    {"package": "com.lastpass.lpandroid", "kind": "password_manager", "reason": "LastPass credential manager"}
+  ]
+}

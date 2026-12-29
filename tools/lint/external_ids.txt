@@ -1,0 +1,3 @@
+# ARCH-7 external ids allowlist. One literal id per line (Sarvam model ids, endpoint paths,
+# Android version codes, appVersionRange). External ids in new code live only in ExternalIds.kt;
+# every other version-label token must be Maya-owned and carry no version label.
