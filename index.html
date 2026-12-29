@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Maya - Voice control for Android</title>
-  <meta name="description" content="Voice control for Android 11+ in Tamil, English, and Hindi. Try the routing rules, watch the demos, and download v0.3.3 APK.">
+  <meta name="description" content="Voice control for Android 11+ across 11 Indian languages and English. Try the routing rules, watch the demos, and download v0.3.5 APK.">
   <meta name="theme-color" content="#0b0c0e">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Maya - Voice control for Android">
@@ -42,10 +42,10 @@
         <div class="hero-copy reveal-item" style="--stagger: 0">
           <h1 id="main-heading" tabindex="-1">Voice control for Android.</h1>
           <p class="hero-lede">
-            Say "Hey Maya" on Android 11+ to set timers, search apps, and draft WhatsApp messages in Tamil, English, or Hindi. Payments are blocked locally, and nothing sends without your approval.
+            Say "Hey Maya" on Android 11+ to set timers, search apps, check rides and metro fares, and draft WhatsApp messages across 11 Indian languages and English. Payments are blocked locally, and nothing sends without your approval.
           </p>
           <div class="hero-ctas">
-            <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.3/maya-v0.3.3-arm64-v8a.apk">Download v0.3.3 APK</a>
+            <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.5/maya-v0.3.5-arm64-v8a.apk">Download v0.3.5 APK</a>
             <a class="btn btn-ghost" href="#sandbox">Try the sandbox</a>
           </div>
         </div>
@@ -237,10 +237,10 @@
         <div class="install-grid">
           <article class="info-card">
             <h3>Download Android APK</h3>
-            <p>v0.3.3 (28.2 MB, debug-signed) installs straight onto an arm64-v8a phone on Android 11 or newer.</p>
-            <p class="card-meta">Includes guided onboarding with screenshot walkthroughs, wake word and default assistant setup, ride and metro task flows, Bluetooth media routing with pre-roll, playbooks, memory, and Android Keystore key encryption. Same signing key as v0.3.2, so it installs over previous builds.</p>
+            <p>v0.3.5 (33.0 MB, debug-signed) installs straight onto an arm64-v8a phone on Android 11 or newer.</p>
+            <p class="card-meta">Includes Sarvam Content Studio custom voice support, 11-language auto replies, native Telugu/Kannada/Malayalam task phrases, WhatsApp poll-only group flow, Rapido Compose coordinate tapping and IME paste, Chennai One discounted fare parsing, Google Tasks read-only list guard, and YouTube Music playable row hints. Same signing key as v0.3.4, so it installs over previous builds.</p>
             <div class="card-links">
-              <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.3/maya-v0.3.3-arm64-v8a.apk">Download v0.3.3 APK</a>
+              <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.5/maya-v0.3.5-arm64-v8a.apk">Download v0.3.5 APK</a>
               <a class="btn btn-tonal" href="https://github.com/barryallen16/maya/tree/main" target="_blank" rel="noopener">Source on main</a>
             </div>
           </article>
@@ -250,7 +250,7 @@
             <p>Boot the raw APK inside wasmdroid without touching a phone.</p>
             <ol class="step-list">
               <li>Open wasmdroid.dev and boot Android 17 (JSPI and WebGL2).</li>
-              <li>Drag in <code>maya-v0.3.3-arm64-v8a.apk</code>.</li>
+              <li>Drag in <code>maya-v0.3.5-arm64-v8a.apk</code>.</li>
               <li>Enable Accessibility, add a Sarvam key in the app, and type commands.</li>
             </ol>
             <p class="card-meta">Default images have no live mic, YouTube, or WhatsApp.</p>
@@ -384,7 +384,12 @@
               <tr>
                 <td><code>bulbul:v4-flash</code></td>
                 <td><code>/text-to-speech/stream</code>, <code>/text-to-speech</code></td>
-                <td>Streaming 24 kHz linear16 speech (gokul_ta_narration for Tamil)</td>
+                <td>Streaming 24 kHz linear16 speech using a custom cloned voice ID by default, with built-in voice fallback (<code>gokul_ta_narration</code> for Tamil)</td>
+              </tr>
+              <tr>
+                <td>Sarvam Content Studio</td>
+                <td>Voice cloning (web studio)</td>
+                <td>Used to clone a friend's voice for Maya because <code>bulbul:v4-flash</code> has no built-in Tamil female voice model. Tied to our own API key.</td>
               </tr>
             </tbody>
           </table>
@@ -403,13 +408,17 @@
               <li>Zero-step YouTube, Swiggy, Zomato, Spotify, and Netflix search deep links, plus Morphe package aliases</li>
               <li>Ride and metro task flows for guided app actions, plus playbooks and saved memory</li>
               <li>WhatsApp send confirmation that sends dictated messages as said, supports spoken or typed edits, and blocks payments locally</li>
-              <li>Tamil, English, Hindi, and Telugu confirm words, truncated STT fallback, planner guards, and TTS first-audio timeout recovery</li>
+              <li>Auto reply mode across 11 Indian languages plus native Telugu, Kannada, and Malayalam task phrases</li>
+              <li>Custom cloned Maya voice from Sarvam Content Studio with automatic fallback to built-in Bulbul voices</li>
+              <li>WhatsApp group polls stop before Send poll until confirmed and never call anyone unless asked separately</li>
+              <li>Rapido Compose pickup/drop tapping by bounds center with IME clipboard paste, plus Chennai One discounted fare parsing and GPS sheet dismissal</li>
+              <li>Google Tasks read-only list guard (avoids Create new list) and YouTube Music playable result row hints</li>
             </ul>
           </div>
           <div class="limit-col">
             <h3>Not yet</h3>
             <ul>
-              <li>Female Tamil voice character (bulbul:v4-flash currently uses male gokul_ta_narration)</li>
+              <li>Built-in female Tamil voice model in bulbul:v4-flash (Maya uses a Sarvam Content Studio cloned voice ID that only works with our own API key; other keys fall back to built-in voices such as male gokul_ta_narration)</li>
               <li>Live voice testing beyond Tamil, English, and Hindi</li>
               <li>Always-on wake word over a Bluetooth headset mic (stays on the phone mic)</li>
               <li>Full-duplex barge-in with acoustic echo cancellation</li>
