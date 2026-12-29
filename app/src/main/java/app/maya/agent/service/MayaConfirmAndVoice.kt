@@ -136,6 +136,23 @@ internal fun MayaService.runStartShoppingOrder(action: FlowAction.StartShoppingO
     return turn
 }
 
+internal fun MayaService.runNavigatePlace(action: FlowAction.NavigatePlace, ctx: TurnContext): Turn {
+    flowState = FlowState.Idle
+    if (!ensureUnlocked()) {
+        resetFlow()
+        return lockedTurn()
+    }
+    val ok = performDeviceStep(PlanStep.Navigate(action.place))
+    if (!ok) {
+        speakBlocking(ctx.apiKey, "Could not start navigation to ${action.place}.", fallbackTone = AudioIO.Tone.ERROR)
+        return Turn(LoopResult("execute_failed", 0, "Navigation failed"), "flow", spoken = true)
+    }
+    val msg = "Starting navigation to ${action.place}."
+    speakBlocking(ctx.apiKey, msg)
+    session.updateContext(outcome = msg)
+    return Turn(LoopResult("done", 1, msg), "flow", spoken = true, followUp = true)
+}
+
 /**
  * Contact names an answer may mean, for the conversation flow: the strong matches only, so
  * "Akka" with two close contacts asks which one, and a clear name resolves at once.

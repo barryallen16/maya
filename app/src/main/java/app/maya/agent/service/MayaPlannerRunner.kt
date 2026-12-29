@@ -15,6 +15,7 @@ import app.maya.agent.core.ContactMatch
 import app.maya.agent.core.ContactResolver
 import app.maya.agent.core.ConversationFlow
 import app.maya.agent.core.DeepLinks
+import app.maya.agent.core.LinkAction
 import app.maya.agent.core.IntentSpec
 import app.maya.agent.core.DirectCommands
 import app.maya.agent.core.FlowState
@@ -412,6 +413,19 @@ internal fun MayaService.runPlan(
             if (openAppLink(step)) {
                 linkOpened = step
                 done++
+                if (step.packageName == DeepLinks.MAPS && step.action == LinkAction.SEARCH) {
+                    waitForPackage(DeepLinks.MAPS, 4_000L)
+                    val tree = exec.captureScreen().tree
+                    val options = extractMapPlaces(tree.nodes.map { promptSafeLabel(it.label) })
+                    if (options.isNotEmpty()) {
+                        val numbered = options.mapIndexed { idx, place -> "${idx + 1}) $place" }.joinToString(", ")
+                        val spoken = "Found: $numbered. Which one should I navigate to?"
+                        flowState = FlowState.PickingPlace(options)
+                        session.recordMaya(spoken)
+                        speakBlocking(apiKey, spoken)
+                        return PlanOutcome(LoopResult("ask", done, spoken), null)
+                    }
+                }
                 continue
             }
             // The link did not resolve or the app did not come up: open the app and let the screen agent search.
@@ -593,6 +607,40 @@ private val SYSTEM_UI_NOISE = Regex(
     "^(?:display brightness|brightness|network speed|wi-?fi|bluetooth|battery|charging|sim ?[12]?|phone signal|airplane|hotspot|do not disturb|dnd|flashlight|torch|auto[- ]?rotate|location|nfc|cast|dark mode|mute|ring|vibrate|clear all|manage|settings)$",
     RegexOption.IGNORE_CASE,
 )
+
+private val MAPS_CHROME_LABELS = setOf(
+    "explore", "go", "saved", "contribute", "updates", "search here", "directions",
+    "start", "call", "save", "share", "filters", "open now", "top rated", "you",
+    "more filters", "list view", "map view", "re-center", "layers", "back", "clear",
+)
+
+private fun extractMapPlaces(rawLabels: List<String>): List<String> {
+    val cleaned = rawLabels
+        .map { it.trim().replace(Regex("\\s+"), " ") }
+        .filter { label ->
+            label.length in 3..80 &&
+                label.lowercase() !in MAPS_CHROME_LABELS &&
+                !label.startsWith("search ", ignoreCase = true) &&
+                !label.equals("google maps", ignoreCase = true) &&
+                !label.all { it.isDigit() || it == '.' || it == ',' || it == ':' }
+        }
+        .distinct()
+    val places = ArrayList<String>()
+    var i = 0
+    while (i < cleaned.size && places.size < 3) {
+        val title = cleaned[i]
+        val next = cleaned.getOrNull(i + 1)
+        val isSnippet = next != null && Regex("\\b(?:km|m|min|stars?|rating)\\b|★", RegexOption.IGNORE_CASE).containsMatchIn(next)
+        if (isSnippet) {
+            places.add("$title, $next")
+            i += 2
+        } else {
+            places.add(title)
+            i += 1
+        }
+    }
+    return places
+}
 
 private fun isSystemUiNoise(label: String): Boolean {
     val clean = label.trim()

@@ -31,6 +31,10 @@ sealed class FlowState {
     ) : FlowState() {
         enum class Stage { COLLECTING, PICK_APP, CONFIRM_FALLBACK }
     }
+    data class PickingPlace(
+        val options: List<String>,
+        val clarifyLeft: Int = ConversationFlow.DEFAULT_CLARIFY_LEFT,
+    ) : FlowState()
 }
 
 /** What to do with the latest utterance, decided without a model call. */
@@ -39,6 +43,7 @@ sealed class FlowAction {
     data class Ask(val nextState: FlowState, val question: String) : FlowAction()
     data class RunMessage(val contact: String, val draft: String, val app: String = "whatsapp") : FlowAction()
     data class StartShoppingOrder(val items: List<String>, val appPackage: String, val category: String) : FlowAction()
+    data class NavigatePlace(val place: String) : FlowAction()
     data class Plan(val utterance: String) : FlowAction()
     data class NeedsInput(val question: String) : FlowAction()
 }
@@ -431,6 +436,33 @@ object ConversationFlow {
         return false
     }
 
+    private val ORDINAL_FIRST = setOf("first", "1", "one", "முதல்", "पहला", "మొదటి")
+    private val ORDINAL_SECOND = setOf("second", "2", "two", "ரெண்டாவது", "दूसरा", "రెండో")
+    private val ORDINAL_THIRD = setOf("third", "3", "three", "மூணாவது", "तीसरा", "మూడో")
+
+    fun advance(state: FlowState.PickingPlace, utterance: String): FlowAction {
+        val clean = utterance.trim()
+        if (isCancelOrStop(clean)) return FlowAction.CancelAndReset
+        val tokens = tokenize(clean)
+        val ordinalIndex = when {
+            tokens.any { it in ORDINAL_FIRST } -> 0
+            tokens.any { it in ORDINAL_SECOND } -> 1
+            tokens.any { it in ORDINAL_THIRD } -> 2
+            else -> -1
+        }
+        val byOrdinal = if (ordinalIndex >= 0) state.options.getOrNull(ordinalIndex) else null
+        if (byOrdinal != null) return FlowAction.NavigatePlace(byOrdinal)
+        val bestMatch = state.options
+            .map { option -> option to ContactResolver.score(clean, option) }
+            .filter { it.second >= 0.65 }
+            .maxByOrNull { it.second }
+            ?.first
+        if (bestMatch != null) return FlowAction.NavigatePlace(bestMatch)
+        val q = "Which one should I navigate to?"
+        return if (state.clarifyLeft <= 0) FlowAction.NeedsInput(q)
+        else FlowAction.Ask(state.copy(clarifyLeft = state.clarifyLeft - 1), q)
+    }
+
     fun needsContactMatch(state: FlowState, utterance: String): Boolean {
         return when (state) {
             is FlowState.DraftingMessage -> state.contact == null
@@ -438,7 +470,7 @@ object ConversationFlow {
                 val lower = normalize(utterance)
                 SWITCH_CONTACT_CUES.any { lower.contains(it) }
             }
-            is FlowState.ShoppingList -> false
+            is FlowState.ShoppingList, is FlowState.PickingPlace -> false
             FlowState.Idle, is FlowState.ClarifyingPlan -> true
         }
     }
@@ -468,6 +500,7 @@ object ConversationFlow {
             is FlowState.EditingDraft -> reduceEditingDraft(state, clean, matchedContacts)
             is FlowState.DraftingMessage -> reduceDraftingMessage(state, clean, matchedContacts)
             is FlowState.ShoppingList -> advance(state, clean)
+            is FlowState.PickingPlace -> advance(state, clean)
         }
     }
 

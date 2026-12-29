@@ -288,4 +288,23 @@ class ConversationFlowTest {
             assertEquals(phrase, FlowState.ShoppingList.Stage.PICK_APP, (action.nextState as FlowState.ShoppingList).stage)
         }
     }
+
+    @Test
+    fun picksPlaceByOrdinalOrNameInEnTaHiTe() {
+        val state = FlowState.PickingPlace(
+            options = listOf("Indian Oil Petrol Bunk", "HP Petrol Pump", "Shell Station"),
+        )
+        for (first in listOf("first one", "1", "one", "முதல்", "पहला", "మొదటి")) {
+            assertEquals(FlowAction.NavigatePlace("Indian Oil Petrol Bunk"), ConversationFlow.advance(state, first))
+        }
+        for (second in listOf("second", "2", "two", "ரெண்டாவது", "दूसरा", "రెండో")) {
+            assertEquals(FlowAction.NavigatePlace("HP Petrol Pump"), ConversationFlow.advance(state, second))
+        }
+        for (third in listOf("third", "3", "three", "மூணாவது", "तीसरा", "మూడో")) {
+            assertEquals(FlowAction.NavigatePlace("Shell Station"), ConversationFlow.advance(state, third))
+        }
+        assertEquals(FlowAction.NavigatePlace("Shell Station"), ConversationFlow.advance(state, "Shell"))
+        assertEquals(FlowAction.CancelAndReset, ConversationFlow.advance(state, "cancel"))
+        assertTrue(ConversationFlow.advance(state, "something unrelated") is FlowAction.Ask)
+    }
 }
