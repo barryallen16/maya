@@ -1920,4 +1920,83 @@ class AgentLoopTest {
         assertTrue(runtime.lastUserPrompt.contains("[truncated: 3 items hidden]\n</screen_content>"))
         assertTrue(runtime.lastUserPrompt.endsWith("</screen_content>"))
     }
+
+    @Test
+    fun blocksSwiggyExtraAddWhenAlreadyInCartUnlessMultiQtyRequested() {
+        val addBtn = ScreenNode(1, "in.swiggy.android", "Add button", "Button", null, Bounds(0, 200, 300, 280), true, false, false)
+        val cartBar = ScreenNode(2, "in.swiggy.android", "1 item \u2022 \u20b9350", "TextView", null, Bounds(0, 850, 900, 950), true, false, false)
+        val addedBadge = ScreenNode(3, "in.swiggy.android", "added in cart", "TextView", null, Bounds(0, 300, 400, 360), false, false, false)
+        val addMoreBtn = ScreenNode(4, "in.swiggy.android", "Add one more", "Button", null, Bounds(500, 200, 800, 280), true, false, false)
+        val tree = ScreenTree("in.swiggy.android", listOf(addBtn, cartBar, addedBadge, addMoreBtn))
+
+        val singleRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 1", "tap 4", "done Added")),
+        )
+        val singleResult = AgentLoop(singleRuntime, maxSteps = 4).run("add biryani on swiggy")
+        assertEquals("done", singleResult.status)
+        assertTrue(singleRuntime.executed.isEmpty())
+        assertTrue(singleRuntime.lastUserPrompt.contains("ALREADY_IN_CART"))
+
+        val multiRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 4", "done Added 2")),
+        )
+        val multiResult = AgentLoop(multiRuntime, maxSteps = 3).run("add 2 biryanis on swiggy")
+        assertEquals("done", multiResult.status)
+        assertEquals(listOf(Action.Tap(4)), multiRuntime.executed)
+    }
+
+    @Test
+    fun blocksGoogleTasksDeleteListUnlessRequested() {
+        val deleteItem = ScreenNode(
+            1,
+            "com.google.android.apps.tasks",
+            "Delete list",
+            "TextView",
+            "com.google.android.apps.tasks:id/delete_list_option",
+            Bounds(400, 200, 900, 300),
+            true,
+            false,
+            false,
+        )
+        val tree = ScreenTree("com.google.android.apps.tasks", listOf(deleteItem))
+
+        val blockedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Back")),
+        )
+        val blockedResult = AgentLoop(blockedRuntime, maxSteps = 3).run("add milk to tasks")
+        assertEquals("done", blockedResult.status)
+        assertTrue(blockedRuntime.executed.isEmpty())
+        assertTrue(blockedRuntime.lastUserPrompt.contains("DELETE_LIST_BLOCKED"))
+
+        val allowedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Deleted")),
+        )
+        val allowedResult = AgentLoop(allowedRuntime, maxSteps = 3).run("delete this list in tasks")
+        assertEquals("done", allowedResult.status)
+        assertEquals(listOf(Action.Tap(1)), allowedRuntime.executed)
+    }
+
+    @Test
+    fun waitsForGoogleTasksFabOnStepOneCreateGoal() {
+        val tab = ScreenNode(1, "com.google.android.apps.tasks", "My Tasks", "TextView", null, Bounds(0, 100, 300, 160), true, false, false)
+        val more = ScreenNode(2, "com.google.android.apps.tasks", "More options", "ImageButton", "com.google.android.apps.tasks:id/more_options_button", Bounds(800, 100, 900, 160), true, false, false)
+        val row = ScreenNode(3, "com.google.android.apps.tasks", "Buy eggs", "TextView", null, Bounds(0, 250, 900, 320), true, false, false)
+        val fab = ScreenNode(4, "com.google.android.apps.tasks", "Create new task", "ImageButton", "com.google.android.apps.tasks:id/tasks_fab", Bounds(800, 800, 920, 920), true, false, false)
+        val withoutFab = ScreenTree("com.google.android.apps.tasks", listOf(tab, more, row))
+        val withFab = ScreenTree("com.google.android.apps.tasks", listOf(tab, more, row, fab))
+
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(withoutFab, withFab)),
+            modelReplies = ArrayDeque(listOf("done Found fab")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 2, settleMs = 10L).run("add a new task buy milk")
+        assertEquals("done", result.status)
+        assertEquals(1, runtime.modelCalls)
+        assertTrue(runtime.executed.contains(Action.Wait(10L)))
+        assertTrue(runtime.lastUserPrompt.contains("tasks_fab"))
+    }
 }

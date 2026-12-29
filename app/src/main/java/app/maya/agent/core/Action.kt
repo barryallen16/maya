@@ -144,6 +144,38 @@ object PostTapRules {
         return MUSIC_BLOCKED_VIEW_ID_SUFFIXES.any { vid.endsWith(it) }
     }
 
+    fun musicAlreadyPlayingSummary(
+        pkg: String,
+        viewId: String?,
+        label: String,
+        goal: String,
+        playRequest: Boolean,
+        miniPlayerLabels: List<String> = emptyList(),
+    ): String? {
+        if (!playRequest || pkg !in MUSIC_PACKAGES || viewId.isNullOrBlank()) return null
+        val vid = viewId.lowercase()
+        val isMiniChrome = vid.endsWith(":id/mini_player_metadata") ||
+            vid.endsWith(":id/mini_player_play_pause_replay_button")
+        if (!isMiniChrome) return null
+        val allLabels = (listOf(label) + miniPlayerLabels).filter { it.isNotBlank() }
+        val hasPause = allLabels.any { it.contains("pause", ignoreCase = true) }
+        val goalTokens = ContactResolver.normalize(goal)
+            .split(' ')
+            .filter { it.length >= 4 && it !in PLAY_GOAL_STOP_WORDS }
+        val matchingLabel = if (goalTokens.isNotEmpty()) {
+            allLabels.firstOrNull { l ->
+                val norm = ContactResolver.normalize(l)
+                goalTokens.any { token -> norm.contains(token) }
+            }
+        } else {
+            null
+        }
+        if (!hasPause && matchingLabel == null) return null
+        val rawTitle = (matchingLabel ?: label).trim()
+        val cleanTitle = rawTitle.takeIf { it.isNotEmpty() && !it.contains("pause", ignoreCase = true) }
+        return if (cleanTitle != null) "Playing $cleanTitle" else "Playing"
+    }
+
     fun musicAutoCompleteSummary(
         pkg: String,
         viewId: String?,

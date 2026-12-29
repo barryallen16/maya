@@ -7,3 +7,4 @@ packages: com.google.android.apps.tasks
 - Never check off an item until the user confirms they have it or finished it.
 - Tap the circular checkbox (#tasks_item_completed_check) next to the confirmed item only.
 - When creating a new task, once the new title appears in the task list, immediately reply done. Never tap #tasks_fab a second time.
+- If #tasks_fab is missing, wait or go back - never tap list tabs, #more_options_button, or Delete list.

@@ -98,12 +98,14 @@ internal fun MayaService.runScreenAgent(
     var localAbortReason: String? = null
     var lastFailedOpenQuery: String? = null
     var failedOpenStreak = 0
+    var lastTree: ScreenTree? = null
     var liveNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
     val runtime = object : AgentRuntime {
         override fun captureTree(): ScreenTree {
             val prev = liveNodes.values.toList()
             val captured = currentExecutor.captureScreen()
             liveNodes = captured.liveNodes
+            lastTree = captured.tree
             currentExecutor.recycleLiveNodes(prev)
             return captured.tree
         }
@@ -239,9 +241,24 @@ internal fun MayaService.runScreenAgent(
             if (action is Action.Tap && PostTapRules.isBlockedMusicChromeTap(pkg, snapshot?.viewId, effectiveGoal, playRequest)) {
                 val vid = snapshot?.viewId.orEmpty()
                 val label = snapshot?.label.orEmpty()
-                if (playRequest && vid.endsWith(":id/mini_player_play_pause_replay_button") && label.contains("pause", ignoreCase = true)) {
+                val miniLabels = lastTree?.nodes.orEmpty()
+                    .filter { node ->
+                        val nvid = node.viewId?.lowercase().orEmpty()
+                        nvid.endsWith(":id/mini_player_metadata") ||
+                            nvid.endsWith(":id/mini_player_play_pause_replay_button")
+                    }
+                    .map { it.label }
+                val playingSummary = PostTapRules.musicAlreadyPlayingSummary(
+                    pkg = pkg,
+                    viewId = vid,
+                    label = label,
+                    goal = effectiveGoal,
+                    playRequest = playRequest,
+                    miniPlayerLabels = miniLabels,
+                )
+                if (playingSummary != null) {
                     RawLog.log("agent", "music_already_playing vid=$vid")
-                    autoExitResult = LoopResult("done", 1, "Playing")
+                    autoExitResult = LoopResult("done", 1, playingSummary)
                     return true
                 }
                 localAbortReason = "MUSIC_CHROME"

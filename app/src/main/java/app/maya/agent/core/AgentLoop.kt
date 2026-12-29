@@ -63,7 +63,7 @@ class AgentLoop(
             if (runtime.isStopped() || !runtime.isEpochCurrent()) {
                 return LoopResult("stopped", step - 1, "Stopped")
             }
-            val tree = captureReadableTree()
+            val tree = captureReadableTree(cleanGoal, step)
             onEvent("step=$step pkg=${tree.packageName.ifEmpty { "unknown" }} nodes=${tree.nodes.size} masked=${tree.sensitiveMasked}")
             if (tree.sensitiveMasked) {
                 return LoopResult("masked", step - 1, "Paused on sensitive app")
@@ -229,6 +229,22 @@ class AgentLoop(
             ) {
                 onEvent("step=$step self_app_blocked")
                 history.addLast("${describeAction(action)}@app.maya.agent(SELF_APP_BLOCKED)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
+            if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
+                isSwiggyExtraAddBlocked(tree, snapshot, cleanGoal)
+            ) {
+                onEvent("step=$step swiggy_add_blocked")
+                history.addLast("${describeAction(action)}@$SWIGGY_PACKAGE(ALREADY_IN_CART)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
+            if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
+                isGoogleTasksDeleteListBlocked(tree, snapshot, cleanGoal)
+            ) {
+                onEvent("step=$step tasks_delete_list_blocked")
+                history.addLast("${describeAction(action)}@$GOOGLE_TASKS_PACKAGE(DELETE_LIST_BLOCKED)")
                 if (history.size > MAX_HISTORY) history.removeFirst()
                 continue
             }
@@ -524,6 +540,10 @@ class AgentLoop(
             notes.add("Note: You are already inside ${tree.packageName}. Do not emit open again - tap an element, scroll, or reply done.")
         } else if (last?.endsWith("(USE_SCROLL)") == true) {
             notes.add("Note: Do not tap an unlabeled RecyclerView container. Emit scroll down/up or tap a labeled child item.")
+        } else if (last?.endsWith("(ALREADY_IN_CART)") == true) {
+            notes.add("Note: The item is already in the cart. Do NOT tap Add or Add one more again; view cart, proceed, or reply done.")
+        } else if (last?.endsWith("(DELETE_LIST_BLOCKED)") == true) {
+            notes.add("Note: Deleting a list was not requested. Emit back and never tap Delete list or #more_options_button.")
         } else if (last?.endsWith("(WRONG_CHAT_ROW)") == true) {
             val want = expectedContact?.let { " for $it" }.orEmpty()
             notes.add("Note: That chat row does not match the target contact$want. Tap Search, scroll, or emit ask <short question> instead of opening another person's chat.")
@@ -865,11 +885,43 @@ class AgentLoop(
      * whose package never resolves still ends as masked, so the sensitive-app check stays
      * fail-closed.
      */
-    private fun captureReadableTree(): ScreenTree {
+    private fun isSwiggyExtraAddBlocked(tree: ScreenTree, snapshot: ScreenNode?, goal: String): Boolean {
+        if (tree.packageName != SWIGGY_PACKAGE || snapshot == null) return false
+        val label = snapshot.label.lowercase()
+        val isAddTap = label.contains("add button") ||
+            label.contains("add one more") ||
+            label.trim() == "add"
+        if (!isAddTap) return false
+        val alreadyInCart = tree.nodes.any { node ->
+            val t = node.label.lowercase()
+            t.contains("added in cart") ||
+                t.contains("items \u2022 \u20b9") ||
+                t.contains("item \u2022 \u20b9")
+        }
+        if (!alreadyInCart) return false
+        return !SWIGGY_MULTI_QTY_GOAL.containsMatchIn(goal)
+    }
+
+    private fun isGoogleTasksDeleteListBlocked(tree: ScreenTree, snapshot: ScreenNode?, goal: String): Boolean {
+        if (tree.packageName != GOOGLE_TASKS_PACKAGE || snapshot == null) return false
+        val vid = snapshot.viewId?.lowercase().orEmpty()
+        val label = snapshot.label.lowercase()
+        val isDeleteList = vid.endsWith(":id/delete_list_option") || label.trim() == "delete list"
+        if (!isDeleteList) return false
+        return !DELETE_LIST_GOAL.containsMatchIn(goal)
+    }
+
+    private fun isGoogleTasksCreateGoal(tree: ScreenTree, goal: String): Boolean {
+        if (tree.packageName != GOOGLE_TASKS_PACKAGE) return false
+        return GOOGLE_TASKS_CREATE_GOAL.containsMatchIn(goal)
+    }
+
+    private fun captureReadableTree(goal: String = "", step: Int = 0): ScreenTree {
         var tree = runtime.captureTree()
         if (settleMs <= 0L) return tree
         var unknownPolls = 0
         var sparsePolls = 0
+        var fabPolls = 0
         while (!runtime.isStopped() && runtime.isEpochCurrent()) {
             val unknownWindow = tree.sensitiveMasked && tree.packageName.isEmpty()
             val isLoadingPlayer = !tree.sensitiveMasked &&
@@ -877,9 +929,14 @@ class AgentLoop(
                 tree.nodes.size <= 4 &&
                 tree.nodes.any { it.role == "SeekBar" }
             val sparse = !tree.sensitiveMasked && (tree.nodes.size <= SPARSE_NODE_LIMIT || isLoadingPlayer || isBlankAndroidChooser(tree))
+            val missingTasksFab = !tree.sensitiveMasked &&
+                step == 1 &&
+                isGoogleTasksCreateGoal(tree, goal) &&
+                tree.nodes.none { it.viewId?.lowercase()?.endsWith(":id/tasks_fab") == true }
             when {
                 unknownWindow && unknownPolls < UNKNOWN_WINDOW_MAX_POLLS -> unknownPolls++
                 sparse && sparsePolls < SPARSE_MAX_POLLS -> sparsePolls++
+                missingTasksFab && fabPolls < SPARSE_MAX_POLLS -> fabPolls++
                 else -> return tree
             }
             runtime.execute(Action.Wait(settleMs), null)
@@ -966,6 +1023,17 @@ class AgentLoop(
             RegexOption.IGNORE_CASE,
         )
 
+        private const val SWIGGY_PACKAGE = "in.swiggy.android"
+        private val SWIGGY_MULTI_QTY_GOAL = Regex(
+            "\\b([2-9]\\d*|two|three|four|five|six|seven|eight|nine|ten|multiple|couple|another|one more|more than one)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private const val GOOGLE_TASKS_PACKAGE = "com.google.android.apps.tasks"
+        private val DELETE_LIST_GOAL = Regex("\\b(delete|remove)\\b.*\\blist\\b", RegexOption.IGNORE_CASE)
+        private val GOOGLE_TASKS_CREATE_GOAL = Regex(
+            "\\b(add|create|new|make|put|remind)\\b.*\\b(task|tasks|todo|to-do|list|item|reminder)\\b|\\b(add|create|new)\\b",
+            RegexOption.IGNORE_CASE,
+        )
         private val YOUTUBE_PACKAGES = setOf(
             "com.google.android.youtube",
             "app.morphe.android.youtube",

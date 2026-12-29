@@ -115,4 +115,49 @@ class ActionTest {
             ),
         )
     }
+
+    @Test
+    fun musicAlreadyPlayingExitsOnMiniPlayerPauseOrMatchingTitle() {
+        assertEquals(
+            "Playing",
+            PostTapRules.musicAlreadyPlayingSummary(
+                pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+                viewId = "app.morphe.android.apps.youtube.music:id/mini_player_play_pause_replay_button",
+                label = "Pause video",
+                goal = "play something",
+                playRequest = true,
+            ),
+        )
+        assertEquals(
+            "Playing Cinderella Gana",
+            PostTapRules.musicAlreadyPlayingSummary(
+                pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+                viewId = "app.morphe.android.apps.youtube.music:id/mini_player_metadata",
+                label = "Cinderella Gana",
+                goal = "play Cinderella Gana",
+                playRequest = true,
+            ),
+        )
+        assertEquals(
+            "Playing Cinderella Gana",
+            PostTapRules.musicAlreadyPlayingSummary(
+                pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+                viewId = "app.morphe.android.apps.youtube.music:id/mini_player_metadata",
+                label = "Cinderella Gana",
+                goal = "play some track",
+                playRequest = true,
+                miniPlayerLabels = listOf("Pause video"),
+            ),
+        )
+        assertNull(
+            PostTapRules.musicAlreadyPlayingSummary(
+                pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+                viewId = "app.morphe.android.apps.youtube.music:id/mini_player_metadata",
+                label = "Other Song",
+                goal = "play Cinderella Gana",
+                playRequest = true,
+                miniPlayerLabels = listOf("Play video"),
+            ),
+        )
+    }
 }
