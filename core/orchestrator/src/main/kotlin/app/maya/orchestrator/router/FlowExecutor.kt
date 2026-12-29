@@ -28,6 +28,7 @@ import app.maya.contracts.TurnCtx
 import app.maya.flow.DefaultFlowRunner
 import app.maya.flow.DenyReasons
 import app.maya.flow.FailReasons
+import app.maya.flow.FlowLabels
 import app.maya.screen.state.VariantEnvironment
 import app.maya.flow.FlowOutcome
 import app.maya.flow.FlowRuntime
@@ -52,11 +53,11 @@ interface FlowLines {
 /** Default flow phrase ids owned by the flow legs; override at composition when speech registers them. */
 object FlowPhraseIds : FlowLines {
     override fun done(flowId: FlowId): LineSpec =
-        LineSpec(PhraseId("FLOW_DONE"), mapOf("Flow" to LineArg.Name(flowId.v)))
+        LineSpec(PhraseId("FLOW_DONE"), mapOf("Flow" to LineArg.Name(FlowLabels.humanize(flowId.v))))
     override fun failed(reason: FailReason): LineSpec =
-        LineSpec(PhraseId("FLOW_FAILED"), mapOf("Reason" to LineArg.Name(reason.name.lowercase())))
+        LineSpec(PhraseId("FLOW_FAILED"), mapOf("Reason" to LineArg.Name(FlowLabels.failReason(reason))))
     override fun denied(reason: DenyReason): LineSpec =
-        LineSpec(PhraseId("FLOW_DENIED"), mapOf("Reason" to LineArg.Name(reason.name.lowercase())))
+        LineSpec(PhraseId("FLOW_DENIED"), mapOf("Reason" to LineArg.Name(FlowLabels.denyReason(reason))))
 }
 
 /**

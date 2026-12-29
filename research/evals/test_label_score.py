@@ -129,9 +129,10 @@ class AskTest(unittest.TestCase):
     def test_ask_intent_compares_as_intent(self):
         self.assertTrue(label_score.score_record(step("ASK"), step("ASK"))["exact"])
 
-    def test_ask_vs_absent_value_matches(self):
-        # "an Ask matches when the value is absent": gold has no value, pred asks for it.
-        self.assertTrue(label_score.score_record(step("CALL", {"RECIPIENT": "ASK"}), step("CALL"))["slots"])
+    def test_predicted_ask_vs_absent_value_is_a_mismatch(self):
+        # "an Ask matches when the value is absent" is one-directional on the gold side (gold ASK,
+        # predicted absent); predicting an unneeded ask is not a match.
+        self.assertFalse(label_score.score_record(step("CALL", {"RECIPIENT": "ASK"}), step("CALL"))["slots"])
 
     def test_ask_match_against_present_value_is_a_mismatch(self):
         self.assertFalse(label_score.score_record(step("CALL", {"RECIPIENT": "ASK"}), step("CALL", {"RECIPIENT": "Amma"}))["slots"])

@@ -165,5 +165,50 @@
       "Reason"
     ],
     "owner": "core:orchestrator"
+  },
+  {
+    "id": "NOUI_APP_OPENED",
+    "args": [
+      "Name"
+    ],
+    "owner": "platform:noui"
+  },
+  {
+    "id": "NOUI_ALARM_SET",
+    "args": [
+      "Name"
+    ],
+    "owner": "platform:noui"
+  },
+  {
+    "id": "NOUI_TIMER_SET",
+    "args": [
+      "Name"
+    ],
+    "owner": "platform:noui"
+  },
+  {
+    "id": "NOUI_SETTINGS_OPENED",
+    "args": [
+      "Name"
+    ],
+    "owner": "platform:noui"
+  },
+  {
+    "id": "NOUI_TORCH_ON",
+    "args": [],
+    "owner": "platform:noui"
+  },
+  {
+    "id": "NOUI_TORCH_OFF",
+    "args": [],
+    "owner": "platform:noui"
+  },
+  {
+    "id": "NOUI_FAILED",
+    "args": [
+      "Name"
+    ],
+    "owner": "platform:noui"
   }
 ]

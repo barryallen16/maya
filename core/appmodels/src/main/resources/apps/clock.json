@@ -1,0 +1,286 @@
+{
+  "id": "clock",
+  "displayName": "Clock",
+  "packages": [
+    "com.google.android.deskclock",
+    "com.oneplus.deskclock"
+  ],
+  "aliases": [
+    "clock",
+    "alarm",
+    "alarms",
+    "timer",
+    "timers",
+    "stopwatch"
+  ],
+  "selectors": {
+    "tab_alarm": "id:tab_menu_alarm selected:true",
+    "tab_timer": "id:tab_menu_timer selected:true",
+    "tab_stopwatch": "id:tab_menu_stopwatch selected:true",
+    "alarm_recycler": "id:alarm_recycler_view",
+    "alarm_card": "id:alarm_card",
+    "digital_clock": "id:digital_clock",
+    "onoff": "id:onoff",
+    "alarm_time_text": "id:alarm_card >> id:digital_clock",
+    "alarm_onoff_state": "id:alarm_card >> id:onoff",
+    "alarms_fab": "id:fab",
+    "timer_view": "id:timer_view",
+    "timer_background_sel": "id:timer_background",
+    "timer_card": "within:@timer_background_sel >> id:timer_text",
+    "timer_text": "id:timer_text",
+    "timer_play_pause": "id:play_pause_button",
+    "timer_delete": "id:delete_button",
+    "timer_setup_hour": "id:hour_text",
+    "timer_setup_minute": "id:minute_text",
+    "timer_setup_second": "id:second_text",
+    "timer_start_button": "id:timer_start_button",
+    "timer_setup_digit_0": "id:timer_setup_digit_0",
+    "timer_setup_digit_1": "id:timer_setup_digit_1",
+    "timer_setup_digit_2": "id:timer_setup_digit_2",
+    "timer_setup_digit_3": "id:timer_setup_digit_3",
+    "timer_setup_digit_4": "id:timer_setup_digit_4",
+    "timer_setup_digit_5": "id:timer_setup_digit_5",
+    "timer_setup_digit_6": "id:timer_setup_digit_6",
+    "timer_setup_digit_7": "id:timer_setup_digit_7",
+    "timer_setup_digit_8": "id:timer_setup_digit_8",
+    "timer_setup_digit_9": "id:timer_setup_digit_9",
+    "timer_setup_delete": "id:timer_setup_delete",
+    "timer_keypad": "id~:/^timer_setup_digit_/",
+    "stopwatch_time": "id:stopwatch_time_text",
+    "stopwatch_start": "id:start_stop_button text:\"Start\"",
+    "edit_panel": "id:delete_button text:\"Delete\"",
+    "edit_save": "id:save_button text:\"Save\"",
+    "edit_label": "id:label_setting",
+    "edit_ringtone": "id:ringtone_setting",
+    "edit_vibrate": "id:vibrate",
+    "edit_day_button": "id~:/^day_button_/",
+    "alarm_title": "id:action_bar_title",
+    "touch_outside": "id:touch_outside",
+    "fab": "id:fab",
+    "overflow_menu": "id:overflow_action_button",
+    "menu_title": "id:title",
+    "clock_settings_row": "id:title",
+    "timer_rename_input": "id:label_input_field",
+    "timer_rename_ok": "id:button1",
+    "city_name": "id:city_name"
+  },
+  "states": [
+    {
+      "id": "edit_panel",
+      "allOf": [
+        { "selector": "@edit_panel" },
+        { "selector": "@edit_save" }
+      ]
+    },
+    {
+      "id": "timer_setup",
+      "allOf": [
+        { "selector": "@timer_setup_hour" },
+        { "selector": "@timer_setup_minute" },
+        { "selector": "@timer_setup_second" },
+        { "selector": "@timer_start_button" }
+      ]
+    },
+    {
+      "id": "alarms",
+      "allOf": [
+        { "selector": "@tab_alarm" },
+        { "selector": "@alarm_recycler" }
+      ],
+      "noneOf": [
+        { "selector": "@edit_panel" },
+        { "selector": "@timer_setup_hour" }
+      ]
+    },
+    {
+      "id": "timers",
+      "allOf": [
+        { "selector": "@tab_timer" },
+        { "selector": "@timer_view" }
+      ],
+      "noneOf": [
+        { "selector": "@timer_setup_hour" }
+      ]
+    },
+    {
+      "id": "stopwatch",
+      "allOf": [
+        { "selector": "@tab_stopwatch" },
+        { "selector": "@stopwatch_time" }
+      ]
+    }
+  ],
+  "traps": [
+    {
+      "id": "dismiss_alarm_edit_panel",
+      "whenState": "edit_panel",
+      "match": { "selector": "@edit_panel" },
+      "action": "tap",
+      "target": "@touch_outside"
+    }
+  ],
+  "noUiHandlers": [
+    {
+      "id": "clock_set_alarm",
+      "capability": "set_alarm",
+      "kind": "intent",
+      "action": "android.intent.action.SET_ALARM",
+      "packageMode": "resolved",
+      "preflight": ["resolve_activity"],
+      "verify": "none"
+    },
+    {
+      "id": "clock_set_timer",
+      "capability": "set_timer",
+      "kind": "intent",
+      "action": "android.intent.action.SET_TIMER",
+      "packageMode": "resolved",
+      "preflight": ["resolve_activity"],
+      "verify": "none"
+    }
+  ],
+  "flows": [
+    {
+      "id": "alarm_cancel",
+      "description": "Toggle an existing alarm off through its scoped onoff switch after confirming the alarm time, and verify the switch is unchecked.",
+      "slots": [
+        { "name": "time", "required": true, "type": "string" }
+      ],
+      "utteranceExamples": [
+        "cancel my 7 am alarm",
+        "turn off the 9 o clock alarm"
+      ],
+      "entryStates": ["alarms"],
+      "steps": [
+        { "id": "assert_alarms", "op": "assert_state", "expectState": "alarms" },
+        { "id": "read_alarm_time", "op": "read_text", "target": "@alarm_time_text", "into": "alarm_time", "timeoutMs": 5000 },
+        { "id": "read_alarm_state", "op": "read_text", "target": "@alarm_onoff_state", "into": "alarm_state", "timeoutMs": 5000 },
+        { "id": "confirm_cancel", "op": "confirm", "value": "Turn off the {time} alarm.", "timeoutMs": 9000 },
+        { "id": "tap_alarm_onoff", "op": "tap", "target": "@alarm_onoff_state", "timeoutMs": 6000 },
+        { "id": "settle_alarms", "op": "settle", "quietMs": 300, "maxMs": 1500 },
+        { "id": "verify_alarm_off", "op": "verify", "postcondition": "alarm_switched" }
+      ],
+      "milestones": [
+        {
+          "id": "alarms_open",
+          "reached": [{ "selector": "@alarm_recycler" }],
+          "steps": ["assert_alarms"],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "alarm_switched",
+          "allOf": [
+            { "selector": "@alarm_recycler" },
+            { "selector": "@alarm_onoff_state" }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    },
+    {
+      "id": "timer_cancel",
+      "description": "Read the timer cards and stop before deleting a timer, because delete is blocked.",
+      "utteranceExamples": [
+        "cancel my timer",
+        "stop the timer"
+      ],
+      "entryStates": ["timers"],
+      "steps": [
+        { "id": "assert_timers", "op": "assert_state", "expectState": "timers" },
+        { "id": "read_timers", "op": "read_rows", "target": "@timer_card", "parser": "timer_read", "into": "timers", "max": 8 },
+        { "id": "verify_timers", "op": "verify", "postcondition": "timers_listed" }
+      ],
+      "postconditions": [
+        {
+          "id": "timers_listed",
+          "allOf": [
+            { "selector": "@timer_view" },
+            { "selector": "@timer_text", "minCount": 1 }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    },
+    {
+      "id": "timer_set",
+      "description": "Open the add-timer sheet and enter the duration on the keypad without tapping the blocked delete button.",
+      "slots": [
+        { "name": "duration", "required": true, "type": "string" }
+      ],
+      "utteranceExamples": [
+        "set a timer for 10 minutes",
+        "start a 15 minute timer"
+      ],
+      "entryStates": ["timers"],
+      "steps": [
+        { "id": "assert_timers", "op": "assert_state", "expectState": "timers" },
+        { "id": "open_timer_setup", "op": "tap", "target": "@fab", "expectState": "timer_setup", "timeoutMs": 6000 },
+        { "id": "enter_duration", "op": "enter_digits", "keypad": "@timer_keypad", "value": "{duration}", "timeoutMs": 6000 },
+        { "id": "verify_setup", "op": "verify", "postcondition": "setup_shown" }
+      ],
+      "milestones": [
+        {
+          "id": "timer_setup_open",
+          "reached": [{ "selector": "@timer_setup_hour" }],
+          "steps": ["open_timer_setup"],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "setup_shown",
+          "allOf": [
+            { "selector": "@timer_start_button" },
+            { "selector": "@timer_setup_hour" }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    }
+  ],
+  "variants": [],
+  "overlays": {},
+  "pii": [],
+  "allowedHandoffPackages": [],
+  "gestureOnly": [],
+  "vocabularies": {},
+  "parsers": [
+    {
+      "id": "timer_read",
+      "appliesTo": "@timer_card",
+      "pattern": "^(?<duration>.+)$",
+      "types": {
+        "duration": "duration"
+      }
+    }
+  ],
+  "inputs": {},
+  "hazards": {
+    "blocked": [
+      "@timer_delete",
+      "@timer_start_button"
+    ],
+    "confirmBefore": [
+      "@alarm_onoff_state"
+    ],
+    "irreversible": [],
+    "neverDismiss": [],
+    "requireYesFor": []
+  },
+  "fixtures": [
+    "edit_panel",
+    "timer_setup",
+    "alarms",
+    "timers",
+    "stopwatch"
+  ],
+  "unverifiedVariants": [
+    "stopwatch",
+    "edit_panel"
+  ]
+}

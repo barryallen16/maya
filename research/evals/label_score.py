@@ -99,9 +99,9 @@ def _slot_matches(pred, gold, slot):
     p = _slot_value(pred, slot)
     g = _slot_value(gold, slot)
     # Base design §4.3: an Ask matches only when the expected value is absent; a predicted ASK
-    # never matches a present gold value (it is a wrong prediction, not a wildcard).
+    # never matches a present or absent gold value (it is a wrong prediction, not a wildcard).
     if p == ASK:
-        return g is None or g == ASK
+        return g == ASK
     if g == ASK:
         return p is None or p == ASK
     if p is None or g is None:

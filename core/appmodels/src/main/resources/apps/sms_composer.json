@@ -1,0 +1,206 @@
+{
+  "id": "sms_composer",
+  "displayName": "Messages",
+  "packages": [
+    "com.google.android.apps.messaging",
+    "com.android.mms"
+  ],
+  "aliases": [
+    "messages",
+    "sms",
+    "text message",
+    "message composer"
+  ],
+  "selectors": {
+    "compose_field": "id:compose_message_text",
+    "send_container": "id:send_message_button_container",
+    "send_icon": "id:send_message_button_icon",
+    "send_by_desc": "desc:\"Send SMS\"",
+    "conversation_title": "id:conversation_title",
+    "bubble_message": "id:message_bubble_text",
+    "composer_root": "id:compose_message_root"
+  },
+  "states": [
+    {
+      "id": "composer_ready",
+      "allOf": [
+        {
+          "selector": "@compose_field"
+        },
+        {
+          "selector": "@send_by_desc"
+        }
+      ]
+    },
+    {
+      "id": "conversation",
+      "allOf": [
+        {
+          "selector": "@compose_field"
+        }
+      ],
+      "noneOf": [
+        {
+          "selector": "@send_by_desc"
+        }
+      ]
+    }
+  ],
+  "traps": [],
+  "noUiHandlers": [],
+  "flows": [
+    {
+      "id": "send_sms",
+      "description": "Open the SMS composer prefilled by smsto:, verify the recipient header and send the message.",
+      "slots": [
+        {
+          "name": "number",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "content",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "utteranceExamples": [
+        "text +919000000001 saying hi",
+        "send sms to the office number"
+      ],
+      "entryStates": [
+        "composer_ready",
+        "conversation"
+      ],
+      "steps": [
+        {
+          "id": "launch_composer",
+          "op": "launch_link",
+          "value": "smsto:{number}?body={content}",
+          "uriTemplate": "smsto:{number}?body={content}",
+          "expectState": "composer_ready",
+          "timeoutMs": 8000
+        },
+        {
+          "id": "verify_header",
+          "op": "read_text",
+          "target": "@conversation_title",
+          "into": "header",
+          "timeoutMs": 5000
+        },
+        {
+          "id": "await_ready",
+          "op": "assert_state",
+          "expectState": "composer_ready"
+        },
+        {
+          "id": "tap_send",
+          "op": "tap",
+          "target": "@send_by_desc",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "verify_bubble",
+          "op": "verify",
+          "postcondition": "bubble_sent"
+        }
+      ],
+      "milestones": [
+        {
+          "id": "composer_open",
+          "reached": [
+            {
+              "selector": "@compose_field"
+            }
+          ],
+          "steps": [
+            "launch_composer"
+          ],
+          "agentAllowed": false
+        },
+        {
+          "id": "header_verified",
+          "reached": [
+            {
+              "selector": "@conversation_title"
+            }
+          ],
+          "steps": [
+            "verify_header"
+          ],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "bubble_sent",
+          "allOf": [
+            {
+              "selector": "@bubble_message",
+              "minCount": 1
+            }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    }
+  ],
+  "variants": [
+    {
+      "key": "send_container_api30",
+      "markers": [
+        {
+          "selector": "@send_container"
+        },
+        {
+          "selector": "@send_by_desc"
+        }
+      ]
+    },
+    {
+      "key": "send_icon_api33",
+      "markers": [
+        {
+          "selector": "@send_icon"
+        },
+        {
+          "selector": "@send_by_desc"
+        }
+      ]
+    }
+  ],
+  "overlays": {},
+  "pii": [
+    "@conversation_title",
+    "@bubble_message"
+  ],
+  "allowedHandoffPackages": [],
+  "gestureOnly": [],
+  "vocabularies": {},
+  "parsers": [],
+  "inputs": {
+    "@compose_field": {
+      "strategies": [
+        "a11y_ime"
+      ],
+      "minChars": 1
+    }
+  },
+  "hazards": {
+    "blocked": [],
+    "confirmBefore": [
+      "@send_by_desc"
+    ],
+    "irreversible": [],
+    "neverDismiss": [],
+    "requireYesFor": []
+  },
+  "fixtures": [
+    "composer_ready",
+    "conversation",
+    "send_container_api30",
+    "send_icon_api33"
+  ],
+  "unverifiedVariants": []
+}

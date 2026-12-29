@@ -15,6 +15,7 @@ import android.os.Looper
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
+import app.maya.agent.BuildConfig
 import app.maya.agent.MainActivity
 import app.maya.agent.core.Action
 import app.maya.agent.core.CallControl
@@ -44,6 +45,7 @@ import app.maya.agent.core.LoopResult
 import app.maya.agent.core.QuickCommand
 import app.maya.agent.core.QuickIntents
 import app.maya.agent.core.SensitiveApps
+import app.maya.agent.rebuild.AndroidRebuildBridge
 import app.maya.agent.sarvam.SarvamClient
 import app.maya.agent.sarvam.SarvamEndpoint
 import app.maya.agent.voice.AudioIO
@@ -197,6 +199,9 @@ class MayaService : AccessibilityService() {
     internal var wakeEnabled = false
     internal var executor: ActionExecutor? = null
     internal var overlay: OverlayController? = null
+
+    /** Debug-build rebuild bridge; constructed only when the debug hooks touch it. */
+    internal val rebuildBridge by lazy { AndroidRebuildBridge(this, BuildConfig.DEBUG) }
 
     @Volatile
     internal var activeClient: SarvamClient? = null
@@ -604,6 +609,10 @@ class MayaService : AccessibilityService() {
      */
     internal fun runTurn(utterance: String, epoch: Long, ctx: TurnContext): Turn {
         RawLog.log("turn_in", "utterance=\"$utterance\"")
+        // Debug rebuild first for a pending question: its answer must stick to the rebuild path.
+        if (BuildConfig.DEBUG && rebuildBridge.hasPending()) {
+            rebuildBridge.handle(utterance, epoch, ctx)?.let { return it }
+        }
         val client = ctx.client
         val apiKey = ctx.apiKey
         val wantsSpeech = ctx.wantsSpeech
@@ -677,6 +686,11 @@ class MayaService : AccessibilityService() {
             RawLog.log("plan", "refused reason=payment stage=pre_model")
             speakBlocking(apiKey, Planner.PAYMENT_REFUSAL)
             return Turn(LoopResult("denied", 0, "Payment refused"), "safety", spoken = true)
+        }
+
+        // Debug rebuild for a fresh allowlisted utterance; null means legacy handles it unchanged.
+        if (BuildConfig.DEBUG) {
+            rebuildBridge.handle(utterance, epoch, ctx)?.let { return it }
         }
 
         val quick = directQuick ?: english.takeIf { it.isNotBlank() }?.let { QuickIntents.match(it) }

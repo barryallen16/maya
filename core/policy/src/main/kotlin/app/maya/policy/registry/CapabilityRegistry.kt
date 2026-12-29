@@ -48,6 +48,15 @@ class CapabilityRegistry private constructor(
     /** True when release evidence marked this capability shipped. Base design §2.2, §4.5. */
     fun isShipped(intent: IntentId): Boolean = capability(intent).shipped
 
+    /**
+     * Debug-build simulation seam only: marks [overrides] shipped so a debug smoke path can reach
+     * an executor before release evidence exists. Never call from release paths.
+     */
+    fun withShippedOverrides(overrides: Set<IntentId>): CapabilityRegistry = CapabilityRegistry(
+        byIntent.mapValues { (intent, cap) -> if (intent in overrides) cap.copy(shipped = true) else cap },
+        settingsPages,
+    )
+
     companion object {
         /** Loads from the classpath resources `/capabilities.json` and `/settings_pages.json`. */
         fun loadFromClasspath(): CapabilityRegistry {

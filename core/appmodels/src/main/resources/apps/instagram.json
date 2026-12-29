@@ -1,0 +1,376 @@
+{
+  "id": "instagram",
+  "displayName": "Instagram",
+  "packages": [
+    "com.instagram.android"
+  ],
+  "aliases": [
+    "instagram",
+    "insta",
+    "instagram dm"
+  ],
+  "selectors": {
+    "inbox_action_bar": "id:direct_inbox_action_bar",
+    "inbox_recycler": "id:inbox_refreshable_thread_list_recyclerview",
+    "inbox_list_container": "id:list_container",
+    "recipient_picker_bar": "id:direct_recipient_picker_action_bar",
+    "search_edit_text": "class:EditText id:search_edit_text",
+    "message_requests": "text~:\"Message requests\"",
+    "thread_title": "id:thread_title",
+    "header_title": "id:header_title",
+    "header_subtitle": "id:header_subtitle",
+    "composer_container": "id:row_thread_composer_container",
+    "composer_send_container": "id:row_thread_composer_send_button_container",
+    "composer_voice": "id:row_thread_composer_voice",
+    "bubble_text": "id:bubble_text",
+    "switcher_row": "id~:/^account_switcher_row_/",
+    "switcher_active": "selected:true",
+    "new_message_row": "id~:/^direct_recipient_row_/",
+    "invite_button": "text:\"Invite\"",
+    "promo_panorama": "id:promo_panorama",
+    "promo_igds": "id:promo_igds",
+    "not_now": "text:\"Not now\"",
+    "bottom_sheet": "id:design_bottom_sheet",
+    "reaction_overlay": "id:reaction_overlay",
+    "customize_sheet": "id:customize_sheet",
+    "disappearing_note": "text~:\"disappear\"",
+    "reply_bar": "id:reply_bar"
+  },
+  "states": [
+    {
+      "id": "switcher",
+      "allOf": [
+        {
+          "selector": "@switcher_row"
+        }
+      ]
+    },
+    {
+      "id": "new_message",
+      "allOf": [
+        {
+          "selector": "@recipient_picker_bar"
+        },
+        {
+          "selector": "@search_edit_text"
+        }
+      ]
+    },
+    {
+      "id": "message_requests",
+      "allOf": [
+        {
+          "selector": "@message_requests"
+        }
+      ]
+    },
+    {
+      "id": "thread",
+      "allOf": [
+        {
+          "selector": "@composer_container"
+        }
+      ],
+      "anyOf": [
+        [
+          {
+            "selector": "@thread_title"
+          }
+        ],
+        [
+          {
+            "selector": "@header_title"
+          },
+          {
+            "selector": "@header_subtitle"
+          }
+        ]
+      ]
+    },
+    {
+      "id": "inbox",
+      "allOf": [
+        {
+          "selector": "@inbox_action_bar"
+        }
+      ],
+      "anyOf": [
+        [
+          {
+            "selector": "@inbox_recycler"
+          }
+        ],
+        [
+          {
+            "selector": "@inbox_list_container"
+          }
+        ]
+      ]
+    }
+  ],
+  "traps": [
+    {
+      "id": "dismiss_promo_panorama",
+      "match": {
+        "selector": "@promo_panorama"
+      },
+      "action": "back"
+    },
+    {
+      "id": "dismiss_promo_igds",
+      "match": {
+        "selector": "@promo_igds"
+      },
+      "action": "tap",
+      "target": "@not_now"
+    },
+    {
+      "id": "dismiss_bottom_sheet",
+      "match": {
+        "selector": "@bottom_sheet"
+      },
+      "action": "back"
+    },
+    {
+      "id": "dismiss_customize_sheet",
+      "match": {
+        "selector": "@customize_sheet"
+      },
+      "action": "back"
+    },
+    {
+      "id": "dismiss_switcher",
+      "match": {
+        "selector": "@switcher_row"
+      },
+      "action": "back"
+    },
+    {
+      "id": "dismiss_stale_reply_bar",
+      "whenState": "thread",
+      "match": {
+        "selector": "@reply_bar"
+      },
+      "action": "back"
+    }
+  ],
+  "noUiHandlers": [],
+  "flows": [
+    {
+      "id": "dm",
+      "description": "Open an Instagram direct message thread with a recipient and send a text.",
+      "slots": [
+        {
+          "name": "recipient",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "content",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "utteranceExamples": [
+        "send instagram dm to anna saying hi",
+        "message anna on instagram"
+      ],
+      "entryStates": [
+        "inbox",
+        "thread",
+        "new_message"
+      ],
+      "steps": [
+        {
+          "id": "open_inbox",
+          "op": "open_app",
+          "expectState": "inbox",
+          "timeoutMs": 8000
+        },
+        {
+          "id": "new_message",
+          "op": "tap",
+          "target": "@inbox_action_bar",
+          "skipIfState": "thread",
+          "expectState": "new_message",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "pick_recipient",
+          "op": "pick_row",
+          "row": "@new_message_row",
+          "by": {
+            "parser": "recipient_parser",
+            "field": "handle",
+            "equals": "{recipient}",
+            "matchMode": "exact"
+          },
+          "timeoutMs": 6000
+        },
+        {
+          "id": "expect_thread",
+          "op": "wait_state",
+          "expectState": "thread",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "type_message",
+          "op": "type",
+          "target": "@composer_container",
+          "value": "{content}",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "send_message",
+          "op": "tap",
+          "target": "@composer_send_container",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "verify_sent",
+          "op": "verify",
+          "postcondition": "bubble_sent"
+        }
+      ],
+      "milestones": [
+        {
+          "id": "recipient_picked",
+          "reached": [
+            {
+              "selector": "@recipient_picker_bar"
+            }
+          ],
+          "steps": [
+            "pick_recipient"
+          ],
+          "agentAllowed": false
+        },
+        {
+          "id": "thread_open",
+          "reached": [
+            {
+              "selector": "@composer_container"
+            }
+          ],
+          "steps": [
+            "expect_thread"
+          ],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "bubble_sent",
+          "allOf": [
+            {
+              "selector": "@composer_container"
+            },
+            {
+              "selector": "@bubble_text",
+              "minCount": 1
+            }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    }
+  ],
+  "variants": [
+    {
+      "key": "inbox_classic",
+      "markers": [
+        {
+          "selector": "@inbox_action_bar"
+        },
+        {
+          "selector": "@inbox_recycler"
+        }
+      ]
+    },
+    {
+      "key": "inbox_compose",
+      "markers": [
+        {
+          "selector": "@inbox_action_bar"
+        },
+        {
+          "selector": "@inbox_list_container"
+        }
+      ]
+    },
+    {
+      "key": "disappearing_thread",
+      "markers": [
+        {
+          "selector": "@disappearing_note"
+        }
+      ]
+    }
+  ],
+  "overlays": {},
+  "pii": [
+    "@message_requests",
+    "@bubble_text"
+  ],
+  "allowedHandoffPackages": [],
+  "gestureOnly": [],
+  "vocabularies": {},
+  "parsers": [
+    {
+      "id": "recipient_parser",
+      "appliesTo": "@new_message_row",
+      "pattern": "^(?<handle>@[A-Za-z0-9._]+)(?:\\s+(?<displayName>.+))?$",
+      "types": {
+        "handle": "text",
+        "displayName": "text"
+      }
+    },
+    {
+      "id": "bubble_parser",
+      "appliesTo": "@bubble_text",
+      "pattern": "^(?<content>.+)$",
+      "types": {
+        "content": "text"
+      }
+    }
+  ],
+  "inputs": {
+    "@composer_container": {
+      "strategies": [
+        "a11y_ime"
+      ],
+      "minChars": 1,
+      "verify": "bubble_parser"
+    }
+  },
+  "hazards": {
+    "blocked": [
+      "@invite_button"
+    ],
+    "confirmBefore": [
+      "@reaction_overlay",
+      "@switcher_row"
+    ],
+    "irreversible": [],
+    "neverDismiss": [],
+    "requireYesFor": []
+  },
+  "fixtures": [
+    "switcher",
+    "new_message",
+    "message_requests",
+    "thread",
+    "thread.0",
+    "thread.1",
+    "inbox",
+    "inbox.0",
+    "inbox.1",
+    "inbox_classic",
+    "inbox_compose",
+    "disappearing_thread"
+  ],
+  "unverifiedVariants": [
+    "disappearing_thread"
+  ]
+}

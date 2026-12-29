@@ -220,10 +220,9 @@ internal class FlowRun(
     }
 
     private fun launchLink(step: FlowStepDef, snap: ScreenSnapshot): StepOutcome {
-        // shortcut: launch URI is discarded, ScreenPort has no open-uri action; add when the screen contract gains one
-        encodeSlots(step.uriTemplate ?: step.value ?: return StepOutcome.Fail(FailReasons.TARGET))
+        val uri = encodeSlots(step.uriTemplate ?: step.value ?: return StepOutcome.Fail(FailReasons.TARGET))
         touched = true
-        if (rt.screen.act(UiAction.Global(GlobalAction.HOME), snap, ctx) is ActResult.NotPerformed) return StepOutcome.Fail(FailReasons.TARGET)
+        if (rt.screen.act(UiAction.OpenUri(uri), snap, ctx) is ActResult.NotPerformed) return StepOutcome.Fail(FailReasons.TARGET)
         val awaited = rt.screen.await({ it.fingerprint.pkg in model.packages }, timeoutOf(step), ctx) ?: return StepOutcome.Fail(FailReasons.TARGET)
         last = awaited
         return awaitState(step)
@@ -255,7 +254,7 @@ internal class FlowRun(
             FlowHazards(snap, model, screen).verdictFor(target) in setOf(HazardVerdict.CONFIRM, HazardVerdict.CONFIRM_YES)
         if (!needsConfirm) return null
         val spec = ConfirmSpec(
-            line = LineSpec(PhraseId(CONFIRM_FLOW), mapOf("Step" to LineArg.Name(step.id))),
+            line = LineSpec(PhraseId(CONFIRM_FLOW), mapOf("Step" to LineArg.Name(FlowLabels.humanize(step.id)))),
             card = ConfirmCard(model.displayName, null, null, null, emptyList(), null, null),
             perTarget = false, readBack = emptyList(), windowMs = CONFIRM_WINDOW_MS,
         )
@@ -352,7 +351,7 @@ internal class FlowRun(
                 return StepOutcome.Stop(
                     FlowOutcome.NeedsInput(
                         slotOf(step.skipIfMissingSlot), MemoryKey.Pref("flow." + step.id),
-                        LineSpec(PhraseId(FLOW_PICK), mapOf("Step" to LineArg.Name(step.id))), matched.map { it.label }, cursorFor(step.id),
+                        LineSpec(PhraseId(FLOW_PICK), mapOf("Step" to LineArg.Name(FlowLabels.humanize(step.id)))), matched.map { it.label }, cursorFor(step.id),
                     )
                 )
             }
@@ -443,7 +442,7 @@ internal class FlowRun(
         val spec = ConfirmSpec(
             line = LineSpec(
                 PhraseId(step.line ?: CONFIRM_FLOW),
-                if (step.line == null) mapOf("Step" to LineArg.Name(step.id)) else emptyMap(),
+                if (step.line == null) mapOf("Step" to LineArg.Name(FlowLabels.humanize(step.id))) else emptyMap(),
             ),
             card = ConfirmCard(model.displayName, null, null, null, emptyList(), null, slotTexts["payment"]),
             perTarget = false, readBack = emptyList(), windowMs = CONFIRM_WINDOW_MS,
@@ -618,7 +617,7 @@ internal class FlowRun(
         FlowOutcome.NeedsInput(
             slotOf(step.skipIfMissingSlot),
             MemoryKey.Pref("flow." + step.id),
-            LineSpec(PhraseId(FLOW_ASK), mapOf("Step" to LineArg.Name(step.id))),
+            LineSpec(PhraseId(FLOW_ASK), mapOf("Step" to LineArg.Name(FlowLabels.humanize(step.id)))),
             emptyList(),
             cursorFor(step.id),
         )

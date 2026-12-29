@@ -1,0 +1,405 @@
+{
+  "id": "google_maps",
+  "displayName": "Google Maps",
+  "packages": [
+    "com.google.android.apps.maps",
+    "com.google.android.apps.mapslite"
+  ],
+  "aliases": [
+    "maps",
+    "google maps",
+    "gmaps"
+  ],
+  "selectors": {
+    "explore_tab": "id:explore_tab_strip_button selected:true",
+    "you_tab": "id:saved_tab_strip_button",
+    "contribute_tab": "id:contribute_tab_strip_button",
+    "search_omnibox": "id:search_omnibox_text_box",
+    "search_edit": "id:search_omnibox_edit_text",
+    "search_omnibox_menu": "id:search_omnibox_menu_button",
+    "search_omnibox_clear": "id:search_omnibox_text_clear",
+    "search_results_row": "id:search_results_list >> class:android.view.ViewGroup",
+    "omni_direction_button": "desc:\"Directions\"",
+    "omni_layers_button": "desc:\"Layers\"",
+    "omni_my_location": "desc~:/Enter compass mode|Location services disabled/",
+    "omni_voice_search": "desc:\"Voice search\"",
+    "omni_ask": "clickable:true has:(desc:Ask)",
+    "account_disc": "id:selected_account_disc",
+    "business_place_card": "id:business_place_card",
+    "place_card_close": "id:terra_navigation_header_close_button",
+    "place_card_share": "id:card_stack_header_share_button",
+    "place_card_directions": "desc~:/Directions to /",
+    "place_card_call": "desc~:/Call /",
+    "place_card_save": "text:\"Save\"",
+    "planner_header": "id:header_container",
+    "planner_swap": "desc:\"Swap start and destination\"",
+    "planner_start": "text:\"Choose start location\"",
+    "planner_start_picker": "text:\"Your location\"",
+    "planner_dest": "id:destination_container",
+    "planner_mode_tabs": "id:directions_mode_tabs",
+    "planner_mode_tab": "id~:/^directions_mode_tab_/",
+    "planner_home_chip": "text:\"Home\"",
+    "planner_work_chip": "text:\"Work\"",
+    "set_location_chip": "text:\"Set location\"",
+    "choose_destination_header": "text:\"Choose destination\"",
+    "routes_tab": "id:directions_mode_tabs",
+    "routes_trip_summary": "id:trip_details_summary_header",
+    "routes_summary_text": "text~:/(?<dur>\\d+)\\s+min\\s*\\((?<km>[\\d.,]+)\\s*km\\)/",
+    "routes_mode_tab_desc": "desc~:/mode: /",
+    "routes_options_button": "id:directions_header_preference_action_button",
+    "routes_options_close": "id:terra_navigation_header_close_button",
+    "routes_route_option_toggle": "desc~:/^(Avoid tolls|Avoid highways|Avoid ferries|Prefer fuel-efficient routes|See toll pass prices), /",
+    "routes_fuel_promo": "id:fuel_promo_card",
+    "routes_fuel_promo_close": "id:fuel_promo_card >> desc:\"Close\"",
+    "routes_start_button": "text:\"Start\"",
+    "routes_add_stops": "text:\"Add stops\"",
+    "routes_share_button": "id:directions_header_share_action_button",
+    "nav_container": "id:nav_container",
+    "nav_step_instruction": "id:step_instruction_container",
+    "nav_close": "desc:\"Close navigation\"",
+    "nav_bottom_bar": "desc:\"Activate to open step list\"",
+    "nav_overview_fab": "id:nav_overview_fab",
+    "nav_search_fab": "id:nav_search_fab_button",
+    "voice_search_root": "text:\"Say where you want to go\"",
+    "ask_maps_title": "text:\"Ask Maps\"",
+    "ask_maps_input": "text:\"Ask a question\"",
+    "ask_maps_close": "desc:\"Close\"",
+    "ask_maps_greeting": "text~:/How can I help\\?/",
+    "notifications_header": "text:\"Notifications\"",
+    "account_panel_close": "desc:\"Close\"",
+    "account_header": "text~:/Manage your Google Account|og_compact_header/",
+    "account_avatar": "id:og_compact_header_avatar",
+    "you_recent_places": "text:\"Your recent places\"",
+    "you_saved_list": "text:\"Your saves\"",
+    "start_pick_root": "text:\"Choose start location\"",
+    "dest_pick_root": "text:\"Choose destination\"",
+    "place_card_search_clear": "id:search_omnibox_text_clear",
+    "place_card_ask": "clickable:true has:(desc:Ask)",
+    "french_title_root": "text~:/^Ready to explore\\?/",
+    "placeholder_root": "text:\"Get started\"",
+    "my_location_off_desc": "desc:\"Location services disabled. Enable location services to re-centre map to your location.\""
+  },
+  "states": [
+    {
+      "id": "navigation",
+      "allOf": [
+        { "selector": "@nav_container" },
+        { "selector": "@nav_step_instruction" }
+      ]
+    },
+    {
+      "id": "route_options",
+      "allOf": [
+        { "selector": "@routes_options_button" },
+        { "selector": "@routes_route_option_toggle" }
+      ]
+    },
+    {
+      "id": "routes",
+      "allOf": [
+        { "selector": "@routes_tab" },
+        { "selector": "@routes_trip_summary" }
+      ],
+      "noneOf": [
+        { "selector": "@planner_header" }
+      ]
+    },
+    {
+      "id": "planner",
+      "allOf": [
+        { "selector": "@planner_header" },
+        { "selector": "@planner_swap" }
+      ],
+      "noneOf": [
+        { "selector": "@routes_tab" }
+      ]
+    },
+    {
+      "id": "start_pick",
+      "allOf": [
+        { "selector": "@start_pick_root" }
+      ],
+      "noneOf": [
+        { "selector": "@planner_swap" }
+      ]
+    },
+    {
+      "id": "dest_pick",
+      "allOf": [
+        { "selector": "@dest_pick_root" }
+      ],
+      "noneOf": [
+        { "selector": "@planner_swap" }
+      ]
+    },
+    {
+      "id": "choose_destination",
+      "allOf": [
+        { "selector": "@choose_destination_header" }
+      ]
+    },
+    {
+      "id": "place_card",
+      "allOf": [
+        { "selector": "@business_place_card" }
+      ]
+    },
+    {
+      "id": "search",
+      "allOf": [
+        { "selector": "@search_edit" },
+        { "selector": "@search_omnibox_menu" }
+      ],
+      "noneOf": [
+        { "selector": "@business_place_card" }
+      ]
+    },
+    {
+      "id": "voice_search",
+      "allOf": [
+        { "selector": "@voice_search_root" }
+      ]
+    },
+    {
+      "id": "ask_maps",
+      "allOf": [
+        { "selector": "@ask_maps_title" },
+        { "selector": "@ask_maps_input" }
+      ]
+    },
+    {
+      "id": "you",
+      "allOf": [
+        { "selector": "@you_tab" },
+        { "selector": "@account_disc" }
+      ],
+      "noneOf": [
+        { "selector": "@explore_tab" }
+      ]
+    },
+    {
+      "id": "notifications",
+      "allOf": [
+        { "selector": "@notifications_header" }
+      ]
+    },
+    {
+      "id": "account",
+      "allOf": [
+        { "selector": "@account_panel_close" },
+        { "selector": "@account_avatar" }
+      ]
+    },
+    {
+      "id": "explore",
+      "allOf": [
+        { "selector": "@explore_tab" }
+      ],
+      "noneOf": [
+        { "selector": "@business_place_card" }
+      ]
+    }
+  ],
+  "traps": [
+    {
+      "id": "dismiss_fuel_promo",
+      "whenState": "routes",
+      "match": { "selector": "@routes_fuel_promo" },
+      "action": "tap",
+      "target": "@routes_fuel_promo_close"
+    },
+    {
+      "id": "dismiss_place_card",
+      "whenState": "place_card",
+      "match": { "selector": "@place_card_close" },
+      "action": "tap",
+      "target": "@place_card_close"
+    }
+  ],
+  "noUiHandlers": [
+    {
+      "id": "maps_route_link",
+      "capability": "route",
+      "kind": "deep_link",
+      "action": "android.intent.action.VIEW",
+      "uriTemplate": "https://www.google.com/maps/dir/?api=1&origin={from}&destination={to}&travelmode=driving",
+      "packageMode": "resolved",
+      "preflight": ["enabled_package"]
+    },
+    {
+      "id": "maps_navigation_link",
+      "capability": "navigation",
+      "kind": "deep_link",
+      "action": "android.intent.action.VIEW",
+      "uriTemplate": "google.navigation:q={to}",
+      "packageMode": "resolved",
+      "preflight": ["enabled_package"]
+    }
+  ],
+  "flows": [
+    {
+      "id": "route",
+      "description": "Open a Maps route preview URL, read the selected mode tab and the route summary time and distance, and stop before navigation.",
+      "slots": [
+        { "name": "to", "required": true, "type": "string" },
+        { "name": "from", "required": false, "type": "string" }
+      ],
+      "utteranceExamples": [
+        "how long to get to CMBT",
+        "directions to the airport"
+      ],
+      "entryStates": ["explore", "planner", "routes"],
+      "steps": [
+        { "id": "open_route", "op": "launch_link", "uriTemplate": "https://www.google.com/maps/dir/?api=1&origin={from}&destination={to}&travelmode=driving", "expectState": "routes", "skipIfMissingSlot": "from", "timeoutMs": 10000, "onFail": "fallback_agent" },
+        { "id": "settle_routes", "op": "settle", "quietMs": 300, "maxMs": 2000 },
+        { "id": "read_mode_tab", "op": "read_text", "target": "@routes_mode_tab_desc", "into": "mode", "timeoutMs": 6000 },
+        { "id": "read_summary", "op": "read_text", "target": "@routes_summary_text", "into": "summary", "parser": "maps_summary", "timeoutMs": 6000 },
+        { "id": "verify_route", "op": "verify", "postcondition": "route_shown" }
+      ],
+      "milestones": [
+        {
+          "id": "routes_open",
+          "reached": [{ "selector": "@routes_tab" }],
+          "steps": ["open_route"],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "route_shown",
+          "allOf": [
+            { "selector": "@routes_tab" },
+            { "selector": "@routes_trip_summary" }
+          ],
+          "parser": "maps_summary",
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    },
+    {
+      "id": "navigation",
+      "description": "Start turn-by-turn guidance to a destination by deep link after confirmation, and keep the instruction banner visible.",
+      "slots": [
+        { "name": "to", "required": true, "type": "string" }
+      ],
+      "utteranceExamples": [
+        "navigate to CMBT",
+        "start navigation to the airport"
+      ],
+      "entryStates": ["explore", "routes", "place_card"],
+      "steps": [
+        { "id": "confirm_start", "op": "confirm", "value": "Start navigation to {to}.", "timeoutMs": 9000 },
+        { "id": "launch_navigation", "op": "launch_link", "uriTemplate": "google.navigation:q={to}", "expectState": "navigation", "timeoutMs": 10000 },
+        { "id": "read_instruction", "op": "read_text", "target": "@nav_step_instruction", "into": "instruction", "timeoutMs": 6000 },
+        { "id": "verify_navigation", "op": "verify", "postcondition": "navigation_started" }
+      ],
+      "milestones": [
+        {
+          "id": "navigation_open",
+          "reached": [{ "selector": "@nav_container" }],
+          "steps": ["launch_navigation"],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "navigation_started",
+          "allOf": [
+            { "selector": "@nav_container" },
+            { "selector": "@nav_step_instruction" }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    }
+  ],
+  "variants": [],
+  "overlays": {},
+  "pii": [
+    "@account_disc",
+    "@ask_maps_greeting",
+    "@account_header",
+    "@routes_summary_text"
+  ],
+  "allowedHandoffPackages": [
+    "com.google.android.gms"
+  ],
+  "gestureOnly": [],
+  "vocabularies": {},
+  "parsers": [
+    {
+      "id": "maps_summary",
+      "appliesTo": "@routes_summary_text",
+      "pattern": "^(?<dur>\\d+)\\s+min\\s*\\((?<km>[\\d.,]+)\\s*km\\)$",
+      "types": {
+        "dur": "duration",
+        "km": "text"
+      }
+    }
+  ],
+  "inputs": {
+    "@search_edit": {
+      "strategies": ["a11y_ime"],
+      "minChars": 1,
+      "verify": "search_edit"
+    },
+    "@planner_start": {
+      "strategies": ["a11y_ime"],
+      "minChars": 1,
+      "verify": "search_edit"
+    },
+    "@planner_dest": {
+      "strategies": ["a11y_ime"],
+      "minChars": 1,
+      "verify": "search_edit"
+    }
+  },
+  "hazards": {
+    "blocked": [
+      "@routes_start_button",
+      "@place_card_call",
+      "@place_card_save",
+      "@place_card_share",
+      "@routes_add_stops",
+      "@routes_share_button",
+      "@nav_close",
+      "@set_location_chip",
+      "@placeholder_root",
+      "@routes_fuel_promo",
+      "@account_avatar"
+    ],
+    "confirmBefore": [
+      "@routes_options_button"
+    ],
+    "irreversible": [],
+    "neverDismiss": [
+      "@routes_fuel_promo"
+    ],
+    "requireYesFor": []
+  },
+  "fixtures": [
+    "navigation",
+    "route_options",
+    "routes",
+    "planner",
+    "start_pick",
+    "dest_pick",
+    "choose_destination",
+    "place_card",
+    "search",
+    "voice_search",
+    "ask_maps",
+    "you",
+    "notifications",
+    "account",
+    "explore"
+  ],
+  "unverifiedVariants": [
+    "voice_search",
+    "ask_maps",
+    "account",
+    "notifications"
+  ]
+}

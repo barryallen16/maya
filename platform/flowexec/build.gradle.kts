@@ -22,5 +22,6 @@ dependencies {
     implementation(project(":core:flow"))
     implementation(project(":core:appmodels"))
     implementation(project(":core:screen"))
+    implementation(project(":core:orchestrator"))
     testImplementation("junit:junit:4.13.2")
 }

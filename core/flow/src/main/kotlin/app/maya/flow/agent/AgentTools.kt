@@ -1,7 +1,6 @@
 package app.maya.flow.agent
 
 import app.maya.contracts.ActResult
-import app.maya.contracts.GlobalAction
 import app.maya.contracts.InputStrategy
 import app.maya.contracts.Node
 import app.maya.contracts.ScreenSnapshot
@@ -28,7 +27,7 @@ interface AgentTools {
     /** Reads the node's current text from the basis snapshot (no device side effect). */
     fun read(node: Node, basis: ScreenSnapshot): String
 
-    /** Launches [uri] through the home global action. */
+    /** Launches [uri] through the screen port's open-uri action. */
     fun launch(uri: String, basis: ScreenSnapshot, ctx: TurnCtx): ActResult
 }
 
@@ -45,8 +44,7 @@ class RuntimeAgentTools(private val rt: FlowRuntime) : AgentTools {
     override fun read(node: Node, basis: ScreenSnapshot): String = node.text
 
     override fun launch(uri: String, basis: ScreenSnapshot, ctx: TurnCtx): ActResult =
-        // shortcut: launch URI is discarded, ScreenPort has no open-uri action; add when the screen contract gains one
-        rt.screen.act(UiAction.Global(GlobalAction.HOME), basis, ctx)
+        rt.screen.act(UiAction.OpenUri(uri), basis, ctx)
 
     private companion object {
         val PLAN: List<InputStrategy> = listOf(InputStrategy.A11Y_IME, InputStrategy.SET_TEXT)

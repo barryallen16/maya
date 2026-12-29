@@ -1,0 +1,237 @@
+{
+  "id": "google_tasks",
+  "displayName": "Google Tasks",
+  "packages": [
+    "com.google.android.apps.tasks"
+  ],
+  "aliases": [
+    "google tasks",
+    "tasks",
+    "gtasks",
+    "to do list",
+    "todo list"
+  ],
+  "selectors": {
+    "tasks_list": "id:tasks_list",
+    "tasks_fab": "id:tasks_fab",
+    "task_row": "id:task_item_layout",
+    "task_name": "id:task_name",
+    "task_details": "id:task_details",
+    "task_check": "id:tasks_item_completed_check",
+    "task_completed_check": "id:tasks_item_completed_check desc:\"Mark as complete\"",
+    "task_not_complete_check": "id:tasks_item_completed_check desc:\"Mark as not complete\"",
+    "task_star": "id:star_button desc:\"Add star\"",
+    "task_completed_row": "id:task_item_layout desc~:/Completed task/",
+    "chip_row": "id:task_list_chip",
+    "chip_selected": "id:task_list_chip selected:true",
+    "stars_tab": "id:stars_tab",
+    "completed_header": "id:completed_header",
+    "task_list_title": "id:task_list_title",
+    "multi_list_title": "id:multi_list_toolbar_title",
+    "account_disc": "id:selected_account_disc",
+    "sort_order_button": "id:sort_order_button",
+    "more_options_button": "id:more_options_button",
+    "add_task_panel_title": "id:add_task_title",
+    "add_task_done": "id:add_task_done",
+    "add_task_change_details": "id:add_task_change_details",
+    "add_task_pick_due_date": "id:add_task_pick_due_date",
+    "touch_outside": "id:touch_outside",
+    "picker_root": "id:dtp_calendar",
+    "picker_done": "id:dtp_done",
+    "picker_cancel": "id:dtp_cancel",
+    "detail_title": "id:edit_title",
+    "detail_complete_button": "id:edit_task_complete_button",
+    "detail_star_option": "id:star_option",
+    "detail_more_options": "id:more_options_button",
+    "detail_more_menu": "text:\"Delete\"",
+    "detail_back": "id:back_button",
+    "empty_state": "id:tasks_empty_state_header"
+  },
+  "states": [
+    {
+      "id": "sheet",
+      "allOf": [
+        { "selector": "@add_task_panel_title" },
+        { "selector": "@add_task_done" }
+      ],
+      "noneOf": [
+        { "selector": "@tasks_fab" }
+      ]
+    },
+    {
+      "id": "picker",
+      "allOf": [
+        { "selector": "@picker_root" },
+        { "selector": "@picker_done" }
+      ]
+    },
+    {
+      "id": "detail",
+      "allOf": [
+        { "selector": "@detail_title" },
+        { "selector": "@detail_complete_button" }
+      ],
+      "noneOf": [
+        { "selector": "@tasks_fab" }
+      ]
+    },
+    {
+      "id": "list",
+      "allOf": [
+        { "selector": "@tasks_list" },
+        { "selector": "@tasks_fab" }
+      ],
+      "noneOf": [
+        { "selector": "@picker_root" },
+        { "selector": "@detail_title" }
+      ]
+    }
+  ],
+  "traps": [
+    {
+      "id": "dismiss_add_task_sheet",
+      "whenState": "sheet",
+      "match": { "selector": "@touch_outside" },
+      "action": "tap",
+      "target": "@touch_outside"
+    },
+    {
+      "id": "dismiss_detail_delete_menu",
+      "whenState": "detail",
+      "match": { "selector": "@detail_more_menu" },
+      "action": "back"
+    }
+  ],
+  "noUiHandlers": [],
+  "flows": [
+    {
+      "id": "read",
+      "description": "Read the selected Google Tasks list chips and the task rows without changing anything.",
+      "utteranceExamples": [
+        "what are my tasks",
+        "read my to do list"
+      ],
+      "entryStates": ["list"],
+      "steps": [
+        { "id": "assert_list", "op": "assert_state", "expectState": "list" },
+        { "id": "read_chips", "op": "read_rows", "target": "@chip_row", "parser": "tasks_chip", "into": "lists", "max": 6 },
+        { "id": "read_tasks", "op": "read_rows", "target": "@task_row", "parser": "task_row", "into": "tasks", "max": 12 },
+        { "id": "read_title", "op": "read_text", "target": "@task_list_title", "into": "list_title", "timeoutMs": 5000 },
+        { "id": "verify_read", "op": "verify", "postcondition": "tasks_listed" }
+      ],
+      "postconditions": [
+        {
+          "id": "tasks_listed",
+          "allOf": [
+            { "selector": "@tasks_list" },
+            { "selector": "@tasks_fab" }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    },
+    {
+      "id": "check",
+      "description": "Pick a task by name, confirm, and mark it complete, never tapping a check whose desc is Mark as not complete.",
+      "slots": [
+        { "name": "task", "required": true, "type": "string" }
+      ],
+      "utteranceExamples": [
+        "mark the milk task as done",
+        "check off my call task"
+      ],
+      "entryStates": ["list"],
+      "steps": [
+        { "id": "assert_list", "op": "assert_state", "expectState": "list" },
+        { "id": "pick_task", "op": "pick_row", "row": "@task_row", "by": { "parser": "task_row", "field": "name", "equals": "{task}", "matchMode": "token" }, "timeoutMs": 6000 },
+        { "id": "confirm_check", "op": "confirm", "value": "Mark the task {task} as complete.", "timeoutMs": 9000 },
+        { "id": "tap_complete", "op": "tap", "target": "@task_completed_check", "timeoutMs": 6000 },
+        { "id": "settle_list", "op": "settle", "quietMs": 300, "maxMs": 1500 },
+        { "id": "verify_completed", "op": "verify", "postcondition": "task_completed" }
+      ],
+      "milestones": [
+        {
+          "id": "list_open",
+          "reached": [{ "selector": "@tasks_fab" }],
+          "steps": ["assert_list"],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "task_completed",
+          "allOf": [
+            { "selector": "@tasks_list" },
+            { "selector": "@task_completed_check", "minCount": 0 }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    }
+  ],
+  "variants": [],
+  "overlays": {},
+  "pii": [
+    "@task_name",
+    "@task_details",
+    "@task_row",
+    "@detail_title",
+    "@task_list_title",
+    "@account_disc"
+  ],
+  "allowedHandoffPackages": [],
+  "gestureOnly": [],
+  "vocabularies": {},
+  "parsers": [
+    {
+      "id": "tasks_chip",
+      "appliesTo": "@chip_row",
+      "pattern": "^(?<list>.+?)(?:, (?<n>\\d+|One|No) active tasks?)?\\s*$",
+      "types": {
+        "list": "text",
+        "n": "int"
+      }
+    },
+    {
+      "id": "task_row",
+      "appliesTo": "@task_row",
+      "pattern": "^(?<name>.+?)(?:, (?<details>.+?))?$",
+      "types": {
+        "name": "text",
+        "details": "text"
+      }
+    }
+  ],
+  "inputs": {
+    "@add_task_panel_title": {
+      "strategies": ["a11y_ime"],
+      "minChars": 1,
+      "verify": "add_task_panel_title"
+    }
+  },
+  "hazards": {
+    "blocked": [
+      "@task_not_complete_check",
+      "@detail_more_menu"
+    ],
+    "confirmBefore": [
+      "@task_completed_check"
+    ],
+    "irreversible": [],
+    "neverDismiss": [],
+    "requireYesFor": []
+  },
+  "fixtures": [
+    "sheet",
+    "picker",
+    "detail",
+    "list"
+  ],
+  "unverifiedVariants": [
+    "sheet",
+    "picker",
+    "detail"
+  ]
+}

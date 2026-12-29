@@ -109,10 +109,14 @@ class MilestoneAgentTest {
         override val lang: Lang = Lang.EN
     }
 
-    /** Minimal screen port returning the first snapshot; only telemetry reads it in these tests. */
+    /** Minimal screen port returning the first snapshot and recording actions. */
     private class SnapshotScreen(private val snaps: MutableList<ScreenSnapshot>) : ScreenPort {
+        val actions: MutableList<UiAction> = mutableListOf()
         override fun snapshot(ctx: TurnCtx): ScreenSnapshot = snaps.first()
-        override fun act(a: UiAction, basis: ScreenSnapshot, ctx: TurnCtx): ActResult = ActResult.Done
+        override fun act(a: UiAction, basis: ScreenSnapshot, ctx: TurnCtx): ActResult {
+            actions += a
+            return ActResult.Done
+        }
         override fun await(p: ScreenPredicate, timeoutMs: Int, ctx: TurnCtx): ScreenSnapshot? = null
         override fun settle(quietMs: Int, maxMs: Int, ctx: TurnCtx): ScreenSnapshot = snaps.first()
         override fun type(field: NodeKey?, text: String, plan: List<InputStrategy>, basis: ScreenSnapshot, ctx: TurnCtx): TypeResult =
@@ -383,10 +387,12 @@ class MilestoneAgentTest {
     }
 
     @Test
-    fun runtimeAgentToolsLaunchPerformsAGlobalHome() {
+    fun runtimeAgentToolsLaunchOpensUri() {
         val s = snap(node(0, "home_bar", "Home"))
-        val tools = RuntimeAgentTools(AgentRuntime())
+        val screen = SnapshotScreen(mutableListOf(Snapshots.snapshot(listOf(Snapshots.node(0, viewId = "home_bar", text = "Home")))))
+        val tools = RuntimeAgentTools(AgentRuntime(screen = screen))
         assertEquals(ActResult.Done, tools.launch("demo://open", s, turnCtx()))
+        assertEquals(listOf<UiAction>(UiAction.OpenUri("demo://open")), screen.actions)
     }
 
     @Test

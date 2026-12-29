@@ -1,0 +1,385 @@
+{
+  "id": "rapido",
+  "displayName": "Rapido",
+  "packages": [
+    "com.rapido.passenger"
+  ],
+  "aliases": [
+    "rapido",
+    "rapido bike",
+    "rapido auto"
+  ],
+  "selectors": {
+    "root_home": "desc:\"Home Screen\"",
+    "root_trip_search": "desc:\"Pickup and Drop Screen\"",
+    "root_fare_estimate": "desc:\"Choose your ride Screen\"",
+    "pickup_location_text": "id:pickup_location_text",
+    "active_field": "desc~:/PICKUP\\|DROP location Select on map/",
+    "pickup_field": "id:pickup_text",
+    "drop_field": "id:drop_text",
+    "loc_dialog_title": "text~:\"Location Accuracy\"",
+    "loc_deny": "id:button2 label:\"No, thanks\"",
+    "loc_turn_on": "id:button1 label:\"Turn on\"",
+    "fare_row": "id~:/^fe_list_item_/ > class:android.view.View desc~:/ride\\. Estimated fare/",
+    "fe_category": "id~:/^fe_list_item_/ has:(class:android.view.View desc~:/ride\\. Estimated fare/)",
+    "payment_btn": "id:fe_payment_method_btn",
+    "book_now_btn": "id:fe_book_now_btn",
+    "bargain_btn": "id:fe_bargain_book_btn",
+    "cant_find_banner": "text~:\"can't find you\"",
+    "address_row": "id~:/^address_list_item_/",
+    "favourite_star": "desc:\"Favourite\""
+  },
+  "states": [
+    {
+      "id": "location_dialog",
+      "allOf": [
+        {
+          "selector": "@loc_deny"
+        },
+        {
+          "selector": "pkg:com.google.android.gms"
+        }
+      ]
+    },
+    {
+      "id": "fare_estimate",
+      "allOf": [
+        {
+          "selector": "@root_fare_estimate"
+        },
+        {
+          "selector": "@payment_btn"
+        },
+        {
+          "selector": "@book_now_btn"
+        }
+      ]
+    },
+    {
+      "id": "trip_search",
+      "allOf": [
+        {
+          "selector": "@root_trip_search"
+        },
+        {
+          "selector": "@active_field"
+        }
+      ]
+    },
+    {
+      "id": "home",
+      "allOf": [
+        {
+          "selector": "@root_home"
+        },
+        {
+          "selector": "@pickup_location_text"
+        }
+      ]
+    },
+    {
+      "id": "post_book",
+      "allOf": [
+        {
+          "selector": "@root_fare_estimate"
+        }
+      ],
+      "noneOf": [
+        {
+          "selector": "@book_now_btn"
+        }
+      ]
+    }
+  ],
+  "traps": [
+    {
+      "id": "dismiss_location_dialog",
+      "whenState": "location_dialog",
+      "match": {
+        "selector": "@loc_deny"
+      },
+      "action": "tap",
+      "target": "@loc_deny"
+    }
+  ],
+  "noUiHandlers": [],
+  "flows": [
+    {
+      "id": "fares",
+      "description": "Choose a drop location in Rapido, read the available ride fares and payment mode, and stop before booking.",
+      "slots": [
+        {
+          "name": "to",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "utteranceExamples": [
+        "check rapido fare to CMBT",
+        "how much is rapido auto to airport"
+      ],
+      "entryStates": [
+        "home",
+        "trip_search",
+        "fare_estimate"
+      ],
+      "steps": [
+        {
+          "id": "open",
+          "op": "open_app",
+          "expectState": "home",
+          "timeoutMs": 8000
+        },
+        {
+          "id": "open_trip",
+          "op": "tap",
+          "target": "@pickup_location_text",
+          "skipIfState": "trip_search",
+          "expectState": "trip_search",
+          "tapMode": "gesture",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "enter_drop",
+          "op": "type",
+          "target": "@drop_field",
+          "value": "{to}",
+          "skipIfMissingSlot": "to",
+          "tapMode": "gesture",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "pick_drop_row",
+          "op": "pick_row",
+          "row": "@address_row",
+          "by": {
+            "parser": "address_parser",
+            "field": "address",
+            "equals": "{to}",
+            "matchMode": "token"
+          },
+          "tapMode": "gesture",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "read_fares",
+          "op": "read_rows",
+          "target": "@fare_row",
+          "parser": "fare_parser",
+          "into": "fares",
+          "max": 6
+        },
+        {
+          "id": "read_payment",
+          "op": "read_text",
+          "target": "@payment_btn",
+          "into": "payment",
+          "timeoutMs": 5000
+        },
+        {
+          "id": "stop_at_fares",
+          "op": "stop"
+        }
+      ],
+      "milestones": [
+        {
+          "id": "trip_open",
+          "reached": [
+            {
+              "selector": "@active_field"
+            }
+          ],
+          "steps": [
+            "open_trip"
+          ],
+          "agentAllowed": false
+        },
+        {
+          "id": "fares_shown",
+          "reached": [
+            {
+              "selector": "@fare_row"
+            }
+          ],
+          "steps": [
+            "read_fares"
+          ],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "fares_read",
+          "allOf": [
+            {
+              "selector": "@root_fare_estimate"
+            },
+            {
+              "selector": "@fare_row",
+              "minCount": 1
+            }
+          ],
+          "parser": "fare_parser",
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    },
+    {
+      "id": "book",
+      "description": "Select the rapido ride category, confirm the vehicle, fare and Cash payment mode, and book.",
+      "slots": [
+        {
+          "name": "category",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "utteranceExamples": [
+        "book rapido auto",
+        "book a bike to the airport"
+      ],
+      "entryStates": [
+        "fare_estimate"
+      ],
+      "steps": [
+        {
+          "id": "assert_fare",
+          "op": "assert_state",
+          "expectState": "fare_estimate"
+        },
+        {
+          "id": "pick_category",
+          "op": "pick_row",
+          "row": "@fe_category",
+          "by": {
+            "parser": "fare_parser",
+            "field": "category",
+            "equals": "{category}",
+            "matchMode": "token"
+          },
+          "tapMode": "gesture",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "check_payment",
+          "op": "read_text",
+          "target": "@payment_btn",
+          "into": "payment",
+          "timeoutMs": 5000
+        },
+        {
+          "id": "confirm_booking",
+          "op": "confirm",
+          "value": "Book {category} for the fare shown, paying Cash.",
+          "timeoutMs": 9000
+        },
+        {
+          "id": "tap_book",
+          "op": "tap",
+          "target": "@book_now_btn",
+          "tapMode": "gesture",
+          "timeoutMs": 6000
+        }
+      ],
+      "milestones": [
+        {
+          "id": "category_picked",
+          "reached": [
+            {
+              "selector": "@root_fare_estimate"
+            }
+          ],
+          "steps": [
+            "pick_category"
+          ],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "booking_confirmed",
+          "allOf": [
+            {
+              "selector": "@book_now_btn"
+            },
+            {
+              "selector": "@fare_row",
+              "minCount": 1
+            }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    }
+  ],
+  "variants": [],
+  "overlays": {},
+  "pii": [
+    "@address_row"
+  ],
+  "allowedHandoffPackages": [],
+  "gestureOnly": [
+    "@pickup_location_text",
+    "@active_field",
+    "@fare_row",
+    "@fe_category",
+    "@payment_btn",
+    "@book_now_btn",
+    "@bargain_btn",
+    "@pickup_field",
+    "@drop_field"
+  ],
+  "vocabularies": {},
+  "parsers": [
+    {
+      "id": "address_parser",
+      "appliesTo": "@address_row",
+      "pattern": "^(?<address>.+?)(?:\\s+\\d+(?:\\.\\d+)? km)$",
+      "types": {
+        "address": "text"
+      }
+    },
+    {
+      "id": "fare_parser",
+      "appliesTo": "@fare_row",
+      "pattern": "^(?<category>.+?) ride\\. Estimated fare (?<fare>\u20b9[\\d,]+)(?<selected>Selected|Not selected)?\\.$",
+      "types": {
+        "category": "text",
+        "fare": "money",
+        "selected": "text"
+      }
+    }
+  ],
+  "inputs": {
+    "@drop_field": {
+      "strategies": [
+        "a11y_ime"
+      ],
+      "minChars": 4,
+      "verify": "address_parser"
+    }
+  },
+  "hazards": {
+    "blocked": [
+      "@bargain_btn"
+    ],
+    "confirmBefore": [
+      "@book_now_btn"
+    ],
+    "irreversible": [],
+    "neverDismiss": [],
+    "requireYesFor": []
+  },
+  "fixtures": [
+    "location_dialog",
+    "fare_estimate",
+    "trip_search",
+    "home",
+    "post_book"
+  ],
+  "unverifiedVariants": [
+    "post_book"
+  ]
+}

@@ -10,7 +10,9 @@ import app.maya.contracts.NodeFlags
 import app.maya.contracts.NodeKey
 import app.maya.contracts.Rect
 import app.maya.contracts.ScreenSnapshot
+import app.maya.contracts.Slot
 import app.maya.contracts.UiAction
+import app.maya.contracts.Value
 import app.maya.contracts.WindowType
 import app.maya.screen.state.FingerprintHasher
 import org.junit.Assert.assertEquals
@@ -73,6 +75,17 @@ class FlowRunnerTest {
         val outcome = run(model, rt)
         assertTrue(outcome is FlowOutcome.Done)
         assertEquals(listOf<UiAction>(UiAction.Tap(NodeKey(1))), rt.screen.actions)
+    }
+
+    @Test
+    fun launchLinkOpensEncodedUriThroughScreenPort() {
+        val model = Models.build(
+            flows = flow(steps = "[${step("open_link", "launch_link", ", \"uriTemplate\": \"demo://open?q={query}\"")}]"),
+        )
+        val rt = FlowRuntimeFixture(FakeScreen(mutableListOf(homeWith())))
+        val outcome = runner.run(model, FlowId("play_media"), mapOf(Slot.QUERY to Value.Query("a b")), null, rt, turnCtx())
+        assertTrue(outcome is FlowOutcome.Done)
+        assertEquals(listOf<UiAction>(UiAction.OpenUri("demo://open?q=a+b")), rt.screen.actions)
     }
 
     @Test

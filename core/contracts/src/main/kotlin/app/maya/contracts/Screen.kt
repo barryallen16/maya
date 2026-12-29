@@ -127,6 +127,9 @@ sealed interface UiAction {
     /** Global system action. Base design §5.1. */
     data class Global(val g: GlobalAction) : UiAction
 
+    /** Opens [uri] through the platform intent dispatch (`launch_link`, agent launch). Base design §5.2. */
+    data class OpenUri(val uri: String) : UiAction
+
     /** Gesture tap at screen coordinates [x], [y]. Base design §5.1. */
     data class GestureTap(val x: Int, val y: Int) : UiAction
 }

@@ -1,0 +1,294 @@
+{
+  "id": "youtube_music",
+  "displayName": "YouTube Music",
+  "packages": [
+    "com.google.android.apps.youtube.music",
+    "app.morphe.android.apps.youtube.music"
+  ],
+  "aliases": [
+    "youtube music",
+    "yt music",
+    "ytmusic",
+    "ytm"
+  ],
+  "selectors": {
+    "top_bar_menu_item": "id:top_bar_menu_item_image_view",
+    "avatar_menu_button": "id:avatar_menu_button",
+    "chip_cloud": "id:chip_cloud",
+    "pivot_bar": "id:pivot_bar",
+    "pivot_text": "id:pivot_bar >> id:text1",
+    "player_draggable_area": "id:player_page_draggable_area",
+    "time_bar": "id:time_bar",
+    "player_title": "id:title",
+    "player_artist": "id:artist",
+    "player_collapse": "id:player_collapse_button desc:\"Minimise\"",
+    "player_play_pause": "id:player_control_play_pause_replay_button",
+    "player_next": "id:player_control_next_button",
+    "player_prev": "id:player_control_previous_button",
+    "player_bottom_sheet": "id:player_bottom_sheet",
+    "queue_list": "id:queue_list",
+    "queue_header": "id:queue_page_header",
+    "lyrics_header": "id:header_container desc:Lyrics",
+    "lyrics_close": "id:header_container >> desc:\"Close\"",
+    "song_menu_title": "id:action_menu_header_title",
+    "song_menu_item": "id~:/^song_menu_/",
+    "song_menu_text": "text:\"Save to library\"",
+    "mini_player_metadata": "id:mini_player_metadata",
+    "mini_player_play_pause": "id:mini_player_play_pause_replay_button",
+    "mini_player_next": "id:mini_player_next_button",
+    "mini_player_prev": "id:mini_player_previous_button",
+    "mini_player_title": "id:mini_player_title",
+    "mini_player_subtitle": "id:mini_player_subtitle",
+    "search_edit_text": "id:search_edit_text",
+    "search_suggestion": "id:suggestion_list",
+    "search_results": "id:results_list",
+    "inline_suggestion_row": "desc~:/Song •/",
+    "artist_card_shuffle": "text:\"Shuffle play\"",
+    "artist_card_start_mix": "text:\"Start mix\"",
+    "result_row": "id:results_recycler_view >> class:android.view.ViewGroup",
+    "library_list": "id:library_list",
+    "library_fab": "id:floating_action_button",
+    "account_close": "desc:\"Close\"",
+    "switch_account": "id:switch_account",
+    "manage_account": "id:manage_account",
+    "download_menu_row": "text:\"Download\"",
+    "pin_speed_dial_row": "text:\"Pin to speed dial\"",
+    "save_to_library_row": "text:\"Save to library\"",
+    "queue_save_button": "id:generic_button_text_item text:\"Save\"",
+    "qs_media_controls": "id:qs_media_controls",
+    "qs_media_app_name": "id:qs_media_controls >> id:app_name",
+    "qs_media_pause": "id:qs_media_controls >> desc:\"Pause\"",
+    "qs_media_play": "id:qs_media_controls >> desc:\"Play\"",
+    "qs_media_next": "id:qs_media_controls >> desc:\"Next\"",
+    "qs_media_prev": "id:qs_media_controls >> desc:\"Previous\"",
+    "toolbar_back_navigation": "id:toolbar_back_navigation",
+    "contextual_menu": "id:contextual_menu_anchor desc:\"Action menu\""
+  },
+  "states": [
+    {
+      "id": "queue",
+      "allOf": [
+        { "selector": "@queue_list" },
+        { "selector": "@queue_header" }
+      ],
+      "noneOf": [
+        { "selector": "@player_draggable_area" }
+      ]
+    },
+    {
+      "id": "lyrics",
+      "allOf": [
+        { "selector": "@lyrics_header" }
+      ],
+      "noneOf": [
+        { "selector": "@player_draggable_area" }
+      ]
+    },
+    {
+      "id": "song_menu",
+      "allOf": [
+        { "selector": "@song_menu_title" },
+        { "selector": "@song_menu_text" }
+      ]
+    },
+    {
+      "id": "account",
+      "allOf": [
+        { "selector": "@account_close" },
+        { "selector": "@switch_account" },
+        { "selector": "@manage_account" }
+      ]
+    },
+    {
+      "id": "search",
+      "allOf": [
+        { "selector": "@search_edit_text" },
+        { "selector": "@search_suggestion" }
+      ],
+      "noneOf": [
+        { "selector": "@search_results" }
+      ]
+    },
+    {
+      "id": "results",
+      "allOf": [
+        { "selector": "@search_results" }
+      ]
+    },
+    {
+      "id": "player",
+      "allOf": [
+        { "selector": "@player_draggable_area" },
+        { "selector": "@time_bar" }
+      ]
+    },
+    {
+      "id": "library",
+      "allOf": [
+        { "selector": "@library_list" }
+      ],
+      "noneOf": [
+        { "selector": "@top_bar_menu_item" }
+      ]
+    },
+    {
+      "id": "home",
+      "allOf": [
+        { "selector": "@top_bar_menu_item" },
+        { "selector": "@avatar_menu_button" },
+        { "selector": "@chip_cloud" }
+      ],
+      "noneOf": [
+        { "selector": "@search_edit_text" },
+        { "selector": "@player_draggable_area" },
+        { "selector": "@mini_player_metadata" }
+      ]
+    }
+  ],
+  "traps": [
+    {
+      "id": "dismiss_account_sheet",
+      "whenState": "account",
+      "match": { "selector": "@account_close" },
+      "action": "tap",
+      "target": "@account_close"
+    }
+  ],
+  "noUiHandlers": [
+    {
+      "id": "ytmusic_search_link",
+      "capability": "play",
+      "kind": "deep_link",
+      "action": "android.intent.action.VIEW",
+      "uriTemplate": "https://music.youtube.com/search?q={query}",
+      "packageMode": "resolved",
+      "preflight": ["enabled_package"]
+    },
+    {
+      "id": "qs_pause_music",
+      "capability": "qs_transport",
+      "kind": "api",
+      "action": "media_pause",
+      "preflight": ["active_media_session"],
+      "verify": "none"
+    }
+  ],
+  "flows": [
+    {
+      "id": "play",
+      "description": "Search YouTube Music by URL, pick the artist suggestion or inline song suggestion, and play it verified by MediaSession.",
+      "slots": [
+        { "name": "query", "required": true, "type": "string" }
+      ],
+      "utteranceExamples": [
+        "play Ilayaraja songs on YouTube Music",
+        "play the song Kokkarako on yt music"
+      ],
+      "entryStates": ["home", "search", "results", "library"],
+      "steps": [
+        { "id": "open_search", "op": "launch_link", "uriTemplate": "https://music.youtube.com/search?q={query}", "expectState": "search", "timeoutMs": 10000 },
+        { "id": "pick_shuffle_artist", "op": "tap", "target": "@artist_card_shuffle", "skipIfMissingSlot": "query", "timeoutMs": 6000 },
+        { "id": "pick_inline_song", "op": "tap", "target": "@inline_suggestion_row", "timeoutMs": 6000, "onFail": "fallback_agent" },
+        { "id": "await_player", "op": "settle", "quietMs": 300, "maxMs": 1500 },
+        { "id": "verify_playing", "op": "verify", "postcondition": "media_title_match" }
+      ],
+      "milestones": [
+        {
+          "id": "search_open",
+          "reached": [{ "selector": "@search_edit_text" }],
+          "steps": ["open_search"],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "media_title_match",
+          "allOf": [
+            { "selector": "@mini_player_title" }
+          ],
+          "evidence": "media_session"
+        }
+      ],
+      "maxStepFailures": 2
+    },
+    {
+      "id": "qs_transport",
+      "description": "Pause or resume the YouTube Music media shown in the phone shade by button description.",
+      "utteranceExamples": [
+        "pause the music in the shade",
+        "resume YouTube Music"
+      ],
+      "entryStates": ["home", "player", "library"],
+      "steps": [
+        { "id": "tap_pause", "op": "tap", "target": "@qs_media_pause", "timeoutMs": 6000 },
+        { "id": "settle_media", "op": "settle", "quietMs": 300, "maxMs": 1500 },
+        { "id": "verify_media", "op": "verify", "postcondition": "shade_paused" }
+      ],
+      "postconditions": [
+        {
+          "id": "shade_paused",
+          "allOf": [
+            { "selector": "@qs_media_controls" },
+            { "selector": "@qs_media_app_name" }
+          ],
+          "evidence": "media_session"
+        }
+      ],
+      "maxStepFailures": 2
+    }
+  ],
+  "variants": [],
+  "overlays": {
+    "miniplayer": "@mini_player_metadata"
+  },
+  "pii": [],
+  "allowedHandoffPackages": [],
+  "gestureOnly": [],
+  "vocabularies": {},
+  "parsers": [
+    {
+      "id": "song_suggestion",
+      "appliesTo": "@inline_suggestion_row",
+      "pattern": "^(?<song>.+?) • (?<artist>.+)$",
+      "types": {
+        "song": "text",
+        "artist": "text"
+      }
+    }
+  ],
+  "inputs": {
+    "@search_edit_text": {
+      "strategies": ["a11y_ime"],
+      "minChars": 1,
+      "verify": "search_edit_text"
+    }
+  },
+  "hazards": {
+    "blocked": [
+      "@save_to_library_row",
+      "@pin_speed_dial_row",
+      "@download_menu_row",
+      "@queue_save_button",
+      "@library_fab",
+      "@switch_account",
+      "@manage_account",
+      "@library_fab"
+    ],
+    "confirmBefore": [],
+    "irreversible": [],
+    "neverDismiss": [],
+    "requireYesFor": []
+  },
+  "fixtures": [
+    "queue",
+    "lyrics",
+    "song_menu",
+    "account",
+    "search",
+    "results",
+    "player",
+    "library",
+    "home"
+  ],
+  "unverifiedVariants": []
+}

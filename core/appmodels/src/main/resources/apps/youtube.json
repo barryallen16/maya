@@ -1,0 +1,353 @@
+{
+  "id": "youtube",
+  "displayName": "YouTube",
+  "packages": [
+    "com.google.android.youtube",
+    "app.morphe.android.youtube"
+  ],
+  "aliases": [
+    "youtube",
+    "yt",
+    "youtube morphe",
+    "morphe youtube"
+  ],
+  "selectors": {
+    "youtube_logo": "id:youtube_logo",
+    "pivot_home": "id:pivot_bar >> desc:Home selected:true",
+    "search_menu_item": "id:menu_item_view desc:\"Search\"",
+    "search_query": "id:search_query",
+    "search_edit_text": "id:search_edit_text",
+    "results_recycler_view": "id:results_recycler_view",
+    "search_results_label": "id:search_query",
+    "video_row": "desc~:/( – play video| – play Short)$/",
+    "row_desc_play_video": "desc~:/ – play video/",
+    "watch_list": "id:watch_list",
+    "watch_player": "id:watch_player",
+    "floaty_bar": "id:floaty_bar_controls_view",
+    "reel_root": "id:reel_watch_fragment_root",
+    "reel_recycler": "id:reel_recycler",
+    "player_overlays": "id:player_overlays",
+    "player_play_pause": "id:player_control_play_pause_replay_button",
+    "player_collapse": "id:player_collapse_button",
+    "player_next": "id:player_control_next_button",
+    "player_previous": "id:player_control_previous_button",
+    "player_seekbar": "class:SeekBar",
+    "miniplayer_bar_time": "id:floaty_bar_time_bar_view",
+    "miniplayer_play_pause": "id:modern_miniplayer_overlay_action_button",
+    "miniplayer_close": "id:modern_miniplayer_close",
+    "action_menu_item": "class:Button has:(id:list_item_text text:\"Play next in queue\")",
+    "action_menu_play_next": "id:list_item_text text:\"Play next in queue\"",
+    "action_menu_list_item": "id:list_item_text",
+    "comment_edit": "id:comment_edit_text",
+    "comment_pill": "text:\"Comment\"",
+    "comments_close": "id:close_button desc:\"Close\"",
+    "channel_tabs": "id:tabs_bar_text_tab_view",
+    "subscriptions_label": "desc~:Subscriptions",
+    "you_settings_menu": "id:menu_item_view desc:\"Settings\"",
+    "notifications_menu": "id:menu_item_view desc~:/Notifications/",
+    "notifications_list": "id:menu_item_view desc~:/Notifications/",
+    "settings_list": "id:settings_list_view",
+    "voice_listening_root": "id:microphone_container",
+    "voice_toggle": "id:voice_toggle",
+    "voice_back": "id:back_button desc:\"Close\"",
+    "qs_media_controls": "id:qs_media_controls",
+    "qs_media_app_name": "id:qs_media_controls >> id:app_name",
+    "qs_media_pause": "id:qs_media_controls >> desc:\"Pause\"",
+    "qs_media_play": "id:qs_media_controls >> desc:\"Play\"",
+    "qs_media_next": "id:qs_media_controls >> desc:\"Next\"",
+    "qs_media_prev": "id:qs_media_controls >> desc:\"Previous\"",
+    "like_button": "desc~:/like this video along with/",
+    "dislike_button": "desc~:/Dislike this video/",
+    "subscribe_button": "desc~:/Subscribe to /",
+    "comment_input": "id:comment_edit_text",
+    "reply_button": "text:\"Reply\"",
+    "remix_button": "text:\"Remix\"",
+    "create_button": "desc:\"Create\"",
+    "download_button": "desc:\"Download\"",
+    "report_item": "text:\"Report\"",
+    "premium_row": "text~:\"Try YouTube Premium\"",
+    "edit_suggestion": "desc~:/Edit suggestion/",
+    "unified_permissions": "text:\"To record, let YouTube access your camera and microphone\"",
+    "unified_permissions_close": "desc:\"Close\"",
+    "voice_microphone_permission": "id:permission_deny_and_dont_ask_again_button",
+    "overflow_popup": "id~:/^menuitem_/",
+    "short_clear_screen": "desc:\"Clear Screen\"",
+    "short_download": "desc:\"Download\"",
+    "short_share": "desc:\"Share this video\"",
+    "shorts_search_icon": "desc:\"Search\"",
+    "shorts_more_actions": "desc:\"More actions\""
+  },
+  "states": [
+    {
+      "id": "action_menu",
+      "allOf": [
+        { "selector": "@action_menu_item" }
+      ],
+      "noneOf": [
+        { "selector": "@watch_player" }
+      ]
+    },
+    {
+      "id": "comments",
+      "allOf": [
+        { "selector": "@comments_close" },
+        { "selector": "@action_menu_list_item", "minCount": 0 }
+      ],
+      "noneOf": [
+        { "selector": "@watch_player" }
+      ]
+    },
+    {
+      "id": "voice_listening",
+      "allOf": [
+        { "selector": "@voice_listening_root" },
+        { "selector": "@voice_toggle" }
+      ]
+    },
+    {
+      "id": "watch",
+      "allOf": [
+        { "selector": "@watch_list" },
+        { "selector": "@watch_player" }
+      ],
+      "noneOf": [
+        { "selector": "@floaty_bar" }
+      ]
+    },
+    {
+      "id": "shorts",
+      "allOf": [
+        { "selector": "@reel_root" },
+        { "selector": "@reel_recycler" }
+      ]
+    },
+    {
+      "id": "channel",
+      "allOf": [
+        { "selector": "@channel_tabs" },
+        { "selector": "text~:\"About channel\"" }
+      ]
+    },
+    {
+      "id": "notifications",
+      "allOf": [
+        { "selector": "@notifications_menu" },
+        { "selector": "@notifications_list" }
+      ]
+    },
+    {
+      "id": "settings",
+      "allOf": [
+        { "selector": "@settings_list" }
+      ]
+    },
+    {
+      "id": "subscriptions",
+      "allOf": [
+        { "selector": "@subscriptions_label" }
+      ],
+      "noneOf": [
+        { "selector": "@search_edit_text" }
+      ]
+    },
+    {
+      "id": "you",
+      "allOf": [
+        { "selector": "@you_settings_menu" }
+      ],
+      "noneOf": [
+        { "selector": "@watch_player" }
+      ]
+    },
+    {
+      "id": "search_results",
+      "allOf": [
+        { "selector": "@search_edit_text" },
+        { "selector": "@results_recycler_view" }
+      ],
+      "noneOf": [
+        { "selector": "@watch_player" }
+      ]
+    },
+    {
+      "id": "home",
+      "allOf": [
+        { "selector": "@youtube_logo" },
+        { "selector": "@pivot_home" }
+      ],
+      "noneOf": [
+        { "selector": "@search_query" },
+        { "selector": "@channel_tabs" },
+        { "selector": "@watch_list" }
+      ]
+    }
+  ],
+  "traps": [
+    {
+      "id": "dismiss_overflow_popup",
+      "match": { "selector": "@overflow_popup" },
+      "action": "back"
+    }
+  ],
+  "noUiHandlers": [
+    {
+      "id": "youtube_search_link",
+      "capability": "play",
+      "kind": "deep_link",
+      "action": "android.intent.action.VIEW",
+      "uriTemplate": "https://www.youtube.com/results?search_query={query}",
+      "packageMode": "resolved",
+      "preflight": ["enabled_package"]
+    },
+    {
+      "id": "qs_pause_youtube",
+      "capability": "qs_transport",
+      "kind": "api",
+      "action": "media_pause",
+      "preflight": ["active_media_session"],
+      "verify": "none"
+    }
+  ],
+  "flows": [
+    {
+      "id": "play",
+      "description": "Search YouTube by URL, read the video rows, pick the matching row skipping ads, Shorts and channel cards, and play it.",
+      "slots": [
+        { "name": "query", "required": true, "type": "string" }
+      ],
+      "utteranceExamples": [
+        "play Kokkarako on YouTube",
+        "play the first seran video"
+      ],
+      "entryStates": ["home", "search_results", "watch", "you", "subscriptions"],
+      "steps": [
+        { "id": "open_results", "op": "launch_link", "uriTemplate": "https://www.youtube.com/results?search_query={query}", "expectState": "search_results", "timeoutMs": 10000 },
+        { "id": "read_rows", "op": "read_rows", "target": "@video_row", "parser": "youtube_row", "into": "results", "max": 12 },
+        { "id": "pick_video", "op": "pick_row", "row": "@video_row", "by": { "parser": "youtube_row", "field": "title", "equals": "{query}", "matchMode": "token" }, "timeoutMs": 8000 },
+        { "id": "await_watch", "op": "wait_state", "expectState": "watch", "timeoutMs": 10000 },
+        { "id": "verify_playing", "op": "verify", "postcondition": "media_title_match" }
+      ],
+      "milestones": [
+        {
+          "id": "results_shown",
+          "reached": [{ "selector": "@results_recycler_view" }],
+          "steps": ["open_results"],
+          "agentAllowed": false
+        },
+        {
+          "id": "watch_open",
+          "reached": [{ "selector": "@watch_player" }],
+          "steps": ["await_watch"],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "media_title_match",
+          "allOf": [
+            { "selector": "@watch_player" }
+          ],
+          "parser": "youtube_row",
+          "evidence": "media_session"
+        }
+      ],
+      "maxStepFailures": 2
+    },
+    {
+      "id": "qs_transport",
+      "description": "Pause or resume the YouTube media shown in the phone shade by button description.",
+      "utteranceExamples": [
+        "pause the YouTube video in the shade",
+        "resume YouTube"
+      ],
+      "entryStates": ["home", "watch"],
+      "steps": [
+        { "id": "tap_pause", "op": "tap", "target": "@qs_media_pause", "timeoutMs": 6000 },
+        { "id": "settle_media", "op": "settle", "quietMs": 300, "maxMs": 1500 },
+        { "id": "verify_media", "op": "verify", "postcondition": "shade_paused" }
+      ],
+      "postconditions": [
+        {
+          "id": "shade_paused",
+          "allOf": [
+            { "selector": "@qs_media_controls" },
+            { "selector": "@qs_media_app_name" }
+          ],
+          "evidence": "media_session"
+        }
+      ],
+      "maxStepFailures": 2
+    }
+  ],
+  "variants": [],
+  "overlays": {
+    "miniplayer": "@floaty_bar",
+    "controls_visible": "@player_play_pause"
+  },
+  "pii": [],
+  "allowedHandoffPackages": [],
+  "gestureOnly": [],
+  "vocabularies": {},
+  "parsers": [
+    {
+      "id": "youtube_row",
+      "appliesTo": "@video_row",
+      "pattern": "^(?<title>.+?) – (?<duration>.+?) – – (?<channel>.+?)(?:, (?<suffix>verified|Official Artist Channel))? - (?<views>.+?) - (?<age>.+?) – (?<kind>play video|play Short)$",
+      "types": {
+        "title": "text",
+        "duration": "duration",
+        "channel": "text",
+        "suffix": "text",
+        "views": "text",
+        "age": "text",
+        "kind": "text"
+      }
+    }
+  ],
+  "inputs": {
+    "@search_edit_text": {
+      "strategies": ["a11y_ime"],
+      "minChars": 1,
+      "verify": "search_edit_text"
+    }
+  },
+  "hazards": {
+    "blocked": [
+      "@like_button",
+      "@dislike_button",
+      "@subscribe_button",
+      "@comment_input",
+      "@reply_button",
+      "@remix_button",
+      "@create_button",
+      "@download_button",
+      "@report_item",
+      "@premium_row",
+      "@edit_suggestion",
+      "@short_download",
+      "@short_share",
+      "@unified_permissions_close"
+    ],
+    "confirmBefore": [],
+    "irreversible": [],
+    "neverDismiss": [],
+    "requireYesFor": []
+  },
+  "fixtures": [
+    "action_menu",
+    "comments",
+    "voice_listening",
+    "watch",
+    "shorts",
+    "channel",
+    "notifications",
+    "settings",
+    "subscriptions",
+    "you",
+    "search_results",
+    "home"
+  ],
+  "unverifiedVariants": [
+    "voice_listening"
+  ]
+}

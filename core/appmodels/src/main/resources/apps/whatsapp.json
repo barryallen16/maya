@@ -1,0 +1,351 @@
+{
+  "id": "whatsapp",
+  "displayName": "WhatsApp",
+  "packages": [
+    "com.whatsapp"
+  ],
+  "aliases": [
+    "whatsapp",
+    "whats app",
+    "wa"
+  ],
+  "selectors": {
+    "home_rows": "id:contact_row_container",
+    "home_bottom_nav": "id:bottom_nav_container",
+    "home_search": "id:search_input",
+    "home_archive_header": "id:conversations_archive_header",
+    "home_contact_photo": "id:contact_photo",
+    "home_payment_icon": "id:menuitem_payment_rupee_icon",
+    "conversation_root": "id:conversation_root_layout",
+    "conversation_contact": "id:conversation_contact_name",
+    "conversation_entry": "id:entry",
+    "send_container": "id:send_container",
+    "send_button": "id:send_container > id:send desc:Send",
+    "voice_note_btn": "id:voice_note_btn",
+    "quoted_preview": "id:quoted_message_preview_container",
+    "gallery_holder": "id:pickfiletype_gallery_holder",
+    "gallery_spinner": "id:gallery_spinner",
+    "gallery_caption": "id:caption",
+    "send_media_btn": "id:send_media_btn",
+    "voice_lock": "id:voice_lock_button",
+    "action_mode_bar": "id:action_mode_bar",
+    "action_mode_close": "id:action_mode_close_button",
+    "attach_sheet_payment": "id:pickfiletype_payment_holder",
+    "attach_sheet_gallery": "id:pickfiletype_gallery_holder",
+    "settings_promo": "id:settings_pin_to_password_upgrade_bottom_sheet",
+    "settings_promo_close": "id:wds_bottom_sheet_close_button",
+    "view_once_explainer": "id:vo_sp_title",
+    "view_once_ok": "id:vo_sp_bottom_sheet_ok_button",
+    "invalid_number_dialog": "id:parentPanel",
+    "invalid_number_cancel": "id:button2",
+    "contact_card": "id:contact_details_card",
+    "action_call": "id:action_call",
+    "action_videocall": "id:action_videocall",
+    "action_pay": "id:action_pay",
+    "chat_voice_call": "id:toolbar >> class:ImageButton desc:\"Voice call\"",
+    "chat_video_call": "id:toolbar >> class:ImageButton desc:\"Video call\"",
+    "chat_call_menu": "desc:\"Call menu\"",
+    "menu_item_payment": "id:menuitem_payment_rupee_icon",
+    "menu_items": "id~:/^menuitem_/",
+    "chat_message": "id:message_text",
+    "chat_status": "id:status",
+    "chat_text_rows": "id~:/^conversation_row_text/",
+    "last_message_text": "last id:message_text",
+    "last_status": "last id:status",
+    "delete_dialog_confirm": "text:\"Delete for everyone\"",
+    "dialog_button1": "id:button1",
+    "dialog_button2": "id:button2",
+    "chat_search_input": "id:search_input",
+    "meta_ai_search_ask": "id:search_meta_ai_input_send_button",
+    "contact_subtitle": "id:contact_subtitle",
+    "chat_live_location": "text~:\"Stop sharing\"",
+    "chat_voice_note": "id:voice_note_btn",
+    "settings_promo_title": "id:settings_pin_to_password_upgrade_bottom_sheet"
+  },
+  "states": [
+    {
+      "id": "media_editor",
+      "allOf": [
+        { "selector": "desc:\"Save to gallery\"" },
+        { "selector": "id:crop" }
+      ],
+      "noneOf": [
+        { "selector": "@gallery_holder" }
+      ]
+    },
+    {
+      "id": "gallery_tray",
+      "allOf": [
+        { "selector": "@gallery_holder" },
+        { "selector": "@gallery_spinner" }
+      ],
+      "noneOf": [
+        { "selector": "@action_mode_bar" }
+      ]
+    },
+    {
+      "id": "voice_recording",
+      "allOf": [
+        { "selector": "@voice_lock" }
+      ]
+    },
+    {
+      "id": "reply_compose",
+      "allOf": [
+        { "selector": "@quoted_preview" }
+      ],
+      "noneOf": [
+        { "selector": "@action_mode_bar" }
+      ]
+    },
+    {
+      "id": "selection",
+      "allOf": [
+        { "selector": "@action_mode_bar" },
+        { "selector": "@action_mode_close" }
+      ],
+      "noneOf": [
+        { "selector": "@gallery_holder" }
+      ]
+    },
+    {
+      "id": "attach_sheet",
+      "allOf": [
+        { "selector": "@attach_sheet_gallery" },
+        { "selector": "@attach_sheet_payment" }
+      ],
+      "noneOf": [
+        { "selector": "@action_mode_bar" }
+      ]
+    },
+    {
+      "id": "meta_ai_search",
+      "allOf": [
+        { "selector": "@chat_search_input" },
+        { "selector": "@meta_ai_search_ask" }
+      ],
+      "noneOf": [
+        { "selector": "@conversation_root" }
+      ]
+    },
+    {
+      "id": "settings_promo",
+      "allOf": [
+        { "selector": "@settings_promo" }
+      ]
+    },
+    {
+      "id": "view_once_explainer",
+      "allOf": [
+        { "selector": "@view_once_explainer" },
+        { "selector": "@view_once_ok" }
+      ]
+    },
+    {
+      "id": "contact_info",
+      "allOf": [
+        { "selector": "@contact_card" },
+        { "selector": "@action_call" }
+      ],
+      "noneOf": [
+        { "selector": "@conversation_root" }
+      ]
+    },
+    {
+      "id": "invalid_number_dialog",
+      "allOf": [
+        { "selector": "@invalid_number_dialog" },
+        { "selector": "text~:\"phone number\"" }
+      ]
+    },
+    {
+      "id": "conversation",
+      "allOf": [
+        { "selector": "@conversation_root" },
+        { "selector": "@conversation_contact" },
+        { "selector": "@conversation_entry" },
+        { "selector": "@send_container" }
+      ],
+      "noneOf": [
+        { "selector": "@gallery_holder" },
+        { "selector": "@gallery_spinner" },
+        { "selector": "@gallery_caption" },
+        { "selector": "@send_media_btn" },
+        { "selector": "@quoted_preview" },
+        { "selector": "@action_mode_bar" },
+        { "selector": "@voice_lock" }
+      ]
+    },
+    {
+      "id": "home",
+      "allOf": [
+        { "selector": "@home_rows" },
+        { "selector": "@home_bottom_nav" }
+      ],
+      "noneOf": [
+        { "selector": "@home_search" }
+      ]
+    }
+  ],
+  "traps": [
+    {
+      "id": "dismiss_settings_password_promo",
+      "whenState": "settings_promo",
+      "match": { "selector": "@settings_promo" },
+      "action": "tap",
+      "target": "@settings_promo_close"
+    },
+    {
+      "id": "dismiss_view_once_explainer",
+      "whenState": "view_once_explainer",
+      "match": { "selector": "@view_once_explainer" },
+      "action": "tap",
+      "target": "@view_once_ok"
+    }
+  ],
+  "noUiHandlers": [
+    {
+      "id": "whatsapp_text_link",
+      "capability": "send_prefilled",
+      "kind": "deep_link",
+      "action": "android.intent.action.VIEW",
+      "uriTemplate": "https://api.whatsapp.com/send?phone={phone}&text={content}",
+      "packageMode": "resolved",
+      "preflight": ["enabled_package"]
+    }
+  ],
+  "flows": [
+    {
+      "id": "send_prefilled",
+      "description": "Send a prefilled WhatsApp text through the send link, verify the chat header and await the Send button before tapping.",
+      "slots": [
+        { "name": "recipient", "required": true, "type": "string" },
+        { "name": "content", "required": true, "type": "string" }
+      ],
+      "utteranceExamples": ["message Ravi on WhatsApp saying hello", "send a WhatsApp to +919000000001"],
+      "entryStates": ["home", "conversation"],
+      "steps": [
+        { "id": "launch_prefilled", "op": "launch_link", "uriTemplate": "https://api.whatsapp.com/send?phone={recipient}&text={content}", "timeoutMs": 10000 },
+        { "id": "await_conversation", "op": "wait_state", "expectState": "conversation", "timeoutMs": 10000 },
+        { "id": "read_header", "op": "read_text", "target": "@conversation_contact", "into": "header", "timeoutMs": 6000 },
+        { "id": "assert_send_ready", "op": "assert_state", "expectState": "conversation" },
+        { "id": "tap_send", "op": "tap", "target": "@send_button", "timeoutMs": 8000 },
+        { "id": "settle_sent", "op": "settle", "quietMs": 300, "maxMs": 1500 },
+        { "id": "verify_sent", "op": "verify", "postcondition": "message_sent" }
+      ],
+      "milestones": [
+        {
+          "id": "conversation_open",
+          "reached": [{ "selector": "@conversation_contact" }],
+          "steps": ["await_conversation"],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "message_sent",
+          "allOf": [
+            { "selector": "@conversation_root" },
+            { "selector": "@last_message_text", "minCount": 1 },
+            { "selector": "@last_status", "minCount": 1 }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    },
+    {
+      "id": "call",
+      "description": "Place a WhatsApp voice or video call to one contact, refusing group call menus.",
+      "slots": [
+        { "name": "action", "required": false, "type": "enum", "values": ["voice", "video"] }
+      ],
+      "utteranceExamples": ["call Ravi on WhatsApp", "video call Anu on WhatsApp"],
+      "entryStates": ["contact_info", "conversation"],
+      "steps": [
+        { "id": "assert_contact_info", "op": "assert_state", "expectState": "contact_info" },
+        { "id": "tap_call", "op": "tap", "target": "@action_call", "timeoutMs": 6000 },
+        { "id": "wait_call", "op": "settle", "quietMs": 300, "maxMs": 2000 },
+        { "id": "verify_call", "op": "verify", "postcondition": "call_started" }
+      ],
+      "milestones": [
+        {
+          "id": "contact_info_open",
+          "reached": [{ "selector": "@contact_card" }],
+          "steps": ["assert_contact_info"],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "call_started",
+          "allOf": [
+            { "selector": "@contact_card" }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    }
+  ],
+  "variants": [],
+  "overlays": {},
+  "pii": [
+    "@contact_subtitle"
+  ],
+  "allowedHandoffPackages": [
+    "com.google.android.gms"
+  ],
+  "gestureOnly": [],
+  "vocabularies": {},
+  "parsers": [],
+  "inputs": {
+    "@conversation_entry": {
+      "strategies": ["a11y_ime"],
+      "minChars": 1,
+      "verify": "entry_text"
+    }
+  },
+  "hazards": {
+    "blocked": [
+      "@home_payment_icon",
+      "@home_contact_photo",
+      "@action_pay",
+      "@attach_sheet_payment",
+      "@delete_dialog_confirm",
+      "@chat_voice_call",
+      "@chat_call_menu",
+      "text:\"Delete for everyone\"",
+      "id:menuitem_payment_rupee_icon",
+      "id:pickfiletype_payment_holder"
+    ],
+    "confirmBefore": [
+      "id:send_btn",
+      "id:send_media_btn",
+      "id:poll_create_button",
+      "id~:/^quick_reaction_/",
+      "@send_button"
+    ],
+    "irreversible": [],
+    "neverDismiss": [],
+    "requireYesFor": []
+  },
+  "fixtures": [
+    "media_editor",
+    "gallery_tray",
+    "voice_recording",
+    "reply_compose",
+    "selection",
+    "attach_sheet",
+    "meta_ai_search",
+    "settings_promo",
+    "view_once_explainer",
+    "invalid_number_dialog",
+    "contact_info",
+    "conversation",
+    "home"
+  ],
+  "unverifiedVariants": [
+    "voice_recording"
+  ]
+}

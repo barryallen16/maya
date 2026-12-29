@@ -129,21 +129,21 @@ class FlowExecutorTest {
     fun doneLineUsesFixedIdAndFlowArg() {
         val spec = FlowPhraseIds.done(FlowId("play_media"))
         assertEquals(PhraseId("FLOW_DONE"), spec.id)
-        assertEquals(LineArg.Name("play_media"), spec.args["Flow"])
+        assertEquals(LineArg.Name("play media"), spec.args["Flow"])
     }
 
     @Test
     fun failedLineUsesFixedIdAndReasonArg() {
         val spec = FlowPhraseIds.failed(FailReason.POSTCONDITION_FAILED)
         assertEquals(PhraseId("FLOW_FAILED"), spec.id)
-        assertEquals(LineArg.Name("postcondition_failed"), spec.args["Reason"])
+        assertEquals(LineArg.Name("the screen did not show the expected result"), spec.args["Reason"])
     }
 
     @Test
     fun deniedLineUsesFixedIdAndReasonArg() {
         val spec = FlowPhraseIds.denied(DenyReason.BLOCKED_TARGET)
         assertEquals(PhraseId("FLOW_DENIED"), spec.id)
-        assertEquals(LineArg.Name("blocked_target"), spec.args["Reason"])
+        assertEquals(LineArg.Name("that control is not allowed"), spec.args["Reason"])
     }
 
     @Test
@@ -151,6 +151,6 @@ class FlowExecutorTest {
         val outcome = executor().run(resolvedIntent(), ctx())
         val verified = outcome as Outcome.Verified
         assertEquals(PhraseId("FLOW_DONE"), verified.line.id)
-        assertEquals(LineArg.Name("play_media"), verified.line.args["Flow"])
+        assertEquals(LineArg.Name("play media"), verified.line.args["Flow"])
     }
 }

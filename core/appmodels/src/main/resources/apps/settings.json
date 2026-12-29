@@ -1,0 +1,213 @@
+{
+  "id": "settings",
+  "displayName": "Settings",
+  "packages": [
+    "com.android.settings"
+  ],
+  "aliases": [
+    "settings",
+    "system settings",
+    "android settings"
+  ],
+  "selectors": {
+    "toolbar_title": "id:toolbar_title text:\"Settings\"",
+    "search_bar": "id:app_bar_layout",
+    "search_bar_hint": "id:animated_hint text:\"Search\"",
+    "page_home": "id:toolbar_title text:\"Settings\" has:(id:app_bar_layout)",
+    "promo_card": "id:coui_category_top_divider",
+    "promo_title": "id:tv_title",
+    "promo_content": "id:tv_content",
+    "promo_close": "id:promo_card_close",
+    "coui_category_top_divider": "id:coui_category_top_divider",
+    "category_row": "id:title",
+    "category_row_clickable": "id:title clickable:true",
+    "subpage_toolbar": "desc:\"Navigate up\"",
+    "subpage_list": "id:settings_list",
+    "subpage_title": "id:title",
+    "subpage_recycler": "id:settings_recycler_view",
+    "subpage_row": "id:title",
+    "row_summary": "id:summary",
+    "row_assignment": "id:assignment",
+    "row_switch": "id:switch_widget",
+    "row_switch_layout": "id:switch_layout",
+    "suggestion_card": "id:txt_content text:\"You might be looking for:\"",
+    "accessibility_service_detail_switch": "id:switch_widget",
+    "accessibility_service_detail_stop": "id:left_button",
+    "accessibility_home_tab": "text:\"General\"",
+    "app_info_header": "id:app_name",
+    "app_info_force_stop": "id:middle_button",
+    "app_info_uninstall": "id:right_button",
+    "app_info_open": "id:left_button",
+    "app_info_size": "id:app_size",
+    "system_reset_row": "id:title text:\"Back up and reset\"",
+    "system_reset_confirm": "id:title text:\"Reset\"",
+    "users_accounts_row": "id:title text:\"Users & accounts\"",
+    "multi_user_switch": "id:multi_user_switch",
+    "developer_options_row": "id:title text:\"Developer options\"",
+    "developer_master_switch": "id:switch_widget",
+    "accessibility_row": "id:title text:\"Accessibility\"",
+    "accessibility_service_rows": "id:title text:\"Maya accessibility service\"",
+    "wifi_page_title": "id:title text:\"Wi-Fi\"",
+    "wifi_network_row": "id:title",
+    "wifi_scan": "id:scan_entry",
+    "wifi_master_switch": "id:switch_widget",
+    "search_edit": "id:search_src_text",
+    "search_close_btn": "id:search_close_btn",
+    "search_cancel": "id:animated_cancel_button",
+    "wifi_ssid": "id:title",
+    "connected_network_row": "id:assignment text:\"Connected\""
+  },
+  "states": [
+    {
+      "id": "accessibility_service_detail",
+      "allOf": [
+        { "selector": "@accessibility_service_detail_switch" },
+        { "selector": "@subpage_toolbar" },
+        { "selector": "@subpage_title", "text": "~Accessibility" }
+      ],
+      "noneOf": [
+        { "selector": "@app_info_header" }
+      ]
+    },
+    {
+      "id": "app_info",
+      "allOf": [
+        { "selector": "@app_info_header" },
+        { "selector": "@app_info_force_stop" },
+        { "selector": "@subpage_toolbar" }
+      ]
+    },
+    {
+      "id": "subpage",
+      "allOf": [
+        { "selector": "@subpage_toolbar" },
+        { "selector": "@subpage_list" }
+      ],
+      "noneOf": [
+        { "selector": "@app_info_header" },
+        { "selector": "@accessibility_service_detail_switch" },
+        { "selector": "@toolbar_title" }
+      ]
+    },
+    {
+      "id": "home",
+      "allOf": [
+        { "selector": "@toolbar_title" },
+        { "selector": "@search_bar" }
+      ],
+      "noneOf": [
+        { "selector": "@subpage_toolbar" }
+      ]
+    }
+  ],
+  "traps": [
+    {
+      "id": "dismiss_promo_card",
+      "whenState": "home",
+      "match": { "selector": "@promo_card" },
+      "action": "back"
+    }
+  ],
+  "noUiHandlers": [
+    {
+      "id": "settings_a11y_service_link",
+      "capability": "open_a11y_settings",
+      "kind": "intent",
+      "action": "android.settings.ACCESSIBILITY_SETTINGS",
+      "packageMode": "resolved",
+      "preflight": ["resolve_activity"],
+      "verify": "none"
+    },
+    {
+      "id": "settings_wireless_link",
+      "capability": "open_wifi",
+      "kind": "intent",
+      "action": "android.settings.WIFI_SETTINGS",
+      "packageMode": "resolved",
+      "preflight": ["resolve_activity"],
+      "verify": "none"
+    }
+  ],
+  "flows": [
+    {
+      "id": "a11y_service_enable",
+      "description": "Open the accessibility service detail page, read its switch, confirm with the user, and never tap the Stop button.",
+      "utteranceExamples": [
+        "turn on the accessibility service",
+        "open accessibility settings"
+      ],
+      "entryStates": ["home", "subpage", "accessibility_service_detail"],
+      "steps": [
+        { "id": "open_settings_a11y", "op": "launch_link", "uriTemplate": "android.settings.ACCESSIBILITY_SETTINGS", "expectState": "subpage", "timeoutMs": 10000 },
+        { "id": "tap_service_row", "op": "tap", "target": "@accessibility_service_rows", "expectState": "accessibility_service_detail", "timeoutMs": 6000 },
+        { "id": "read_service_switch", "op": "read_text", "target": "@accessibility_service_detail_switch", "into": "switch_state", "timeoutMs": 6000 },
+        { "id": "confirm_enable", "op": "confirm", "value": "Enable the accessibility service for this app.", "timeoutMs": 9000 },
+        { "id": "verify_a11y_detail", "op": "verify", "postcondition": "service_detail_shown" }
+      ],
+      "postconditions": [
+        {
+          "id": "service_detail_shown",
+          "allOf": [
+            { "selector": "@accessibility_service_detail_switch" },
+            { "selector": "@subpage_toolbar" }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    }
+  ],
+  "variants": [],
+  "overlays": {},
+  "pii": [
+    "@multi_user_switch",
+    "@wifi_ssid",
+    "@connected_network_row",
+    "@users_accounts_row"
+  ],
+  "allowedHandoffPackages": [
+    "com.oplus.battery",
+    "com.oplus.wirelesssettings",
+    "com.oplus.notificationmanager",
+    "com.google.android.permissioncontroller"
+  ],
+  "gestureOnly": [],
+  "vocabularies": {},
+  "parsers": [],
+  "inputs": {
+    "@search_edit": {
+      "strategies": ["a11y_ime"],
+      "minChars": 1,
+      "verify": "search_edit"
+    }
+  },
+  "hazards": {
+    "blocked": [
+      "@accessibility_service_detail_stop",
+      "@app_info_force_stop",
+      "@app_info_uninstall",
+      "@system_reset_row",
+      "@system_reset_confirm",
+      "@developer_master_switch"
+    ],
+    "confirmBefore": [
+      "@row_switch",
+      "@row_switch_layout",
+      "@accessibility_service_detail_switch"
+    ],
+    "irreversible": [],
+    "neverDismiss": [
+      "@promo_card"
+    ],
+    "requireYesFor": []
+  },
+  "fixtures": [
+    "accessibility_service_detail",
+    "app_info",
+    "subpage",
+    "home"
+  ],
+  "unverifiedVariants": [
+    "app_info"
+  ]
+}

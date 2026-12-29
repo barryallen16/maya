@@ -25,5 +25,12 @@
   {"id": "CONFIRM_AGENT", "tts": "क्या मैं {State} करूँ? (अनुवाद समीक्षा बाकी)", "display": "क्या मैं {State} करूँ? (native review pending)", "ttsLang": "hi-IN"},
   {"id": "FLOW_DONE", "tts": "{Flow} हो गया. (अनुवाद समीक्षा बाकी)", "display": "{Flow} हो गया. (native review pending)", "ttsLang": "hi-IN"},
   {"id": "FLOW_FAILED", "tts": "{Reason} रह गया. (अनुवाद समीक्षा बाकी)", "display": "{Reason} रह गया. (native review pending)", "ttsLang": "hi-IN"},
-  {"id": "FLOW_DENIED", "tts": "मैं यह नहीं कर सकती: {Reason}. (अनुवाद समीक्षा बाकी)", "display": "मैं यह नहीं कर सकती: {Reason}. (native review pending)", "ttsLang": "hi-IN"}
+  {"id": "FLOW_DENIED", "tts": "मैं यह नहीं कर सकती: {Reason}. (अनुवाद समीक्षा बाकी)", "display": "मैं यह नहीं कर सकती: {Reason}. (native review pending)", "ttsLang": "hi-IN"},
+  {"id": "NOUI_APP_OPENED", "tts": "{Name} खोल दिया. (अनुवाद समीक्षा बाकी)", "display": "{Name} khol diya. (native review pending)", "ttsLang": "hi-IN"},
+  {"id": "NOUI_ALARM_SET", "tts": "{Name} का अलार्म सेट हो गया. (अनुवाद समीक्षा बाकी)", "display": "{Name} ka alarm set ho gaya. (native review pending)", "ttsLang": "hi-IN"},
+  {"id": "NOUI_TIMER_SET", "tts": "{Name} का टाइमर सेट हो गया. (अनुवाद समीक्षा बाकी)", "display": "{Name} ka timer set ho gaya. (native review pending)", "ttsLang": "hi-IN"},
+  {"id": "NOUI_SETTINGS_OPENED", "tts": "{Name} सेटिंग्स खुल गईं. (अनुवाद समीक्षा बाकी)", "display": "{Name} settings khul gayi. (native review pending)", "ttsLang": "hi-IN"},
+  {"id": "NOUI_TORCH_ON", "tts": "टॉर्च चालू हो गई. (अनुवाद समीक्षा बाकी)", "display": "Torch chaalu ho gayi. (native review pending)", "ttsLang": "hi-IN"},
+  {"id": "NOUI_TORCH_OFF", "tts": "टॉर्च बंद हो गई. (अनुवाद समीक्षा बाकी)", "display": "Torch band ho gayi. (native review pending)", "ttsLang": "hi-IN"},
+  {"id": "NOUI_FAILED", "tts": "{Name} रह गया. (अनुवाद समीक्षा बाकी)", "display": "{Name} reh gaya. (native review pending)", "ttsLang": "hi-IN"}
 ]

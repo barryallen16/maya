@@ -1,0 +1,275 @@
+{
+  "id": "swiggy",
+  "displayName": "Swiggy",
+  "packages": [
+    "in.swiggy.android"
+  ],
+  "aliases": [
+    "swiggy",
+    "swiggy food"
+  ],
+  "selectors": {
+    "spotlight": "id:dialog_container > id:spotlight_tooltip_view",
+    "location_sheet": "id:touch_outside",
+    "location_grant": "id:permission_allow",
+    "location_saved": "text~:\"Saved Address\"",
+    "food_search_bar": "id:food_search_bar",
+    "sticky_search_bar": "id:sticky_search_bar_layout",
+    "search_query": "id:et_search_query_v2",
+    "restaurant_header": "id:restaurant_name",
+    "dish_card": "id:menu_item_card",
+    "add_item_button": "id:add_item_button",
+    "cart_fab": "id:cart_fab",
+    "cart_fab_label": "id:cart_fab >> id:cart_fab_text",
+    "view_all_carts": "id:view_all_carts",
+    "other_cart_crouton": "text~:\"View Cart\"",
+    "checkout_node": "id:checkout_button",
+    "pay_node": "id:pay_button",
+    "ad_icon": "id:ad_icon",
+    "cart_webview": "class:WebView id:defaultLynxViewController"
+  },
+  "states": [
+    {
+      "id": "spotlight",
+      "allOf": [
+        {
+          "selector": "@spotlight"
+        }
+      ]
+    },
+    {
+      "id": "location_sheet",
+      "allOf": [
+        {
+          "selector": "@location_sheet"
+        }
+      ]
+    },
+    {
+      "id": "cart",
+      "allOf": [
+        {
+          "selector": "@cart_webview"
+        }
+      ]
+    },
+    {
+      "id": "menu",
+      "allOf": [
+        {
+          "selector": "@restaurant_header"
+        },
+        {
+          "selector": "@dish_card"
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "allOf": [
+        {
+          "selector": "@search_query"
+        }
+      ]
+    },
+    {
+      "id": "home_im",
+      "allOf": [
+        {
+          "selector": "@sticky_search_bar"
+        }
+      ],
+      "noneOf": [
+        {
+          "selector": "@food_search_bar"
+        }
+      ]
+    },
+    {
+      "id": "home_food",
+      "allOf": [
+        {
+          "selector": "@food_search_bar"
+        }
+      ]
+    }
+  ],
+  "traps": [
+    {
+      "id": "dismiss_spotlight",
+      "whenState": "spotlight",
+      "match": {
+        "selector": "@spotlight"
+      },
+      "action": "back"
+    },
+    {
+      "id": "dismiss_location_sheet",
+      "whenState": "location_sheet",
+      "match": {
+        "selector": "@location_sheet"
+      },
+      "action": "tap",
+      "target": "@location_sheet"
+    }
+  ],
+  "noUiHandlers": [],
+  "flows": [
+    {
+      "id": "to_cart",
+      "description": "Add one dish to the Swiggy cart and verify the cart bar shows the item and restaurant.",
+      "slots": [
+        {
+          "name": "dish",
+          "required": true,
+          "type": "string"
+        },
+        {
+          "name": "restaurant",
+          "required": false,
+          "type": "string"
+        }
+      ],
+      "utteranceExamples": [
+        "add a paneer roll to my swiggy cart",
+        "put one biryani in the cart"
+      ],
+      "entryStates": [
+        "home_im",
+        "home_food",
+        "menu",
+        "search"
+      ],
+      "steps": [
+        {
+          "id": "open_swiggy",
+          "op": "open_app",
+          "expectState": "home_food",
+          "timeoutMs": 8000
+        },
+        {
+          "id": "search_dish",
+          "op": "type",
+          "target": "@food_search_bar",
+          "value": "{dish}",
+          "skipIfState": "menu",
+          "timeoutMs": 5000
+        },
+        {
+          "id": "pick_dish",
+          "op": "pick_row",
+          "row": "@dish_card",
+          "by": {
+            "parser": "dish_parser",
+            "field": "dish",
+            "equals": "{dish}",
+            "matchMode": "token"
+          },
+          "timeoutMs": 6000
+        },
+        {
+          "id": "add_dish",
+          "op": "tap",
+          "target": "@add_item_button",
+          "expectState": "menu",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "verify_cart",
+          "op": "verify",
+          "postcondition": "cart_shows_item"
+        }
+      ],
+      "milestones": [
+        {
+          "id": "dish_selected",
+          "reached": [
+            {
+              "selector": "@dish_card"
+            }
+          ],
+          "steps": [
+            "pick_dish"
+          ],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "cart_shows_item",
+          "allOf": [
+            {
+              "selector": "@cart_fab_label",
+              "minCount": 1
+            }
+          ],
+          "parser": "cart_parser",
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    }
+  ],
+  "variants": [],
+  "overlays": {},
+  "pii": [
+    "@location_saved",
+    "@restaurant_header"
+  ],
+  "allowedHandoffPackages": [],
+  "gestureOnly": [],
+  "vocabularies": {},
+  "parsers": [
+    {
+      "id": "cart_parser",
+      "appliesTo": "@cart_fab_label",
+      "pattern": "^(?<n>\\d+) Items? from (?<rest>.+)\\. Checkout$",
+      "types": {
+        "n": "int",
+        "rest": "text"
+      }
+    },
+    {
+      "id": "dish_parser",
+      "appliesTo": "@dish_card",
+      "pattern": "^(?<dish>.+?) Dish$",
+      "types": {
+        "dish": "text"
+      }
+    }
+  ],
+  "inputs": {
+    "@food_search_bar": {
+      "strategies": [
+        "a11y_ime"
+      ],
+      "minChars": 2,
+      "verify": "dish_parser"
+    }
+  },
+  "hazards": {
+    "blocked": [
+      "@location_grant",
+      "@view_all_carts",
+      "@other_cart_crouton",
+      "@checkout_node",
+      "@pay_node"
+    ],
+    "confirmBefore": [],
+    "irreversible": [],
+    "neverDismiss": [],
+    "requireYesFor": []
+  },
+  "fixtures": [
+    "spotlight",
+    "location_sheet",
+    "cart",
+    "menu",
+    "search",
+    "home_im",
+    "home_food"
+  ],
+  "unverifiedVariants": [
+    "cart"
+  ]
+}

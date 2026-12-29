@@ -1,0 +1,371 @@
+{
+  "id": "shade_phone",
+  "displayName": "Phone",
+  "packages": [
+    "com.android.systemui",
+    "com.google.android.dialer",
+    "com.android.dialer"
+  ],
+  "aliases": [
+    "phone",
+    "dialer",
+    "quick settings",
+    "shade",
+    "notification shade"
+  ],
+  "selectors": {
+    "qs_pager": "id:qs_pager",
+    "tile_page": "id:tile_page",
+    "brightness_slider": "id:brightness_slider",
+    "qs_media_controls": "id:qs_media_controls",
+    "qs_media_app_name": "id:qs_media_controls >> id:app_name",
+    "qs_media_pause": "id:qs_media_controls >> desc:\"Pause\"",
+    "qs_media_play": "id:qs_media_controls >> desc:\"Play\"",
+    "qs_media_next": "id:qs_media_controls >> desc:\"Next\"",
+    "qs_media_prev": "id:qs_media_controls >> desc:\"Previous\"",
+    "tile_label": "id:tile_label",
+    "tile_switch": "clickable:true has:(id:switch_widget)",
+    "dialer_calls_title": "id:toolbar_title text:Calls",
+    "dialer_key_one": "id:one",
+    "dialer_key_pound": "id:pound",
+    "dialer_keypad": "id:keypad",
+    "dialer_call_button": "id:call_button",
+    "dialer_end_call": "id:end_call",
+    "dialer_primary_action": "id:primary_action_view",
+    "permission_deny": "id:permission_deny"
+  },
+  "states": [
+    {
+      "id": "dialer_keypad",
+      "allOf": [
+        {
+          "selector": "@dialer_key_one"
+        },
+        {
+          "selector": "@dialer_key_pound"
+        }
+      ]
+    },
+    {
+      "id": "dialer_calls",
+      "allOf": [
+        {
+          "selector": "@dialer_calls_title"
+        }
+      ]
+    },
+    {
+      "id": "incallui",
+      "allOf": [
+        {
+          "selector": "@dialer_end_call"
+        }
+      ]
+    },
+    {
+      "id": "shade_media",
+      "allOf": [
+        {
+          "selector": "@qs_media_controls"
+        }
+      ],
+      "noneOf": [
+        {
+          "selector": "@qs_pager"
+        }
+      ]
+    },
+    {
+      "id": "qs_expanded",
+      "allOf": [
+        {
+          "selector": "@qs_pager"
+        },
+        {
+          "selector": "@tile_page"
+        },
+        {
+          "selector": "@brightness_slider"
+        }
+      ]
+    }
+  ],
+  "traps": [
+    {
+      "id": "dismiss_permission_dialog",
+      "match": {
+        "selector": "id:grant_dialog"
+      },
+      "action": "tap",
+      "target": "@permission_deny"
+    }
+  ],
+  "noUiHandlers": [
+    {
+      "id": "qs_torch",
+      "capability": "qs_torch",
+      "kind": "qs_tile",
+      "action": "shade_tile_torch",
+      "verify": "qs_expanded"
+    },
+    {
+      "id": "qs_wifi",
+      "capability": "qs_wifi",
+      "kind": "qs_tile",
+      "action": "shade_tile_wifi",
+      "verify": "qs_expanded"
+    },
+    {
+      "id": "qs_airplane",
+      "capability": "qs_airplane",
+      "kind": "qs_tile",
+      "action": "shade_tile_airplane",
+      "verify": "qs_expanded"
+    },
+    {
+      "id": "qs_pause",
+      "capability": "qs_pause",
+      "kind": "api",
+      "action": "media_pause",
+      "preflight": [
+        "active_media_session"
+      ],
+      "verify": "none"
+    },
+    {
+      "id": "dialer_call",
+      "capability": "dialer_call",
+      "kind": "intent",
+      "action": "android.intent.action.CALL_BUTTON",
+      "uriTemplate": "tel:{number}",
+      "packageMode": "resolved",
+      "preflight": [
+        "resolve_activity"
+      ],
+      "verify": "none"
+    }
+  ],
+  "flows": [
+    {
+      "id": "qs_toggle_tile",
+      "description": "Expand the phone quick settings and toggle one switch tile such as Torch.",
+      "slots": [
+        {
+          "name": "label",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "utteranceExamples": [
+        "turn on torch",
+        "wifi off",
+        "open quick settings"
+      ],
+      "entryStates": [
+        "qs_expanded",
+        "shade_media",
+        "dialer_calls"
+      ],
+      "steps": [
+        {
+          "id": "open_shade",
+          "op": "open_app",
+          "expectState": "qs_expanded",
+          "timeoutMs": 8000
+        },
+        {
+          "id": "assert_tiles",
+          "op": "assert_state",
+          "expectState": "qs_expanded"
+        },
+        {
+          "id": "toggle_tile",
+          "op": "tap",
+          "target": "clickable:true has:(id:tile_label text:\"{label}\")",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "settle_tile",
+          "op": "settle",
+          "maxMs": 1500,
+          "quietMs": 300
+        },
+        {
+          "id": "verify_tile",
+          "op": "verify",
+          "postcondition": "tile_switched"
+        }
+      ],
+      "milestones": [
+        {
+          "id": "shade_open",
+          "reached": [
+            {
+              "selector": "@qs_pager"
+            }
+          ],
+          "steps": [
+            "open_shade"
+          ],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "tile_switched",
+          "allOf": [
+            {
+              "selector": "@qs_pager"
+            },
+            {
+              "selector": "@tile_switch"
+            }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    },
+    {
+      "id": "shade_media_control",
+      "description": "Pause media shown in the phone shade by its button desc and await the change.",
+      "utteranceExamples": [
+        "pause the song in the shade",
+        "resume the music"
+      ],
+      "entryStates": [
+        "shade_media",
+        "qs_expanded"
+      ],
+      "steps": [
+        {
+          "id": "open_shade",
+          "op": "open_app",
+          "expectState": "shade_media",
+          "timeoutMs": 8000
+        },
+        {
+          "id": "tap_pause",
+          "op": "tap",
+          "target": "@qs_media_pause",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "await_change",
+          "op": "settle",
+          "maxMs": 1500,
+          "quietMs": 300
+        },
+        {
+          "id": "verify_media",
+          "op": "verify",
+          "postcondition": "media_paused"
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "media_paused",
+          "allOf": [
+            {
+              "selector": "@qs_media_controls"
+            },
+            {
+              "selector": "@qs_media_app_name"
+            }
+          ],
+          "evidence": "media_session"
+        }
+      ],
+      "maxStepFailures": 2
+    },
+    {
+      "id": "dialer_open_keypad",
+      "description": "Open the phone dialer on the Calls screen and show the keypad without typing digits.",
+      "utteranceExamples": [
+        "open dialer",
+        "show dial pad"
+      ],
+      "entryStates": [
+        "dialer_calls",
+        "dialer_keypad"
+      ],
+      "steps": [
+        {
+          "id": "open_dialer",
+          "op": "open_app",
+          "expectState": "dialer_calls",
+          "timeoutMs": 8000
+        },
+        {
+          "id": "open_keypad",
+          "op": "tap",
+          "target": "@dialer_keypad",
+          "skipIfState": "dialer_keypad",
+          "expectState": "dialer_keypad"
+        },
+        {
+          "id": "verify_keypad",
+          "op": "assert_state",
+          "expectState": "dialer_keypad"
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "keypad_shown",
+          "allOf": [
+            {
+              "selector": "@dialer_key_one"
+            },
+            {
+              "selector": "@dialer_key_pound"
+            }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    }
+  ],
+  "variants": [],
+  "overlays": {
+    "qs_expanded": "@qs_pager"
+  },
+  "pii": [
+    "@dialer_primary_action"
+  ],
+  "allowedHandoffPackages": [],
+  "gestureOnly": [],
+  "vocabularies": {
+    "qs_tile_labels": [
+      "Torch",
+      "Flashlight",
+      "Wi-Fi",
+      "WiFi",
+      "Bluetooth",
+      "Airplane mode",
+      "Do Not Disturb"
+    ]
+  },
+  "parsers": [],
+  "inputs": {},
+  "hazards": {
+    "blocked": [
+      "@dialer_primary_action",
+      "id:permission_grant"
+    ],
+    "confirmBefore": [],
+    "irreversible": [],
+    "neverDismiss": [],
+    "requireYesFor": []
+  },
+  "fixtures": [
+    "dialer_keypad",
+    "dialer_calls",
+    "incallui",
+    "shade_media",
+    "qs_expanded"
+  ],
+  "unverifiedVariants": [
+    "incallui"
+  ]
+}

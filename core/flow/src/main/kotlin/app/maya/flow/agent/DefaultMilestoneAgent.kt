@@ -127,7 +127,7 @@ class DefaultMilestoneAgent(
     private fun confirm(basis: ScreenSnapshot, model: AppModel, rt: FlowRuntime, ctx: TurnCtx): Boolean {
         val state = FlowScreen(basis, model, variantEnv).stateId()
         val spec = ConfirmSpec(
-            line = LineSpec(PhraseId(CONFIRM_AGENT), mapOf("State" to app.maya.contracts.LineArg.Name(state ?: UNKNOWN_STATE))),
+            line = LineSpec(PhraseId(CONFIRM_AGENT), mapOf("State" to app.maya.contracts.LineArg.Name(app.maya.flow.FlowLabels.humanize(state ?: UNKNOWN_STATE)))),
             card = ConfirmCard(model.displayName, null, null, null, emptyList(), null, null),
             perTarget = false, readBack = emptyList(), windowMs = CONFIRM_WINDOW_MS,
         )

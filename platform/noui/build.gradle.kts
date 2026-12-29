@@ -19,5 +19,6 @@ android {
 dependencies {
     implementation(project(":core:contracts"))
     implementation(project(":core:policy"))
+    implementation(project(":core:orchestrator"))
     testImplementation("junit:junit:4.13.2")
 }
