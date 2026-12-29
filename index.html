@@ -203,7 +203,7 @@
           </article>
         </div>
         <p class="tinydroid-note">
-          Note on tinydroid / wasmdroid: booting the raw APK inside a browser Android container supports the UI and typed commands, not live hardware mic, YouTube, or WhatsApp.
+          Note on tinydroid: booting Maya's APK inside tinydroid (Android 11, 21-30 MB RAM) supports the launcher icon, animated mascot, Settings, photo setup guide, and typed commands, not live hardware mic, AccessibilityService, YouTube, or WhatsApp.
         </p>
       </div>
     </section>
@@ -291,16 +291,16 @@
           </article>
 
           <article class="info-card">
-            <h3>Test in desktop Chrome</h3>
-            <p>Boot the raw APK inside wasmdroid without touching a phone.</p>
+            <h3>Run locally in tinydroid</h3>
+            <p>Boot the raw APK inside tinydroid (v0.11.5, ~30 MB RAM, 0.17s launch) without touching a phone or booting a VM.</p>
             <ol class="step-list">
-              <li>Open wasmdroid.dev and boot Android 17 (JSPI and WebGL2).</li>
-              <li>Drag in <code>maya-v0.3.5-arm64-v8a.apk</code>.</li>
-              <li>Enable Accessibility, add a Sarvam key in the app, and type commands.</li>
+              <li>Download <code>tinydroid-v0.11.5</code> from GitHub Releases (Windows, Linux, or Web).</li>
+              <li>Run <code>tinydroid --net maya-v0.3.5-arm64-v8a.apk</code> (or drop the APK on the home screen).</li>
+              <li>Explore Maya's animated mascot, Settings, photo setup guide, and typed input box.</li>
             </ol>
-            <p class="card-meta">Default images have no live mic, YouTube, or WhatsApp.</p>
+            <p class="card-meta">No hardware mic, AccessibilityService, WhatsApp, or Rapido inside tinydroid.</p>
             <div class="card-links">
-              <a class="btn btn-tonal" href="https://wasmdroid.dev" target="_blank" rel="noopener">Open wasmdroid.dev</a>
+              <a class="btn btn-tonal" href="https://github.com/zhinea/tinydroid/releases/latest" target="_blank" rel="noopener">Get tinydroid v0.11.5</a>
             </div>
           </article>
         </div>

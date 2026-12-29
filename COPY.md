@@ -39,7 +39,7 @@
 - Heading: Browser vs Android APK
 - Browser works here: Interactive UI, mascot mood states, local routing and safety gates, bundled voice replies, browser mic capture, and BYO Sarvam STT/TTS calls.
 - Requires Android APK: System-wide AccessibilityService tapping, Bluetooth SCO mic routing, on-device "Hey Maya" wake word, and notification listener.
-- Note on tinydroid: Running the APK in a browser-based Android container such as wasmdroid covers UI and typed commands, not hardware mic, WhatsApp, or YouTube.
+- Note on tinydroid: Running the APK in tinydroid (Android 11, 21-30 MB RAM) covers the launcher icon, mascot, Settings, photo setup guide, and typed commands, not hardware mic, AccessibilityService, WhatsApp, or YouTube.
 
 ## Phone capture and launch film
 - Heading: Running on Android
@@ -55,7 +55,7 @@
 - Heading: Get the Android app
 - APK card: v0.3.5 (33.0 MB, debug-signed) installs straight onto an arm64-v8a phone running Android 11 or newer.
 - APK details: Includes Sarvam Content Studio custom voice support, 11-language auto replies, native Telugu/Kannada/Malayalam task phrases, WhatsApp poll-only group flow, Rapido Compose coordinate tapping, Chennai One discounted fare parsing, Google Tasks read-only list guard, and YouTube Music playable row hints.
-- Browser VM card: Boot the APK inside wasmdroid in desktop Chrome with JSPI and WebGL2 to inspect the UI with typed commands.
+- tinydroid card: Boot the APK inside tinydroid (v0.11.5, ~30 MB RAM, 0.17s launch) to inspect Maya's real Android UI and photo setup guide with no full VM.
 - Sideload help: Play Protect pause steps, Android 13+ restricted settings unlock, and optional default assistant setup with bundled screenshots.
 
 ## Models and limits
