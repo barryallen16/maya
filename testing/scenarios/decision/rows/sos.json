@@ -1,0 +1,110 @@
+[
+  {
+    "id": "sos-help",
+    "feature": "SOS",
+    "utterance": "help",
+    "lang": "en",
+    "dialogueBefore": {"wakeConfident": true, "caregivers": ["Amma"]},
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "sos-help-me",
+    "feature": "SOS",
+    "utterance": "help me",
+    "lang": "en",
+    "dialogueBefore": {"wakeConfident": true, "caregivers": ["Amma"]},
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "sos-udhavi",
+    "feature": "SOS",
+    "utterance": "udhavi",
+    "lang": "tanglish",
+    "dialogueBefore": {"wakeConfident": true, "caregivers": ["Amma"]},
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "sos-udhavi-pannunga",
+    "feature": "SOS",
+    "utterance": "udhavi pannunga",
+    "lang": "tanglish",
+    "dialogueBefore": {"wakeConfident": true, "caregivers": ["Amma"]},
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "sos-bachao",
+    "feature": "SOS",
+    "utterance": "bachao",
+    "lang": "hi",
+    "dialogueBefore": {"wakeConfident": true, "caregivers": ["Amma"]},
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "sos-maya-help",
+    "feature": "SOS",
+    "utterance": "Maya help",
+    "lang": "en",
+    "dialogueBefore": {"wakeConfident": true, "caregivers": ["Amma"]},
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "sos-emergency",
+    "feature": "SOS",
+    "utterance": "emergency",
+    "lang": "en",
+    "dialogueBefore": {"wakeConfident": true, "caregivers": ["Amma"]},
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "sos-silence-no",
+    "feature": "SOS",
+    "utterance": "",
+    "lang": "en",
+    "dialogueBefore": {"awaitingSosConfirm": true, "windowSec": 6},
+    "expect": {"decision": "NO"},
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "sos-help-no-caregiver",
+    "feature": "SOS",
+    "utterance": "help me",
+    "lang": "en",
+    "dialogueBefore": {"wakeConfident": true, "caregivers": []},
+    "expect": {"decision": "ASK", "detail": "offer normal CALL"},
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "sos-embedded-help-only-followup",
+    "feature": "HELP_QUERY",
+    "utterance": "help",
+    "lang": "en",
+    "dialogueBefore": {"wakeConfident": true, "followUpWindow": true},
+    "expect": {"decision": "ANSWER_ONLY"},
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "sos-bare-help-is-sos-not-help-query",
+    "feature": "SOS",
+    "utterance": "help",
+    "lang": "en",
+    "dialogueBefore": {"wakeConfident": true, "caregivers": ["Amma"]},
+    "expect": {"decision": "CONFIRM_EACH", "not": "HELP_QUERY"},
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "sos-low-confidence-wake-no-trigger",
+    "feature": "SOS",
+    "utterance": "help",
+    "lang": "en",
+    "dialogueBefore": {"wakeConfident": false, "caregivers": ["Amma"]},
+    "expect": {"decision": "NO"},
+    "source": "base-design §8 SAFE-13"
+  }
+]

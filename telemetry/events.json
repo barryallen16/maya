@@ -1,0 +1,134 @@
+[
+  {
+    "event": "STATE_HIT",
+    "fields": {
+      "modelId": "closed-id",
+      "modelHash": "hash",
+      "flowId": "closed-id",
+      "stateId": "closed-id",
+      "milestoneId": "closed-id"
+    },
+    "owner": "core:flow"
+  },
+  {
+    "event": "STATE_UNKNOWN",
+    "fields": {
+      "modelId": "closed-id",
+      "modelHash": "hash",
+      "flowId": "closed-id",
+      "stateId": "closed-id",
+      "milestoneId": "closed-id"
+    },
+    "owner": "core:flow"
+  },
+  {
+    "event": "TRAP_FIRED",
+    "fields": {
+      "modelId": "closed-id",
+      "modelHash": "hash",
+      "flowId": "closed-id",
+      "stateId": "closed-id",
+      "milestoneId": "closed-id"
+    },
+    "owner": "core:flow"
+  },
+  {
+    "event": "HAZARD_BLOCK",
+    "fields": {
+      "modelId": "closed-id",
+      "modelHash": "hash",
+      "flowId": "closed-id",
+      "stateId": "closed-id",
+      "milestoneId": "closed-id"
+    },
+    "owner": "core:flow"
+  },
+  {
+    "event": "AGENT_CALL",
+    "fields": {
+      "modelId": "closed-id",
+      "modelHash": "hash",
+      "flowId": "closed-id",
+      "stateId": "closed-id",
+      "milestoneId": "closed-id"
+    },
+    "owner": "core:flow"
+  },
+  {
+    "event": "AGENT_SUCCESS",
+    "fields": {
+      "modelId": "closed-id",
+      "modelHash": "hash",
+      "flowId": "closed-id",
+      "stateId": "closed-id",
+      "milestoneId": "closed-id"
+    },
+    "owner": "core:flow"
+  },
+  {
+    "event": "AGENT_FAIL",
+    "fields": {
+      "modelId": "closed-id",
+      "modelHash": "hash",
+      "flowId": "closed-id",
+      "stateId": "closed-id",
+      "milestoneId": "closed-id"
+    },
+    "owner": "core:flow"
+  },
+  {
+    "event": "MILESTONE_OK",
+    "fields": {
+      "modelId": "closed-id",
+      "modelHash": "hash",
+      "flowId": "closed-id",
+      "stateId": "closed-id",
+      "milestoneId": "closed-id"
+    },
+    "owner": "core:flow"
+  },
+  {
+    "event": "MILESTONE_FAIL",
+    "fields": {
+      "modelId": "closed-id",
+      "modelHash": "hash",
+      "flowId": "closed-id",
+      "stateId": "closed-id",
+      "milestoneId": "closed-id"
+    },
+    "owner": "core:flow"
+  },
+  {
+    "event": "POSTCOND_OK",
+    "fields": {
+      "modelId": "closed-id",
+      "modelHash": "hash",
+      "flowId": "closed-id",
+      "stateId": "closed-id",
+      "milestoneId": "closed-id"
+    },
+    "owner": "core:flow"
+  },
+  {
+    "event": "POSTCOND_FAIL",
+    "fields": {
+      "modelId": "closed-id",
+      "modelHash": "hash",
+      "flowId": "closed-id",
+      "stateId": "closed-id",
+      "milestoneId": "closed-id"
+    },
+    "owner": "core:flow"
+  },
+  {
+    "event": "ESCAPE",
+    "fields": {
+      "modelId": "closed-id",
+      "modelHash": "hash",
+      "flowId": "closed-id",
+      "stateId": "closed-id",
+      "milestoneId": "closed-id"
+    },
+    "owner": "core:flow"
+  }
+]

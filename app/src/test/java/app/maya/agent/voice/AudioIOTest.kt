@@ -19,15 +19,28 @@ class AudioIOTest {
     }
 
     @Test
-    fun boostsMildSpeechEvenWithClickSpike() {
+    fun capsMildSpeechGainAtMaxNormalizePeakWithoutClipping() {
         val mild = ShortArray(99) { if (it % 2 == 0) 1500 else -1500 }
         val input = pcmOf(22000, *mild.map { it.toInt() }.toIntArray())
         val (out, stats) = AudioIO.analyzeAndNormalizePcm16(input)
         assertEquals(22000, stats.peak)
-        assertTrue(stats.gain > 2.0)
+        assertEquals(28000.0 / 22000.0, stats.gain, 0.001)
         val samples = readSamples(out)
-        assertEquals(32767, samples[0])
-        assertTrue(samples[1] > 3000)
+        assertTrue(samples.maxOf { kotlin.math.abs(it) } <= 28000)
+        assertTrue(samples[1] > 1800)
+    }
+
+    @Test
+    fun neverClipsOnRealVoiceLogPeaks() {
+        val case1 = IntArray(46) { if (it == 0) 26075 else 610 }
+        val (out1, stats1) = AudioIO.analyzeAndNormalizePcm16(pcmOf(*case1))
+        assertTrue("case1 rms=${stats1.rms} peak=${stats1.peak} gain=${stats1.gain}", readSamples(out1).maxOf { kotlin.math.abs(it) } <= 28000)
+        assertEquals(28000.0 / 26075.0, stats1.gain, 0.001)
+
+        val case2 = IntArray(130) { if (it == 0) 11776 else 185 }
+        val (out2, stats2) = AudioIO.analyzeAndNormalizePcm16(pcmOf(*case2))
+        assertTrue("case2 rms=${stats2.rms} peak=${stats2.peak} gain=${stats2.gain}", readSamples(out2).maxOf { kotlin.math.abs(it) } <= 28000)
+        assertEquals(28000.0 / 11776.0, stats2.gain, 0.001)
     }
 
     @Test

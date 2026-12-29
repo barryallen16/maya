@@ -72,7 +72,7 @@ object Phrases {
             s.startsWith("Opened ", ignoreCase = true) -> "${s.removePrefix("Opened ")} open பண்ணிட்டேன்."
             s.equals("Done", ignoreCase = true) -> "முடிஞ்சிடுச்சு."
             s.equals("Playback did not start", ignoreCase = true) -> "Play ஆகல, திரும்ப சொல்லுங்க."
-            s.any { it in '\u0B80'..'\u0BFF' } -> s
+            ReplyLanguages.scriptLanguage(s) != null -> s
             else -> "$s, முடிஞ்சிடுச்சு."
         }
     }

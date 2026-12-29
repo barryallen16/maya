@@ -1,0 +1,37 @@
+[
+  {
+    "name": "sort_keys_no_whitespace",
+    "inputJson": "{ \"b\": 1, \"a\": 2, \"z\": { \"y\": true, \"x\": null } }",
+    "canonical": "{\"a\":2,\"b\":1,\"z\":{\"x\":null,\"y\":true}}"
+  },
+  {
+    "name": "nfc_keys_and_values",
+    "inputJson": "{\"cafe\\u0301\":\"cafe\\u0301\"}",
+    "canonical": "{\"café\":\"café\"}"
+  },
+  {
+    "name": "float_goldens",
+    "inputJson": "{\"a\":1.0,\"b\":0.1,\"c\":1e21,\"d\":1e-6,\"e\":1e-7,\"f\":-0.0,\"g\":123.4500,\"h\":-2.5,\"i\":0.000001,\"j\":1e+20}",
+    "canonical": "{\"a\":1,\"b\":0.1,\"c\":1e+21,\"d\":0.000001,\"e\":1e-7,\"f\":0,\"g\":123.45,\"h\":-2.5,\"i\":0.000001,\"j\":100000000000000000000}"
+  },
+  {
+    "name": "single_floats",
+    "inputJson": "[1.0, -0.0, 1e-6, 1e-7, 1e20, 1e21, -1.0]",
+    "canonical": "[1,0,0.000001,1e-7,100000000000000000000,1e+21,-1]"
+  },
+  {
+    "name": "exact_integers",
+    "inputJson": "{\"big\":123456789012345678901234567890,\"neg\":-42,\"zeroInt\":0}",
+    "canonical": "{\"big\":123456789012345678901234567890,\"neg\":-42,\"zeroInt\":0}"
+  },
+  {
+    "name": "string_escapes",
+    "inputJson": "{\"s\":\"a\\\"b\\\\c\\n\\t\\u0001/\"}",
+    "canonical": "{\"s\":\"a\\\"b\\\\c\\n\\t\\u0001/\"}"
+  },
+  {
+    "name": "preserves_array_order",
+    "inputJson": "[{\"b\":1,\"a\":2},{\"d\":3,\"c\":4},3,1,2]",
+    "canonical": "[{\"a\":2,\"b\":1},{\"c\":4,\"d\":3},3,1,2]"
+  }
+]

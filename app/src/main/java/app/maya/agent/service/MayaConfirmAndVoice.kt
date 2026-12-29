@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import app.maya.agent.core.ConfirmOutcome
 import app.maya.agent.core.ContactEntry
 import app.maya.agent.core.ContactMatch
+import app.maya.agent.core.ConversationFlow
 import app.maya.agent.core.FlowAction
 import app.maya.agent.core.FlowState
 import app.maya.agent.core.Phrases
@@ -63,6 +64,93 @@ internal fun MayaService.runFlowMessage(action: FlowAction.RunMessage, ctx: Turn
     // Sent, cancelled or failed, this message is finished.
     resetFlow()
     return Turn(result, "flow", spoken = true, followUp = true)
+}
+
+internal fun MayaService.runStartShoppingOrder(action: FlowAction.StartShoppingOrder, ctx: TurnContext): Turn {
+    flowState = FlowState.Idle
+    if (!ensureUnlocked()) {
+        resetFlow()
+        return lockedTurn()
+    }
+    val itemsText = action.items.joinToString(", ")
+    val appLabel = when {
+        action.appPackage == "in.swiggy.android" && action.category == "grocery" -> "Instamart"
+        action.appPackage == "com.grofers.customerapp" -> "Blinkit"
+        action.appPackage == "com.application.zomato" -> "Zomato"
+        else -> "Swiggy"
+    }
+    val launch = packageManager.getLaunchIntentForPackage(action.appPackage)
+    if (launch == null) {
+        val fallback = ConversationFlow.fallbackAppFor(action.appPackage, action.category)
+        if (fallback != null) {
+            val q = "$appLabel is not installed. Try ${fallback.second} instead?"
+            flowState = FlowState.ShoppingList(
+                items = action.items,
+                category = action.category,
+                targetApp = action.appPackage,
+                stage = FlowState.ShoppingList.Stage.CONFIRM_FALLBACK,
+            )
+            session.recordMaya(q)
+            speakBlocking(ctx.apiKey, q)
+            return Turn(LoopResult("ask", 0, q), "flow", spoken = true)
+        }
+        resetFlow()
+        speakBlocking(ctx.apiKey, "$appLabel is not installed.", fallbackTone = AudioIO.Tone.ERROR)
+        return Turn(LoopResult("not_found", 0, "$appLabel not installed"), "flow", spoken = true)
+    }
+    startActivity(launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    waitForPackage(action.appPackage, LINK_FOREGROUND_MS)
+    Thread.sleep(PLAN_SETTLE_MS)
+    val instamartPrefix = if (action.appPackage == "in.swiggy.android" && action.category == "grocery") {
+        "Tap the Instamart tab first, never search in Swiggy Food. "
+    } else {
+        ""
+    }
+    val goal = "${instamartPrefix}Check delivery address label, search and add these items: $itemsText. " +
+        "If any item is unavailable, finish with 'MISSING: <item name>'. " +
+        "Otherwise open cart, apply the best coupon, select Cash on Delivery if available, and read back address, ETA, discount, and final total without placing the order."
+    val epoch = session.bumpEpoch()
+    val turn = runScreenAgent(itemsText, goal, plannerPreparedScreen = true, epoch = epoch, ctx = ctx, appTask = null)
+    val summary = turn.result.summary
+    val missingMatch = Regex("MISSING:\\s*(.+)", RegexOption.IGNORE_CASE).find(summary)
+    if (missingMatch != null) {
+        val missingItems = missingMatch.groupValues[1]
+            .split(Regex("\\s*,\\s*"))
+            .map { it.trim().trimEnd('.') }
+            .filter { it.isNotEmpty() }
+        val fallback = ConversationFlow.fallbackAppFor(action.appPackage, action.category)
+        if (missingItems.isNotEmpty() && fallback != null) {
+            val q = "Couldn't find ${missingItems.joinToString(", ")} on $appLabel. Try ${fallback.second} instead?"
+            flowState = FlowState.ShoppingList(
+                items = missingItems,
+                category = action.category,
+                targetApp = action.appPackage,
+                stage = FlowState.ShoppingList.Stage.CONFIRM_FALLBACK,
+            )
+            session.recordMaya(q)
+            speakBlocking(ctx.apiKey, q)
+            return Turn(LoopResult("ask", turn.result.steps, q), "flow", spoken = true)
+        }
+    }
+    resetFlow()
+    return turn
+}
+
+internal fun MayaService.runNavigatePlace(action: FlowAction.NavigatePlace, ctx: TurnContext): Turn {
+    flowState = FlowState.Idle
+    if (!ensureUnlocked()) {
+        resetFlow()
+        return lockedTurn()
+    }
+    val ok = performDeviceStep(PlanStep.Navigate(action.place))
+    if (!ok) {
+        speakBlocking(ctx.apiKey, "Could not start navigation to ${action.place}.", fallbackTone = AudioIO.Tone.ERROR)
+        return Turn(LoopResult("execute_failed", 0, "Navigation failed"), "flow", spoken = true)
+    }
+    val msg = "Starting navigation to ${action.place}."
+    speakBlocking(ctx.apiKey, msg)
+    session.updateContext(outcome = msg)
+    return Turn(LoopResult("done", 1, msg), "flow", spoken = true, followUp = true)
 }
 
 /**
@@ -168,7 +256,7 @@ internal fun MayaService.runConfirmInteraction(
         cancelSpeech()
         audioIO.stopPlayback()
         if (voiceGrace) {
-            var btHeld = audioIO.holdBtMic(this, isCancelled)
+            var btHeld = false
             try {
                 audioIO.playTone(AudioIO.Tone.CONFIRM, this)
                 val spokenOk = speakBlocking(
@@ -181,23 +269,26 @@ internal fun MayaService.runConfirmInteraction(
                 if (!overlayCtrl.isConfirmPending() || isCancelled()) {
                     return handleOverlayChoice(overlayCtrl, client, canRevise, epoch)
                 }
-                Thread.sleep(150L)
-                if (!overlayCtrl.isConfirmPending() || isCancelled()) {
-                    return handleOverlayChoice(overlayCtrl, client, canRevise, epoch)
-                }
                 if (!spokenOk) {
-                    if (btHeld) {
-                        audioIO.releaseBtMic(this)
-                        btHeld = false
-                    }
                     RawLog.log("confirm", "speech_failed_manual_wait")
                     val choice = overlayCtrl.awaitConfirmChoice(isCancelled, timeoutMs = 30_000L)
                     RawLog.log("confirm", "end source=manual_no_speech choice=$choice")
                     return resolveChoice(choice, client, canRevise, epoch)
                 }
                 audioIO.playTone(AudioIO.Tone.LISTEN_START, this)
+                btHeld = audioIO.holdBtMic(this, isCancelled)
                 overlayCtrl.showStatus(MayaUiState.LISTENING, "Listening...", if (isWhatsAppSend) "Say send or cancel" else "Say allow or cancel")
-                waitCancelOrAutoSend(overlayCtrl, client, apiKey, savedContacts, canRevise, epoch) {
+                waitCancelOrAutoSend(overlayCtrl, client, apiKey, savedContacts, canRevise, epoch,
+                    onBeforeRetrySpeak = {
+                        if (btHeld) {
+                            audioIO.releaseBtMic(this)
+                            btHeld = false
+                        }
+                    },
+                    onBeforeRetryListen = {
+                        if (!btHeld) btHeld = audioIO.holdBtMic(this, isCancelled)
+                    },
+                ) {
                     if (btHeld) {
                         audioIO.releaseBtMic(this)
                         btHeld = false
@@ -276,6 +367,8 @@ internal fun MayaService.waitCancelOrAutoSend(
     savedContacts: Set<String>,
     allowRevise: Boolean,
     epoch: Long,
+    onBeforeRetrySpeak: () -> Unit = {},
+    onBeforeRetryListen: () -> Unit = {},
     onMicDone: () -> Unit = {},
 ): ConfirmOutcome {
     val isCancelled = { stopped.get() || !session.isCurrentEpoch(epoch) }
@@ -285,6 +378,7 @@ internal fun MayaService.waitCancelOrAutoSend(
         for (attempt in 1..2) {
             if (attempt == 2) {
                 if (isCancelled() || !overlayCtrl.isConfirmPending()) break
+                onBeforeRetrySpeak()
                 speakBlocking(
                     apiKey = apiKey,
                     text = Phrases.YES_OR_NO,
@@ -294,6 +388,7 @@ internal fun MayaService.waitCancelOrAutoSend(
                 )
                 if (isCancelled() || !overlayCtrl.isConfirmPending()) break
                 audioIO.playTone(AudioIO.Tone.LISTEN_START, this)
+                onBeforeRetryListen()
             }
             RawLog.log("confirm_mic", "start attempt=$attempt maxMs=5500 noSpeechMs=3500")
             val result = audioIO.recordWav(
@@ -302,6 +397,7 @@ internal fun MayaService.waitCancelOrAutoSend(
                 noSpeechTimeoutMs = 3_500L,
                 silenceStopMs = SHORT_SILENCE_STOP_MS,
                 isCancelled = { isCancelled() || !overlayCtrl.isConfirmPending() },
+                onReady = { vibrateWake(durationMs = 20L, amplitude = 120) },
                 onStats = { RawLog.log("confirm_mic_stats", it) },
                 onStop = { reason -> signalMicStopped(reason) },
             )
@@ -395,7 +491,7 @@ internal fun MayaService.promptAndListenUser(
         showReplyButton = true,
         isStopped = isCancelled,
     )
-    val btHeld = if (canRecord) audioIO.holdBtMic(this, isCancelled) else false
+    var btHeld = false
     try {
         if (wantsSpeech && apiKey.isNotEmpty() && !isCancelled()) {
             speakBlocking(
@@ -410,14 +506,14 @@ internal fun MayaService.promptAndListenUser(
             overlayCtrl?.awaitConfirmChoice(isCancelled, timeoutMs = 20_000L)
             return null
         }
-        Thread.sleep(150L)
-        if (isCancelled()) return null
         val choiceIfEarly = if (overlayCtrl != null && !overlayCtrl.isConfirmPending()) {
             overlayCtrl.awaitConfirmChoice(isCancelled, timeoutMs = 1L)
         } else {
             null
         }
         if (choiceIfEarly == ConfirmChoice.CANCEL) return null
+        audioIO.playTone(AudioIO.Tone.LISTEN_START, this)
+        btHeld = audioIO.holdBtMic(this, isCancelled)
         val transcript = captureAndTranscribe(
             client = client,
             savedContacts = savedContacts,
@@ -483,40 +579,31 @@ internal fun MayaService.askYesNo(question: String, client: SarvamClient, apiKey
     overlayCtrl?.setMood(MascotMood.CONFIRM)
     val canHoldBt = debugConfirm == null &&
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-    val btHeld = if (canHoldBt) audioIO.holdBtMic(this) { stopped.get() } else false
-    return try {
-        audioIO.playTone(AudioIO.Tone.CONFIRM, this)
+    for (attempt in 1..2) {
+        if (attempt == 1) audioIO.playTone(AudioIO.Tone.CONFIRM, this)
         speakBlocking(apiKey, question, fallbackTone = AudioIO.Tone.CONFIRM, stopIf = { stopped.get() }, pace = CONFIRM_TTS_PACE)
         if (stopped.get()) return false
-        debugConfirm?.let { answer ->
-            RawLog.log("yesno", "debug answer=$answer")
-            overlayCtrl?.setMood(MascotMood.THINKING)
-            return answer
-        }
-        // Two chances: a headset mic can take most of a second to switch on, so an answer given
-        // right after the question is often lost. Only a clear yes counts.
-        for (attempt in 1..2) {
-            if (attempt == 2) {
-                speakBlocking(apiKey, Phrases.YES_OR_NO, fallbackTone = AudioIO.Tone.CONFIRM, stopIf = { stopped.get() }, pace = CONFIRM_TTS_PACE)
-                if (stopped.get()) return false
-            }
-            val reply = listenForYesNo(client, apiKey)
-            overlayCtrl?.setMood(MascotMood.THINKING)
-            RawLog.log("yesno", "attempt=$attempt parsed=$reply")
-            when (reply) {
-                VoiceReply.ALLOW -> return true
-                VoiceReply.DENY -> return false
-                else -> if (stopped.get()) return false
+        if (attempt == 1) {
+            debugConfirm?.let { answer ->
+                RawLog.log("yesno", "debug answer=$answer")
+                overlayCtrl?.setMood(MascotMood.THINKING)
+                return answer
             }
         }
-        false
-    } finally {
-        if (btHeld) audioIO.releaseBtMic(this)
+        val reply = listenForYesNo(client, apiKey, holdBt = canHoldBt)
+        overlayCtrl?.setMood(MascotMood.THINKING)
+        RawLog.log("yesno", "attempt=$attempt parsed=$reply")
+        when (reply) {
+            VoiceReply.ALLOW -> return true
+            VoiceReply.DENY -> return false
+            else -> if (stopped.get()) return false
+        }
     }
+    return false
 }
 
 /** One listening window for a yes/no answer; UNKNOWN when nothing clear was heard. */
-internal fun MayaService.listenForYesNo(client: SarvamClient, apiKey: String): VoiceReply {
+internal fun MayaService.listenForYesNo(client: SarvamClient, apiKey: String, holdBt: Boolean = false): VoiceReply {
     val stream = StreamingStt(
         apiKey = apiKey,
         mode = STT_MODE,
@@ -524,18 +611,24 @@ internal fun MayaService.listenForYesNo(client: SarvamClient, apiKey: String): V
         keyterms = CONFIRM_KEYTERMS,
         onLog = { RawLog.log("yesno_stream", it) },
     ).also { it.start() }
-    val rec = audioIO.recordWav(
-        context = this,
-        maxDurationMs = 6_000L,
-        noSpeechTimeoutMs = 6_000L,
-        isCancelled = { stopped.get() },
-        onReady = { audioIO.playTone(AudioIO.Tone.LISTEN_START, this) },
-        onStats = { RawLog.log("yesno_mic", it) },
-        onPcm = { stream.sendAudio(it) },
-        onStop = { reason -> signalMicStopped(reason) },
-        externalStop = { stream.hasFinal() },
-        silenceStopMs = LOCAL_SILENCE_STOP_MS,
-    )
+    audioIO.playTone(AudioIO.Tone.LISTEN_START, this)
+    val btHeld = if (holdBt) audioIO.holdBtMic(this) { stopped.get() } else false
+    val rec = try {
+        audioIO.recordWav(
+            context = this,
+            maxDurationMs = 6_000L,
+            noSpeechTimeoutMs = 6_000L,
+            isCancelled = { stopped.get() },
+            onReady = { vibrateWake(durationMs = 20L, amplitude = 120) },
+            onStats = { RawLog.log("yesno_mic", it) },
+            onPcm = { stream.sendAudio(it) },
+            onStop = { reason -> signalMicStopped(reason) },
+            externalStop = { stream.hasFinal() },
+            silenceStopMs = SHORT_SILENCE_STOP_MS,
+        )
+    } finally {
+        if (btHeld) audioIO.releaseBtMic(this)
+    }
     val streamed = stream.awaitFinal(timeoutMs = STREAM_FINAL_WAIT_MS)
     val recAudio = rec as? AudioIO.RecordResult.Audio
     val savedWav = recAudio?.wav?.let { RawLog.saveVoiceAudio("yesno", it) }

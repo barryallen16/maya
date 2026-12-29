@@ -80,7 +80,7 @@ class AudioIO {
         }
     }
 
-    private fun awaitBtTeardown() {
+    fun awaitBtTeardown() {
         val deadline = System.currentTimeMillis() + 500L
         synchronized(btLock) {
             while (btTeardownCount > 0) {
@@ -847,13 +847,14 @@ class AudioIO {
             }
         }
 
-        fun requestSpeechFocus(context: Context): AudioFocusRequest? {
+        fun requestSpeechFocus(context: Context, exclusive: Boolean = false): AudioFocusRequest? {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            val gain = if (exclusive) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+            val req = AudioFocusRequest.Builder(gain)
                 .setAudioAttributes(attrs)
                 .setAcceptsDelayedFocusGain(false)
                 .build()
@@ -875,7 +876,7 @@ class AudioIO {
         }
 
         private const val SAMPLE_RATE = 16_000
-        private const val TONE_BT_PRE_ROLL_MS = 220
+        private const val TONE_BT_PRE_ROLL_MS = 300
         private const val CHANNEL_IN = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
         private const val SPEECH_RMS_THRESHOLD = 350.0
@@ -898,7 +899,6 @@ class AudioIO {
         private const val TARGET_BT_AGC_RMS = 3_500.0
         private const val BT_AGC_ATTACK = 0.5
         private const val BT_AGC_RELEASE = 0.85
-        private const val BASE_NORMALIZE_GAIN = 8.0
         private const val MAX_NORMALIZE_GAIN = 16.0
         private const val MAX_NORMALIZE_PEAK = 28_000.0
         private const val MAX_PLAYBACK_WAIT_MS = 15_000L
@@ -987,9 +987,9 @@ class AudioIO {
             val rms = kotlin.math.sqrt(sumSq / samples)
             val gain = if (rms >= MIN_NORMALIZE_RMS && rms < TARGET_NORMALIZE_RMS) {
                 val rawGain = (TARGET_NORMALIZE_RMS / rms).coerceAtMost(MAX_NORMALIZE_GAIN)
-                if (rawGain > BASE_NORMALIZE_GAIN && peak > 0) {
-                    val peakCap = MAX_NORMALIZE_PEAK / peak.toDouble()
-                    rawGain.coerceAtMost(maxOf(BASE_NORMALIZE_GAIN, peakCap))
+                if (peak > 0) {
+                    val peakCap = (MAX_NORMALIZE_PEAK / peak.toDouble()).coerceAtLeast(1.0)
+                    rawGain.coerceAtMost(peakCap)
                 } else {
                     rawGain
                 }

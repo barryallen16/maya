@@ -9,6 +9,7 @@ object MemoryPromptBuilder {
         pageFingerprint: String = "",
         contextId: String? = null,
         maxChars: Int = MemoryLimits.MAX_PROMPT_CHARS,
+        includeSummary: Boolean = false,
     ): String? {
         val snapshot = store.retrieve(
             query = query,
@@ -17,12 +18,13 @@ object MemoryPromptBuilder {
             pageFingerprint = pageFingerprint,
             contextId = contextId,
         )
-        return build(snapshot, maxChars)
+        return build(snapshot, maxChars, includeSummary = includeSummary)
     }
 
     fun build(
         snapshot: MemorySnapshot,
         maxChars: Int = MemoryLimits.MAX_PROMPT_CHARS,
+        includeSummary: Boolean = false,
     ): String? {
         if (snapshot.isEmpty || maxChars <= 0) return null
         val sections = ArrayList<String>()
@@ -78,11 +80,13 @@ object MemoryPromptBuilder {
             sections.add("Active context:\n" + ctxLines.joinToString("\n"))
         }
 
-        snapshot.latestSummary?.let { summary ->
-            val text = MemoryText.clean(summary.summary, 180)
-            if (text.isNotEmpty()) {
-                val outcome = if (summary.outcome.isNotEmpty()) " (${summary.outcome})" else ""
-                sections.add("Last session$outcome: $text")
+        if (includeSummary) {
+            snapshot.latestSummary?.let { summary ->
+                val text = MemoryText.clean(summary.summary, 180)
+                if (text.isNotEmpty()) {
+                    val outcome = if (summary.outcome.isNotEmpty()) " (${summary.outcome})" else ""
+                    sections.add("Last session$outcome: $text")
+                }
             }
         }
 

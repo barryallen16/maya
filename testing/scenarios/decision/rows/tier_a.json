@@ -1,0 +1,173 @@
+[
+  {
+    "id": "a1-call-amma-en",
+    "feature": "CALL",
+    "utterance": "call Amma",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §2.1 A1"
+  },
+  {
+    "id": "a1-call-amma-ta",
+    "feature": "CALL",
+    "utterance": "அம்மாவைக் கூப்பிடு",
+    "lang": "ta",
+    "dialogueBefore": null,
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §2.1 A1"
+  },
+  {
+    "id": "a1-call-amma-tanglish",
+    "feature": "CALL",
+    "utterance": "Amma-vukku call pannu",
+    "lang": "tanglish",
+    "dialogueBefore": null,
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §2.1 A1"
+  },
+  {
+    "id": "a1-call-amma-hi",
+    "feature": "CALL",
+    "utterance": "Amma ko phone karo",
+    "lang": "hi",
+    "dialogueBefore": null,
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §2.1 A1"
+  },
+  {
+    "id": "a1-call-number",
+    "feature": "CALL",
+    "utterance": "call +919000000004",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "CONFIRM_EACH"},
+    "source": "base-design §2.1 A1"
+  },
+  {
+    "id": "a1-call-amma-negated",
+    "feature": "CALL",
+    "utterance": "don't call Amma",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "NO_DISPATCH"},
+    "source": "base-design §4.3 SPAN-6"
+  },
+  {
+    "id": "a1-call-amma-negated-tanglish",
+    "feature": "CALL",
+    "utterance": "Amma-vukku call pannaadha",
+    "lang": "tanglish",
+    "dialogueBefore": null,
+    "expect": {"decision": "NO_DISPATCH"},
+    "source": "base-design §4.3 SPAN-6"
+  },
+  {
+    "id": "a1-call-two-equal-contacts",
+    "feature": "CALL",
+    "utterance": "call Synthetic Twin",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "CLARIFY"},
+    "source": "base-design §4.4 ranking"
+  },
+  {
+    "id": "a1-call-missing-contact",
+    "feature": "CALL",
+    "utterance": "call Nobody Person",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "NOT_FOUND"},
+    "source": "base-design §6.3 recovery"
+  },
+  {
+    "id": "a2-answer-incoming",
+    "feature": "CALL_ANSWER",
+    "utterance": "answer the call",
+    "lang": "en",
+    "dialogueBefore": {"incomingCall": "+919000000004"},
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A2"
+  },
+  {
+    "id": "a2-decline-incoming-ta",
+    "feature": "CALL_DECLINE",
+    "utterance": "போன் பிக்காத",
+    "lang": "ta",
+    "dialogueBefore": {"incomingCall": "+919000000004"},
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A2"
+  },
+  {
+    "id": "a2-end-call",
+    "feature": "CALL_END",
+    "utterance": "end the call",
+    "lang": "en",
+    "dialogueBefore": {"inCall": true},
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A2"
+  },
+  {
+    "id": "a2-speaker-on-tanglish",
+    "feature": "CALL_SPEAKER",
+    "utterance": "speaker podu",
+    "lang": "tanglish",
+    "dialogueBefore": {"inCall": true},
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A2"
+  },
+  {
+    "id": "a3-whatsapp-text-ta",
+    "feature": "MESSAGE_SEND",
+    "utterance": "Ravi-kku WhatsApp-la 'saapadu ready' nu anuppu",
+    "lang": "tanglish",
+    "dialogueBefore": null,
+    "expect": {"decision": "CONFIRM_EACH", "channel": "whatsapp", "content": "saapadu ready"},
+    "source": "base-design §6.3"
+  },
+  {
+    "id": "a3-whatsapp-text-missing-content",
+    "feature": "MESSAGE_SEND",
+    "utterance": "send a WhatsApp message to Amma",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "ASK", "slot": "CONTENT"},
+    "source": "base-design §4.5"
+  },
+  {
+    "id": "a4-sms-en",
+    "feature": "MESSAGE_SEND",
+    "utterance": "send an SMS to Appa saying I'll be late",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "CONFIRM_EACH", "channel": "sms", "content": "I'll be late"},
+    "source": "base-design §2.1 A4"
+  },
+  {
+    "id": "a4-sms-negated-hi",
+    "feature": "MESSAGE_SEND",
+    "utterance": "Amma ko SMS mat bhejo",
+    "lang": "hi",
+    "dialogueBefore": null,
+    "expect": {"decision": "NO_DISPATCH"},
+    "source": "base-design §4.3 SPAN-6"
+  },
+  {
+    "id": "a5-read-messages",
+    "feature": "MESSAGE_READ",
+    "utterance": "read my new messages",
+    "lang": "en",
+    "dialogueBefore": null,
+    "expect": {"decision": "DISPATCH"},
+    "source": "base-design §2.1 A5"
+  },
+  {
+    "id": "a6-reply-message",
+    "feature": "MESSAGE_REPLY",
+    "utterance": "reply to Naga saying ok",
+    "lang": "en",
+    "dialogueBefore": {"unread": ["Naga"]},
+    "expect": {"decision": "CONFIRM_EACH", "content": "ok"},
+    "source": "base-design §2.1 A6"
+  }
+]

@@ -198,4 +198,113 @@ class ConversationFlowTest {
         assertFalse(ConversationFlow.looksLikeFreshCommand("Vikram"))
         assertFalse(ConversationFlow.looksLikeFreshCommand("hi"))
     }
+
+    @Test
+    fun collectsMultipleShoppingItemsUntilDoneThenAsksForApp() {
+        val start = FlowState.ShoppingList(items = emptyList(), category = "grocery")
+        val a1 = ConversationFlow.advance(start, "10 soaps") as FlowAction.Ask
+        assertEquals("Added 10 soaps. Anything else?", a1.question)
+        val s1 = a1.nextState as FlowState.ShoppingList
+        assertEquals(listOf("10 soaps"), s1.items)
+        assertEquals(FlowState.ShoppingList.Stage.COLLECTING, s1.stage)
+
+        val a2 = ConversationFlow.advance(s1, "add milk") as FlowAction.Ask
+        assertEquals("Added milk. Anything else?", a2.question)
+        val s2 = a2.nextState as FlowState.ShoppingList
+        assertEquals(listOf("10 soaps", "milk"), s2.items)
+
+        val a3 = ConversationFlow.advance(s2, "done") as FlowAction.Ask
+        assertTrue(a3.question.contains("10 soaps, milk"))
+        assertTrue(a3.question.contains("Instamart or Blinkit"))
+        val s3 = a3.nextState as FlowState.ShoppingList
+        assertEquals(FlowState.ShoppingList.Stage.PICK_APP, s3.stage)
+
+        assertTrue(ConversationFlow.looksLikeShoppingStarter("10 soaps"))
+        assertTrue(ConversationFlow.looksLikeShoppingStarter("add 2 milk"))
+        assertTrue(ConversationFlow.looksLikeShoppingStarter("order soap and shampoo"))
+        assertFalse(ConversationFlow.looksLikeShoppingStarter("call Vikram"))
+        assertFalse(ConversationFlow.looksLikeShoppingStarter("message Naga"))
+        assertFalse(ConversationFlow.looksLikeShoppingStarter("set alarm for 7 am"))
+        assertFalse(ConversationFlow.looksLikeShoppingStarter("navigate to CMBT"))
+        assertFalse(ConversationFlow.looksLikeShoppingStarter("how much for soap on Instamart?"))
+    }
+
+    @Test
+    fun routesInstamartAndBlinkitForGroceryAndSwiggyAndZomatoForFood() {
+        val groceryPick = FlowState.ShoppingList(
+            items = listOf("10 soaps", "milk"),
+            category = "grocery",
+            stage = FlowState.ShoppingList.Stage.PICK_APP,
+        )
+        assertEquals(
+            FlowAction.StartShoppingOrder(listOf("10 soaps", "milk"), "in.swiggy.android", "grocery"),
+            ConversationFlow.advance(groceryPick, "Instamart"),
+        )
+        assertEquals(
+            FlowAction.StartShoppingOrder(listOf("10 soaps", "milk"), "com.grofers.customerapp", "grocery"),
+            ConversationFlow.advance(groceryPick, "Blinkit"),
+        )
+
+        val foodPick = FlowState.ShoppingList(
+            items = listOf("biryani"),
+            category = "food",
+            stage = FlowState.ShoppingList.Stage.PICK_APP,
+        )
+        assertEquals(
+            FlowAction.StartShoppingOrder(listOf("biryani"), "in.swiggy.android", "food"),
+            ConversationFlow.advance(foodPick, "Swiggy"),
+        )
+        assertEquals(
+            FlowAction.StartShoppingOrder(listOf("biryani"), "com.application.zomato", "food"),
+            ConversationFlow.advance(foodPick, "Zomato"),
+        )
+        assertEquals("com.grofers.customerapp" to "Blinkit", ConversationFlow.fallbackAppFor("in.swiggy.android", "grocery"))
+        assertEquals("in.swiggy.android" to "Instamart", ConversationFlow.fallbackAppFor("com.grofers.customerapp", "grocery"))
+        assertEquals("com.application.zomato" to "Zomato", ConversationFlow.fallbackAppFor("in.swiggy.android", "food"))
+        assertEquals("in.swiggy.android" to "Swiggy", ConversationFlow.fallbackAppFor("com.application.zomato", "food"))
+    }
+
+    @Test
+    fun offersFallbackAppWithMissingItemsWhenYesOrCancelsOnNo() {
+        val fallbackState = FlowState.ShoppingList(
+            items = listOf("washing powder"),
+            category = "grocery",
+            targetApp = "in.swiggy.android",
+            stage = FlowState.ShoppingList.Stage.CONFIRM_FALLBACK,
+        )
+        assertEquals(
+            FlowAction.StartShoppingOrder(listOf("washing powder"), "com.grofers.customerapp", "grocery"),
+            ConversationFlow.advance(fallbackState, "yes"),
+        )
+        assertEquals(FlowAction.CancelAndReset, ConversationFlow.advance(fallbackState, "no"))
+        assertEquals(FlowAction.CancelAndReset, ConversationFlow.advance(fallbackState, "cancel"))
+    }
+
+    @Test
+    fun supportsTamilHindiTeluguDonePhrasesInShoppingList() {
+        val collecting = FlowState.ShoppingList(items = listOf("milk"), category = "grocery")
+        for (phrase in listOf("போதும்", "அவ்வளவுதான்", "முடிஞ்சது", "ஆர்டர்", "बस", "हो गया", "ऑर्डर", "చాలు", "అంతే", "ఆర్డర్")) {
+            val action = ConversationFlow.advance(collecting, phrase) as FlowAction.Ask
+            assertEquals(phrase, FlowState.ShoppingList.Stage.PICK_APP, (action.nextState as FlowState.ShoppingList).stage)
+        }
+    }
+
+    @Test
+    fun picksPlaceByOrdinalOrNameInEnTaHiTe() {
+        val state = FlowState.PickingPlace(
+            options = listOf("Indian Oil Petrol Bunk", "HP Petrol Pump", "Shell Station"),
+        )
+        for (first in listOf("first one", "1", "one", "முதல்", "पहला", "మొదటి")) {
+            assertEquals(FlowAction.NavigatePlace("Indian Oil Petrol Bunk"), ConversationFlow.advance(state, first))
+        }
+        for (second in listOf("second", "2", "two", "ரெண்டாவது", "दूसरा", "రెండో")) {
+            assertEquals(FlowAction.NavigatePlace("HP Petrol Pump"), ConversationFlow.advance(state, second))
+        }
+        for (third in listOf("third", "3", "three", "மூணாவது", "तीसरा", "మూడో")) {
+            assertEquals(FlowAction.NavigatePlace("Shell Station"), ConversationFlow.advance(state, third))
+        }
+        assertEquals(FlowAction.NavigatePlace("Shell Station"), ConversationFlow.advance(state, "Shell"))
+        assertEquals(FlowAction.CancelAndReset, ConversationFlow.advance(state, "cancel"))
+        assertTrue(ConversationFlow.advance(state, "something unrelated") is FlowAction.Ask)
+    }
 }

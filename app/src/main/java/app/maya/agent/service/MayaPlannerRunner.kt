@@ -13,7 +13,9 @@ import app.maya.agent.core.MessageStore
 import app.maya.agent.core.ContactEntry
 import app.maya.agent.core.ContactMatch
 import app.maya.agent.core.ContactResolver
+import app.maya.agent.core.ConversationFlow
 import app.maya.agent.core.DeepLinks
+import app.maya.agent.core.LinkAction
 import app.maya.agent.core.IntentSpec
 import app.maya.agent.core.DirectCommands
 import app.maya.agent.core.FlowState
@@ -124,6 +126,21 @@ internal fun MayaService.planAndRun(
     // This command answers the question, so the question is closed now, whatever planning does next.
     if (answering) flowState = FlowState.Idle
     val previous = clarifying?.originalUtterance?.takeIf { it.isNotBlank() } ?: session.previousCommand()
+    if (!answering && ConversationFlow.looksLikeShoppingStarter(transcript)) {
+        val items = ConversationFlow.parseShoppingItems(transcript)
+        if (items.isNotEmpty()) {
+            val category = ConversationFlow.detectShoppingCategory(transcript)
+            val question = "Added ${items.joinToString(", ")}. Anything else?"
+            flowState = FlowState.ShoppingList(
+                items = items,
+                category = category,
+                stage = FlowState.ShoppingList.Stage.COLLECTING,
+            )
+            session.recordMaya(question)
+            speakBlocking(apiKey, question)
+            return PlanOutcome(LoopResult("ask", 0, question), null)
+        }
+    }
     val context = memoryContext()
     // A learned command replays without the model; an answer to a question depends on what was asked.
     if (!answering && !Planner.mentionsPayment(transcript) && !Planner.mentionsPayment(english)) {
@@ -150,15 +167,19 @@ internal fun MayaService.planAndRun(
     val allApps = exec.listLaunchableApps().distinctBy { it.packageName }
     val fgPkg = exec.currentPackageName()
     val apps = plannerApps(allApps, listOfNotNull(transcript, english, previous).joinToString(" "), fgPkg)
+    val isFollowUp = !previous.isNullOrBlank() || FOLLOW_UP_CUE.containsMatchIn(transcript)
     val memBlock = app.maya.agent.memory.MemoryPromptBuilder.buildFromStore(
         store = memoryStore,
         query = transcript,
         appPkg = fgPkg,
+        includeSummary = isFollowUp,
     )
     val aboutBlock = listOfNotNull(facts.second?.takeIf { it.isNotBlank() }, memBlock).joinToString("\n\n").ifBlank { null }
+    val nowLabel = java.text.SimpleDateFormat("EEEE, d MMM yyyy, h:mm a", java.util.Locale.US).format(java.util.Date())
     val prompt = Planner.buildUserPrompt(
         transcript, english.ifBlank { null }, fgPkg, apps, candidates, previous, aboutBlock,
         replyLanguage = turnLanguage,
+        nowLabel = nowLabel,
     )
     val start = System.currentTimeMillis()
     RawLog.log("plan_req", "contacts=${candidates.size} apps=${apps.size} chars=${prompt.length} transcript=\"$transcript\" english=\"$english\" prompt=$prompt")
@@ -185,6 +206,7 @@ internal fun MayaService.planAndRun(
         previous,
         english = english.ifBlank { null },
         homePlaces = homePlaces,
+        foregroundPackage = fgPkg,
     )
     RawLog.log("plan_res", "ms=$ms chars=${raw.length} steps=${plan?.steps?.joinToString(",") { it.javaClass.simpleName } ?: "none"} raw=$raw")
     plan ?: return null
@@ -211,7 +233,7 @@ internal fun MayaService.planAndRun(
     }
     val outcome = runPlan(plan, candidates, client, apiKey, overlayCtrl, exec)
     // Only plans that ran to the end are learned; cancelled, failed and screen-agent plans are not.
-    if (!answering && outcome.result?.status == "done") {
+    if (!answering && outcome.result?.status == "done" && outcome.result.summary != LOCATION_SETTINGS_SUMMARY) {
         val learned = synchronized(planCache) {
             planCache.learn(transcript, plan, candidates.map { it.contact.name }, "done", context)
                 .also { if (it) writeMemory(PLAN_CACHE_FILE, planCache.toJson()) }
@@ -222,9 +244,78 @@ internal fun MayaService.planAndRun(
             outcome = outcome.result.status,
             appPkg = fgPkg,
         )
+        recordStructuredPreferences(transcript, plan, fgPkg)
+        recordSkill(plan, transcript, fgPkg)
     }
     if (ask == null) settleSession(plan, outcome)
     return outcome
+}
+
+internal val FOLLOW_UP_CUE = Regex(
+    "\\b(it|that|same|again|also|next|add|queue|there|them|more|instead)\\b|அதே|மறுபடியும்|அதையும்|फिर|वही|మళ్ళీ|అదే",
+    RegexOption.IGNORE_CASE,
+)
+
+private val HOME_LABEL_CUE = Regex("\\b(?:my\\s+)?home(?:\\s+address|\\s+label)?\\s+(?:is|=|:)\\s+(.+)", RegexOption.IGNORE_CASE)
+private val OFFICE_LABEL_CUE = Regex("\\b(?:my\\s+)?office(?:\\s+address|\\s+label)?\\s+(?:is|=|:)\\s+(.+)", RegexOption.IGNORE_CASE)
+private val DEFAULT_WA_CLONE_CUE = Regex("\\bwhatsapp\\s*(?:\\(\\s*clone\\s*\\)|clone|dual)\\b", RegexOption.IGNORE_CASE)
+private val DEFAULT_WA_MAIN_CUE = Regex("\\b(?:use|prefer|default)\\s+(?:main\\s+)?whatsapp\\b", RegexOption.IGNORE_CASE)
+private val FAVORITE_ORDER_CUE = Regex("\\bremember\\s+(?:my\\s+)?favou?rite(?:\\s+order)?\\s+(?:is\\s+|as\\s+)?(.+)", RegexOption.IGNORE_CASE)
+private val RIDE_VEHICLE_CUE = Regex("\\b(auto|bike|cab)\\b", RegexOption.IGNORE_CASE)
+private val SENSITIVE_SKILL_CUE = Regex("\\b(otp|pin|password|cvv|code|message|send|reply|call)\\b", RegexOption.IGNORE_CASE)
+
+internal fun MayaService.recordStructuredPreferences(transcript: String, plan: Plan, fgPkg: String) {
+    val clean = transcript.trim()
+    HOME_LABEL_CUE.find(clean)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        memoryStore.putFact("home_label", it, "preference")
+    }
+    OFFICE_LABEL_CUE.find(clean)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        memoryStore.putFact("office_label", it, "preference")
+    }
+    when {
+        DEFAULT_WA_CLONE_CUE.containsMatchIn(clean) ->
+            memoryStore.putFact("default_whatsapp", "WhatsApp (Clone)", "preference")
+        DEFAULT_WA_MAIN_CUE.containsMatchIn(clean) ->
+            memoryStore.putFact("default_whatsapp", "WhatsApp", "preference")
+    }
+    FAVORITE_ORDER_CUE.find(clean)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { item ->
+        val existing = memoryStore.getFact("favorite_orders")?.value.orEmpty()
+        val updated = (existing.split(",").map { it.trim() }.filter { it.isNotEmpty() } + item)
+            .distinctBy { it.lowercase() }
+            .joinToString(", ")
+        memoryStore.putFact("favorite_orders", updated, "preference")
+    }
+    val rideTask = plan.steps.filterIsInstance<PlanStep.AppTask>().firstOrNull { it.task.kind == app.maya.agent.task.TaskKind.RIDE }
+    if (rideTask != null) {
+        val rideApp = (rideTask.task.app ?: fgPkg).takeIf {
+            it in app.maya.agent.task.TaskApps.forKind[app.maya.agent.task.TaskKind.RIDE].orEmpty()
+        }
+        if (rideApp != null) memoryStore.putFact("preferred_ride_app", rideApp, "preference")
+        val vehicleSlot = rideTask.task.slot("vehicle")?.lowercase()
+            ?: RIDE_VEHICLE_CUE.find(clean)?.groupValues?.getOrNull(1)?.lowercase()
+        if (vehicleSlot in setOf("auto", "bike", "cab")) {
+            memoryStore.putFact("preferred_vehicle", vehicleSlot!!, "preference")
+        }
+    }
+}
+
+internal fun MayaService.recordSkill(plan: Plan, transcript: String, fgPkg: String) {
+    if (SENSITIVE_SKILL_CUE.containsMatchIn(transcript)) return
+    val repeatable = plan.steps.any { it is PlanStep.AppTask || it is PlanStep.UiTask }
+    if (!repeatable) return
+    val appPkg = plan.steps.firstNotNullOfOrNull { step ->
+        when (step) {
+            is PlanStep.AppTask -> step.task.app
+            is PlanStep.UiTask -> step.app
+            is PlanStep.AppLink -> step.packageName
+            is PlanStep.OpenApp -> step.packageName
+            else -> null
+        }
+    } ?: fgPkg
+    if (appPkg.isBlank()) return
+    val stepNames = plan.steps.joinToString(",") { "\"${it.javaClass.simpleName}\"" }
+    val planJson = """{"steps":[$stepNames]}"""
+    memoryStore.recordSkillSuccess(appPkg, transcript, planJson)
 }
 
 /** After a plan: a sent message ends the conversation; anything else becomes its context. */
@@ -234,7 +325,7 @@ internal fun MayaService.settleSession(plan: Plan, outcome: PlanOutcome) {
         plan.steps.any { it is PlanStep.WhatsAppMessage || it is PlanStep.ReplyMessage }
     when {
         sentMessage -> session.resetAll()
-        result.status == "done" -> session.updateContext(outcome = result.summary)
+        result.status == "done" && result.summary != LOCATION_SETTINGS_SUMMARY -> session.updateContext(outcome = result.summary)
         else -> session.clearTaskContext()
     }
 }
@@ -290,6 +381,7 @@ internal fun MayaService.runPlan(
     var spokenAlready = false
     // The app link that put the current app on screen, so the screen agent knows where it starts.
     var linkOpened: PlanStep.AppLink? = null
+    var lastOpenedPkg: String? = null
     for ((index, step) in plan.steps.withIndex()) {
         if (stopped.get()) return PlanOutcome(LoopResult("stopped", done, "Stopped"), null)
         val question = if (index > confirmedUpTo) confirmQuestion(step) else null
@@ -301,6 +393,7 @@ internal fun MayaService.runPlan(
             confirmedUpTo = index
         }
         RawLog.log("plan_step", "tool=${step.javaClass.simpleName}")
+        if (step is PlanStep.OpenApp) lastOpenedPkg = step.packageName
         if (step is PlanStep.Global && step.action == "notifications" &&
             plan.steps.getOrNull(index + 1) is PlanStep.ReadScreen
         ) {
@@ -323,7 +416,21 @@ internal fun MayaService.runPlan(
         if (step is PlanStep.AppLink) {
             if (openAppLink(step)) {
                 linkOpened = step
+                lastOpenedPkg = step.packageName
                 done++
+                if (step.packageName == DeepLinks.MAPS && step.action == LinkAction.SEARCH) {
+                    waitForPackage(DeepLinks.MAPS, 4_000L)
+                    val tree = exec.captureScreen().tree
+                    val options = extractMapPlaces(tree.nodes.map { promptSafeLabel(it.label) }, step.query)
+                    if (options.isNotEmpty()) {
+                        val numbered = options.mapIndexed { idx, place -> "${idx + 1}) $place" }.joinToString(", ")
+                        val spoken = "Found: $numbered. Which one should I navigate to?"
+                        flowState = FlowState.PickingPlace(options)
+                        session.recordMaya(spoken)
+                        speakBlocking(apiKey, spoken)
+                        return PlanOutcome(LoopResult("ask", done, spoken), null)
+                    }
+                }
                 continue
             }
             // The link did not resolve or the app did not come up: open the app and let the screen agent search.
@@ -340,23 +447,38 @@ internal fun MayaService.runPlan(
         }
         if (step is PlanStep.AppTask) {
             verify("app_task", "kind" to step.task.kind.wire, "app" to step.task.app)
+            val hasExplicitFrom = !step.task.slot("from").isNullOrBlank()
+            if (step.task.kind == app.maya.agent.task.TaskKind.RIDE && !hasExplicitFrom && !isLocationEnabled()) {
+                RawLog.log("location", "disabled_auto_open_settings")
+                speakBlocking(apiKey, "Location off-ல இருக்கு. Settings open பண்றேன்.")
+                runCatching {
+                    startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                return PlanOutcome(LoopResult("done", done, LOCATION_SETTINGS_SUMMARY), null)
+            }
             val pkg = step.task.app?.takeIf { packageManager.getLaunchIntentForPackage(it) != null }
                 ?: app.maya.agent.task.TaskApps.forKind[step.task.kind].orEmpty().firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
-            pkg?.let { p -> packageManager.getLaunchIntentForPackage(p)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-            if (pkg != null) Thread.sleep(PLAN_SETTLE_MS)
+            if (pkg != null && exec.currentPackageName() != pkg) {
+                packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                Thread.sleep(PLAN_SETTLE_MS)
+            }
             return PlanOutcome(null, "app task", appTask = step.task)
         }
         if (step is PlanStep.UiTask) {
             verify("ui_task", "app" to step.app)
-            val needsLocation = step.app in setOf(DeepLinks.RAPIDO, DeepLinks.UBER, DeepLinks.MAPS) ||
+            val targetApp = step.app ?: lastOpenedPkg
+            val isDeliveryTask = targetApp in DELIVERY_APPS || DELIVERY_GOAL_REGEX.containsMatchIn(step.goal)
+            val isCancelRideGoal = CANCEL_GOAL_REGEX.containsMatchIn(step.goal)
+            val needsLocation = !isDeliveryTask &&
+                !isCancelRideGoal &&
                 LOCATION_TASK_REGEX.containsMatchIn(step.goal)
             if (needsLocation && !isLocationEnabled()) {
                 RawLog.log("location", "disabled_auto_open_settings")
-                speakBlocking(apiKey, "Location off-ல இருக்கு. Settings open பண்றேன்.", localize = false)
+                speakBlocking(apiKey, "Location off-ல இருக்கு. Settings open பண்றேன்.")
                 runCatching {
                     startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                return PlanOutcome(LoopResult("needs_input", done, "Opened Location settings"), null)
+                return PlanOutcome(LoopResult("done", done, LOCATION_SETTINGS_SUMMARY), null)
             }
             step.app?.let { pkg ->
                 packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -382,6 +504,17 @@ internal fun MayaService.runPlan(
                 Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://api.whatsapp.com/send?phone=$number"))
                     .setPackage(WHATSAPP_PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
+            val callDeadline = System.currentTimeMillis() + LINK_FOREGROUND_MS
+            while (System.currentTimeMillis() < callDeadline && !stopped.get()) {
+                Thread.sleep(150L)
+                val root = rootInActiveWindow ?: continue
+                val pkg = root.packageName?.toString().orEmpty()
+                if (pkg == "android") {
+                    if (pickExactWhatsAppFromChooser(root)) Thread.sleep(300L)
+                    continue
+                }
+                if (pkg == WHATSAPP_PKG) break
+            }
             Thread.sleep(PLAN_SETTLE_MS)
             rememberPerson(c.name)
             callPreApproved = true
@@ -412,6 +545,10 @@ internal fun MayaService.runPlan(
         }
         // Give the screen a moment when a later step depends on what this one opened.
         if (step is PlanStep.YouTubeSearch || step is PlanStep.OpenApp || step is PlanStep.WebSearch) Thread.sleep(PLAN_SETTLE_MS)
+        if (step is PlanStep.WebSearch && !spokenAlready && plan.say.isBlank()) {
+            speakBlocking(apiKey, "Searching for ${step.query}.")
+            spokenAlready = true
+        }
         // A settings screen followed by a screen task: the agent must start on that screen, not
         // on whatever was in front a moment before.
         if (step is PlanStep.SettingsPanel && index < plan.steps.lastIndex) waitForPackage(SETTINGS_PKG, LINK_FOREGROUND_MS)
@@ -485,6 +622,48 @@ private val SYSTEM_UI_NOISE = Regex(
     RegexOption.IGNORE_CASE,
 )
 
+private val MAPS_CHROME_LABELS = setOf(
+    "explore", "go", "saved", "contribute", "updates", "search here", "directions",
+    "start", "call", "save", "share", "filters", "open now", "top rated", "you",
+    "more filters", "list view", "map view", "re-center", "layers", "back", "clear",
+    "close", "relevance", "distance", "sort", "sort by", "price", "rating", "nearest",
+    "best match", "menu", "voice search", "navigate up", "header", "results", "map", "list", "google",
+    "services", "wheelchair-accessible entrance", "wheelchair accessible entrance", "overview", "reviews", "photos", "about",
+)
+
+private fun extractMapPlaces(rawLabels: List<String>, query: String = ""): List<String> {
+    val normQuery = query.trim().lowercase()
+    val cleaned = rawLabels
+        .map { it.trim().replace(Regex("\\s+"), " ") }
+        .filter { label ->
+            val low = label.lowercase()
+            label.length in 3..80 &&
+                low !in MAPS_CHROME_LABELS &&
+                (normQuery.isEmpty() || low != normQuery) &&
+                !label.startsWith("search ", ignoreCase = true) &&
+                !label.startsWith("directions", ignoreCase = true) &&
+                !label.contains("wheelchair", ignoreCase = true) &&
+                !label.equals("google maps", ignoreCase = true) &&
+                !label.all { it.isDigit() || it == '.' || it == ',' || it == ':' }
+        }
+        .distinct()
+    val places = ArrayList<String>()
+    var i = 0
+    while (i < cleaned.size && places.size < 3) {
+        val title = cleaned[i]
+        val next = cleaned.getOrNull(i + 1)
+        val isSnippet = next != null && Regex("\\b(?:km|m|min|stars?|rating)\\b|★", RegexOption.IGNORE_CASE).containsMatchIn(next)
+        if (isSnippet) {
+            places.add("$title, $next")
+            i += 2
+        } else {
+            places.add(title)
+            i += 1
+        }
+    }
+    return places
+}
+
 private fun isSystemUiNoise(label: String): Boolean {
     val clean = label.trim()
     if (clean.length <= 2) return true
@@ -509,6 +688,10 @@ private fun MayaService.isLocationEnabled(): Boolean {
     return runCatching { lm.isLocationEnabled }.getOrDefault(true)
 }
 
+private const val LOCATION_SETTINGS_SUMMARY = "Opened Location settings"
+private val DELIVERY_APPS = setOf(DeepLinks.SWIGGY, DeepLinks.BLINKIT, DeepLinks.ZOMATO)
+private val DELIVERY_GOAL_REGEX = Regex("\\b(instamart|swiggy|blinkit|zomato)\\b", RegexOption.IGNORE_CASE)
+private val CANCEL_GOAL_REGEX = Regex("\\bcancel\\b", RegexOption.IGNORE_CASE)
 private val LOCATION_TASK_REGEX = Regex("\\b(travel time|eta|duration|route|fare|ride)\\b", RegexOption.IGNORE_CASE)
 
 /** Only runs when a UiTask follows a direct step that already prepared the screen. */
@@ -573,7 +756,7 @@ internal fun MayaService.performDeviceStep(step: PlanStep): Boolean {
         is PlanStep.YouTubeSearch -> verify("youtube_search", "query" to tag(step.query.lowercase()))
         is PlanStep.WebSearch -> verify("web_search", "query" to tag(step.query.lowercase()))
         is PlanStep.Media -> verify("media", "op" to step.action)
-        is PlanStep.Volume -> verify("volume", "direction" to step.direction)
+        is PlanStep.Volume -> verify("volume", "direction" to step.direction, "percent" to (step.percent ?: -1))
         is PlanStep.Torch -> verify("torch", "on" to step.on)
         is PlanStep.SettingsPanel -> verify("settings", "panel" to step.panel)
         is PlanStep.Global -> verify("global", "op" to step.action)
@@ -586,7 +769,22 @@ internal fun MayaService.performDeviceStep(step: PlanStep): Boolean {
         is PlanStep.AlarmIn -> executeQuickIntent(QuickCommand.SetAlarmIn(step.minutes * 60))?.status == "done"
         is PlanStep.Navigate -> {
             val place = android.net.Uri.encode(step.place)
-            launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=$place")).setPackage("com.google.android.apps.maps")) ||
+            val dirLaunched = if (!step.origin.isNullOrBlank()) {
+                val origin = android.net.Uri.encode(step.origin)
+                val travelMode = when (step.mode) {
+                    "d" -> "&travelmode=driving"
+                    "w" -> "&travelmode=walking"
+                    "b" -> "&travelmode=bicycling"
+                    else -> ""
+                }
+                val dirUrl = "https://www.google.com/maps/dir/?api=1&origin=$origin&destination=$place$travelMode"
+                launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(dirUrl)).setPackage("com.google.android.apps.maps"))
+            } else {
+                false
+            }
+            val modeParam = step.mode?.takeIf { it in setOf("d", "l", "w", "b") }?.let { "&mode=$it" }.orEmpty()
+            dirLaunched ||
+                launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=$place$modeParam")).setPackage("com.google.android.apps.maps")) ||
                 launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=$place")))
         }
         is PlanStep.YouTubeSearch -> {
@@ -613,14 +811,62 @@ internal fun MayaService.performDeviceStep(step: PlanStep): Boolean {
             val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
             val music = android.media.AudioManager.STREAM_MUSIC
             val ui = android.media.AudioManager.FLAG_SHOW_UI
-            when (step.direction) {
-                "up" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_RAISE, ui)
-                "down" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_LOWER, ui)
-                "mute" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_MUTE, ui)
-                "unmute" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_UNMUTE, ui)
-                "max" -> am.setStreamVolume(music, am.getStreamMaxVolume(music), ui)
+            if (AudioIO.isBtOutputActive(this)) {
+                audioIO.awaitBtTeardown()
+                val deadline = System.currentTimeMillis() + 600L
+                while (am.mode != android.media.AudioManager.MODE_NORMAL && System.currentTimeMillis() < deadline) {
+                    runCatching { Thread.sleep(40L) }
+                }
+                runCatching { Thread.sleep(150L) }
             }
-            true
+            val before = am.getStreamVolume(music)
+            val max = am.getStreamMaxVolume(music)
+            val target = if (step.percent != null) {
+                val pct = step.percent.coerceIn(0, 100)
+                kotlin.math.round(max * pct / 100.0).toInt()
+            } else {
+                null
+            }
+            var stepped = 0
+            if (target != null) {
+                am.setStreamVolume(music, target, ui)
+                var cur = am.getStreamVolume(music)
+                var guard = 0
+                while (cur != target && guard < max + 2) {
+                    val dir = if (target > cur) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER
+                    am.adjustStreamVolume(music, dir, ui)
+                    runCatching { Thread.sleep(25L) }
+                    val next = am.getStreamVolume(music)
+                    stepped++
+                    if (next == cur) break
+                    cur = next
+                    guard++
+                }
+            } else {
+                when (step.direction) {
+                    "up" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_RAISE, ui)
+                    "down" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_LOWER, ui)
+                    "mute" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_MUTE, ui)
+                    "unmute" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_UNMUTE, ui)
+                    "max" -> {
+                        am.setStreamVolume(music, max, ui)
+                        var cur = am.getStreamVolume(music)
+                        var guard = 0
+                        while (cur < max && guard < max + 2) {
+                            am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_RAISE, ui)
+                            runCatching { Thread.sleep(25L) }
+                            val next = am.getStreamVolume(music)
+                            stepped++
+                            if (next == cur) break
+                            cur = next
+                            guard++
+                        }
+                    }
+                }
+            }
+            val after = am.getStreamVolume(music)
+            RawLog.log("volume", "mode=${am.mode} before=$before after=$after max=$max target=$target stepped=$stepped pct=${step.percent} dir=${step.direction}")
+            target == null || after == target || after != before
         }
         is PlanStep.Torch -> {
             val cm = getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
@@ -702,9 +948,132 @@ internal fun MayaService.readMessagesAloud(sender: String?, apiKey: String): Boo
     val messages = MessageListener.store.recent(sender)
     RawLog.log("messages", "read count=${messages.size} filtered=${sender != null}")
     val lang = turnLanguage
-    for (line in MessageStore.spokenLines(messages, lang = lang)) {
+    if (messages.isEmpty()) {
+        val line = MessageStore.noMessages(lang)
+        speakBlocking(apiKey, line, localize = line == MessageStore.NO_MESSAGES)
+        return true
+    }
+    if (messages.size > 1) {
+        val intro = when (lang) {
+            ReplyLanguages.TAMIL -> "${messages.size} messages இருக்கு."
+            ReplyLanguages.HINDI -> "${messages.size} messages हैं।"
+            else -> "${messages.size} messages."
+        }
+        speakBlocking(apiKey, intro, localize = false)
+    }
+    val client = activeClient
+    val exec = executor
+    fun openMessageApp(pkg: String): Boolean {
+        val launch = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val deadline = System.currentTimeMillis() + LINK_FOREGROUND_MS
+        while (System.currentTimeMillis() < deadline && !stopped.get()) {
+            Thread.sleep(150L)
+            val root = rootInActiveWindow ?: continue
+            val fg = root.packageName?.toString().orEmpty()
+            if (fg == "android") {
+                if (pkg == WHATSAPP_PKG && pickExactWhatsAppFromChooser(root)) Thread.sleep(300L)
+                continue
+            }
+            if (fg == pkg) {
+                Thread.sleep(PLAN_SETTLE_MS)
+                return true
+            }
+        }
+        return false
+    }
+    val metrics = resources.displayMetrics
+    fun followUpRuntime(actionExec: ActionExecutor, sarvam: SarvamClient): app.maya.agent.core.AgentRuntime =
+        object : app.maya.agent.core.AgentRuntime {
+            private var liveNodes: Map<Int, android.view.accessibility.AccessibilityNodeInfo> = emptyMap()
+            override fun captureTree(): app.maya.agent.core.ScreenTree {
+                val prev = liveNodes.values.toList()
+                val captured = actionExec.captureScreen()
+                liveNodes = captured.liveNodes
+                actionExec.recycleLiveNodes(prev)
+                return captured.tree
+            }
+            override fun askModel(systemPrompt: String, userPrompt: String): String =
+                sarvam.chat(systemPrompt, userPrompt, model = SarvamClient.MODEL_CONVERSATIONS, disableReasoning = true, jsonMode = true)
+            override fun askVision(systemPrompt: String, userPrompt: String): String? {
+                if (actionExec.isForegroundSensitive()) return null
+                val jpeg = captureScreenshotJpeg() ?: return null
+                return runCatching { sarvam.chatWithScreenshot(systemPrompt, userPrompt, jpeg) }.getOrNull()
+            }
+            override fun scoreRisk(tree: app.maya.agent.core.ScreenTree, action: Action, target: app.maya.agent.core.TargetInfo?): Double? = null
+            override fun confirm(prompt: String): Boolean = false
+            override fun execute(action: Action, snapshot: app.maya.agent.core.ScreenNode?): Boolean =
+                actionExec.execute(
+                    action = action,
+                    snapshot = snapshot,
+                    liveNode = snapshot?.let { liveNodes[it.id] },
+                    screenWidth = metrics.widthPixels,
+                    screenHeight = metrics.heightPixels,
+                )
+            override fun isStopped(): Boolean = stopped.get()
+        }
+    for (m in messages.reversed()) {
         if (stopped.get()) break
-        // Message text is read exactly as it was written; only "no new messages" is Maya's own line.
+        val line = MessageStore.spokenLines(listOf(m), lang = lang).first()
+        val kind = MessageStore.classify(m)
+        if ((kind == app.maya.agent.core.MessageKind.VOICE_NOTE || kind == app.maya.agent.core.MessageKind.PHOTO) &&
+            client != null && exec != null
+        ) {
+            if (!askYesNo(line, client, apiKey, overlay)) continue
+            if (stopped.get()) break
+            if (!openMessageApp(m.app)) {
+                RawLog.log("messages", "followup_open_failed pkg=${m.app} kind=$kind")
+                speakBlocking(apiKey, "அது முடியல.", cacheKey = "step_failed", fallbackTone = AudioIO.Tone.ERROR)
+                continue
+            }
+            if (kind == app.maya.agent.core.MessageKind.VOICE_NOTE) {
+                val res = app.maya.agent.core.AgentLoop(
+                    runtime = followUpRuntime(exec, client),
+                    playbooks = app.maya.agent.core.Playbooks.load(this),
+                    maxSteps = 5,
+                    screenWidth = metrics.widthPixels,
+                    screenHeight = metrics.heightPixels,
+                    settleMs = 350L,
+                    onEvent = { RawLog.log("msg_voice", it) },
+                ).run("open the chat with ${m.sender} and tap Play on the latest voice message, then reply done Playing")
+                RawLog.log("messages", "voice_note status=${res.status} steps=${res.steps}")
+            } else {
+                val res = app.maya.agent.core.AgentLoop(
+                    runtime = followUpRuntime(exec, client),
+                    playbooks = app.maya.agent.core.Playbooks.load(this),
+                    maxSteps = 4,
+                    screenWidth = metrics.widthPixels,
+                    screenHeight = metrics.heightPixels,
+                    settleMs = 350L,
+                    onEvent = { RawLog.log("msg_photo", it) },
+                ).run("open the chat with ${m.sender} and tap the latest photo to view it, then reply done")
+                RawLog.log("messages", "photo_open status=${res.status} steps=${res.steps}")
+                if (stopped.get()) break
+                if (exec.isForegroundSensitive()) {
+                    RawLog.log("messages", "photo_blocked reason=sensitive_screen")
+                    continue
+                }
+                val jpeg = captureScreenshotJpeg()
+                if (jpeg == null) {
+                    RawLog.log("messages", "photo_describe failed=no_screenshot")
+                    speakBlocking(apiKey, "அது முடியல.", cacheKey = "step_failed", fallbackTone = AudioIO.Tone.ERROR)
+                    continue
+                }
+                val desc = runCatching {
+                    client.chatWithScreenshot(
+                        "Describe phone photos concisely for an eyes-free listener.",
+                        "Describe the photo just received in this chat in 1-2 short natural sentences. Do not read UI buttons or private phone numbers.",
+                        jpeg,
+                    )
+                }.onFailure {
+                    RawLog.log("messages", "photo_describe error=${it.javaClass.simpleName}")
+                }.getOrNull()?.trim().orEmpty()
+                if (desc.isNotBlank()) {
+                    speakBlocking(apiKey, desc, localize = false)
+                }
+            }
+            continue
+        }
         speakBlocking(apiKey, line, localize = line == MessageStore.NO_MESSAGES)
     }
     return true
@@ -778,13 +1147,17 @@ internal fun MayaService.executeQuickIntent(cmd: QuickCommand): LoopResult? {
                 LoopResult("done", 0, said)
             }
             is QuickCommand.Volume -> {
-                if (!performDeviceStep(PlanStep.Volume(cmd.direction))) return null
-                val said = when (cmd.direction) {
-                    "up" -> "Volume கூட்டிட்டேன்."
-                    "down" -> "Volume குறைச்சிட்டேன்."
-                    "mute" -> "Mute பண்ணிட்டேன்."
-                    "unmute" -> "Unmute பண்ணிட்டேன்."
-                    else -> "Full volume வச்சிட்டேன்."
+                if (!performDeviceStep(PlanStep.Volume(cmd.direction, cmd.percent))) return null
+                val said = if (cmd.percent != null) {
+                    "Volume ${cmd.percent} percent வச்சிட்டேன்."
+                } else {
+                    when (cmd.direction) {
+                        "up" -> "Volume கூட்டிட்டேன்."
+                        "down" -> "Volume குறைச்சிட்டேன்."
+                        "mute" -> "Mute பண்ணிட்டேன்."
+                        "unmute" -> "Unmute பண்ணிட்டேன்."
+                        else -> "Full volume வச்சிட்டேன்."
+                    }
                 }
                 LoopResult("done", 0, said)
             }

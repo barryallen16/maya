@@ -1,0 +1,303 @@
+{
+  "escapeMax": 2,
+  "rows": [
+    {
+      "stateId": "keyguard",
+      "action": "stopAndAskUnlock",
+      "markers": {
+        "id": "keyguard",
+        "allOf": [
+          "id:lock_icon",
+          "id:keyguard_status_view"
+        ]
+      }
+    },
+    {
+      "stateId": "permission_dialog",
+      "action": "answerOwnPermission",
+      "markers": {
+        "id": "permission_dialog",
+        "allOf": [
+          "id:grant_dialog",
+          "id~:/^permission_allow_.*/"
+        ],
+        "anyOf": [
+          [
+            "id:permission_deny_button"
+          ],
+          [
+            "id:permission_deny_and_dont_ask_again_button"
+          ]
+        ]
+      }
+    },
+    {
+      "stateId": "play_location_accuracy",
+      "action": "declineUnlessNeedsGps",
+      "markers": {
+        "id": "play_location_accuracy",
+        "allOf": [
+          "pkg:com.google.android.gms"
+        ],
+        "anyOf": [
+          [
+            "id:button1 label:\"Turn on\"",
+            "id:button2 label:\"Location Accuracy\""
+          ],
+          [
+            "id:button2 text:\"No, thanks\""
+          ],
+          [
+            "id:button2 desc:\"No, thanks\""
+          ]
+        ]
+      }
+    },
+    {
+      "stateId": "chooser",
+      "action": "pickRowByPref",
+      "markers": {
+        "id": "chooser",
+        "allOf": [
+          "pkg:android",
+          "id:resolver_item_name"
+        ],
+        "noneOf": [
+          "id:button_always",
+          "id:oplus_resolver_pager"
+        ]
+      }
+    },
+    {
+      "stateId": "resolver_open_with",
+      "action": "pickRowByPref",
+      "markers": {
+        "id": "resolver_open_with",
+        "allOf": [
+          "pkg:android",
+          "id:button_always text:\"Don't Ask Again\"",
+          "class:CheckBox"
+        ],
+        "anyOf": [
+          [
+            "id:resolver_item_name"
+          ],
+          [
+            "id:oplus_resolver_pager"
+          ]
+        ]
+      }
+    },
+    {
+      "stateId": "shade_open",
+      "action": "back",
+      "markers": {
+        "id": "shade_open",
+        "allOf": [
+          "id:notification_panel"
+        ],
+        "noneOf": [
+          "id:lock_icon",
+          "id:keyguard_status_view"
+        ],
+        "anyOf": [
+          [
+            "id:quick_settings_background"
+          ],
+          [
+            "id:expanded_qs_scroll_view"
+          ]
+        ]
+      }
+    },
+    {
+      "stateId": "recents",
+      "action": "goHome",
+      "markers": {
+        "id": "recents",
+        "allOf": [
+          "id:overview_panel"
+        ]
+      }
+    },
+    {
+      "stateId": "launcher",
+      "action": "goHome",
+      "markers": {
+        "id": "launcher",
+        "allOf": [
+          "id:workspace_page",
+          "id:hotseat"
+        ]
+      }
+    },
+    {
+      "stateId": "other_app_takeover",
+      "action": "backThenRelaunch",
+      "markers": {
+        "id": "other_app_takeover",
+        "allOf": [
+          "window:APPLICATION"
+        ],
+        "noneOf": [
+          "pkg:android",
+          "pkg:com.google.android.gms"
+        ]
+      }
+    },
+    {
+      "stateId": "alert_dialog",
+      "action": "cancelByModelRule",
+      "markers": {
+        "id": "alert_dialog",
+        "allOf": [
+          "id:parentPanel",
+          "id:buttonPanel"
+        ]
+      }
+    },
+    {
+      "stateId": "popup_menu",
+      "action": "cancelByModelRule",
+      "markers": {
+        "id": "popup_menu",
+        "noneOf": [
+          "id:parentPanel"
+        ],
+        "anyOf": [
+          [
+            "id~:/^menuitem_.*/"
+          ],
+          [
+            "class:ListView has:(id~:/^menuitem_.*/)"
+          ]
+        ]
+      }
+    },
+    {
+      "stateId": "bottom_sheet_open",
+      "action": "cancelByModelRule",
+      "markers": {
+        "id": "bottom_sheet_open",
+        "allOf": [
+          "id:design_bottom_sheet",
+          "id:touch_outside"
+        ]
+      }
+    },
+    {
+      "stateId": "snackbar_undo",
+      "action": "awaitDismiss",
+      "markers": {
+        "id": "snackbar_undo",
+        "allOf": [
+          "id:snackbar_text",
+          "id:snackbar_action"
+        ]
+      }
+    },
+    {
+      "stateId": "media_output_dialog",
+      "action": "tapDone",
+      "markers": {
+        "id": "media_output_dialog",
+        "allOf": [
+          "id:done"
+        ],
+        "anyOf": [
+          [
+            "id:media_output_dialog_title",
+            "id:media_output_list"
+          ]
+        ]
+      }
+    },
+    {
+      "stateId": "settings_location_page",
+      "action": "back",
+      "markers": {
+        "id": "settings_location_page",
+        "allOf": [
+          "pkg:com.android.settings",
+          "text:\"Location\""
+        ],
+        "anyOf": [
+          [
+            "id:location_switch"
+          ],
+          [
+            "id:location_services"
+          ]
+        ]
+      }
+    },
+    {
+      "stateId": "documents_ui",
+      "action": "back",
+      "markers": {
+        "id": "documents_ui",
+        "allOf": [
+          "pkg:com.android.documentsui"
+        ]
+      }
+    },
+    {
+      "stateId": "selection_mode",
+      "action": "closeSelection",
+      "markers": {
+        "id": "selection_mode",
+        "allOf": [
+          "id:action_mode_bar"
+        ]
+      }
+    },
+    {
+      "stateId": "keyboard_over_target",
+      "action": "awaitImeDismissal",
+      "markers": {
+        "id": "keyboard_over_target",
+        "allOf": [
+          "window:INPUT_METHOD"
+        ]
+      }
+    },
+    {
+      "stateId": "clipboard_preview",
+      "action": "awaitDismissOrBack",
+      "markers": {
+        "id": "clipboard_preview",
+        "allOf": [
+          "pkg:com.android.systemui",
+          "id:clipboard_preview"
+        ]
+      }
+    },
+    {
+      "stateId": "app_not_responding",
+      "action": "closeAppByText",
+      "markers": {
+        "id": "app_not_responding",
+        "allOf": [
+          "pkg:android"
+        ],
+        "anyOf": [
+          [
+            "text~:/isn't responding/",
+            "text~:/keeps stopping/"
+          ]
+        ]
+      }
+    },
+    {
+      "stateId": "maya_overlay_covering",
+      "action": "hideOverlay",
+      "markers": {
+        "id": "maya_overlay_covering",
+        "allOf": [
+          "window:ACCESSIBILITY_OVERLAY",
+          "pkg:app.maya"
+        ]
+      }
+    }
+  ]
+}

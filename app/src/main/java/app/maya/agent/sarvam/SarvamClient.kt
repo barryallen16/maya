@@ -126,6 +126,30 @@ class SarvamClient(
         return Base64.getDecoder().decode(audioBase64)
     }
 
+    fun synthesizeClone(
+        text: String,
+        languageCode: String = DEFAULT_TTS_LANGUAGE,
+        voiceId: String,
+    ): ByteArray {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("voice_id", voiceId)
+            .addFormDataPart("text", text)
+            .addFormDataPart("language_code", languageCode)
+            .build()
+        val request = baseRequest("$baseUrl/voices/clone")
+            .post(body)
+            .build()
+        val json = executeJson(request)
+        val audioBase64 = json.optString("audio_b64").ifBlank {
+            json.optJSONObject("data")?.optString("audio_b64").orEmpty()
+        }.ifBlank {
+            json.optJSONArray("audios")?.optString(0).orEmpty()
+        }
+        if (audioBase64.isEmpty()) throw SarvamException(502, "missing cloned audio payload")
+        return Base64.getDecoder().decode(audioBase64)
+    }
+
     /** [mode] is Mayura's style ("modern-colloquial" for Maya's spoken lines); null keeps the API default. */
     fun translate(
         input: String,

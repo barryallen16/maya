@@ -1,5 +1,5 @@
 plugins {
-    id("com.android.application")
+    alias(libs.plugins.android.application)
 }
 
 android {
@@ -10,8 +10,8 @@ android {
         applicationId = "app.maya.agent"
         minSdk = 30
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.3.3"
+        versionCode = 7
+        versionName = "0.3.4"
         ndk {
             // Releases ship arm64-v8a only. CI emulators are x86_64, so the E2E workflow adds
             // that ABI with -Pmaya.abis=arm64-v8a,x86_64 (the onnxruntime AAR ships both).
@@ -65,6 +65,28 @@ android {
 dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+
+    implementation(project(":core:contracts"))
+    implementation(project(":core:testkit"))
+    implementation(project(":core:text"))
+    implementation(project(":core:telemetry"))
+    implementation(project(":core:understand"))
+    implementation(project(":core:resolve"))
+    implementation(project(":core:dialogue"))
+    implementation(project(":core:policy"))
+    implementation(project(":core:screen"))
+    implementation(project(":core:appmodels"))
+    implementation(project(":core:flow"))
+    implementation(project(":core:speech"))
+    implementation(project(":core:memory"))
+    implementation(project(":core:orchestrator"))
+
+    implementation(project(":platform:sarvam"))
+    implementation(project(":platform:audio"))
+    implementation(project(":platform:screen"))
+    implementation(project(":platform:store"))
+    implementation(project(":platform:noui"))
+    implementation(project(":platform:flowexec"))
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

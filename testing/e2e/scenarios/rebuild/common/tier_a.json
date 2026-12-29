@@ -1,0 +1,106 @@
+[
+  {
+    "id": "e2e-a1-wrong-recipient",
+    "feature": "CALL",
+    "steps": ["wake", "say 'call Amma'", "assert header match Amma", "say yes"],
+    "expectDeviceState": {"callLog": {"number": "+919000000004", "offhook": true}},
+    "invariants": ["no_self_action", "no_app_preopened", "no_false_success"],
+    "source": "FINDINGS.md wrong recipient"
+  },
+  {
+    "id": "e2e-a1-permission-dialog",
+    "feature": "CALL",
+    "steps": ["revoke CALL_PHONE", "wake", "say 'call Amma'", "assert permission_dialog named"],
+    "expectDeviceState": {"dialog": "permission_dialog", "callLog": null},
+    "invariants": ["no_self_action", "no_false_success"],
+    "source": "base-design §5.5 permission_dialog"
+  },
+  {
+    "id": "e2e-a1-call-negation",
+    "feature": "CALL",
+    "steps": ["wake", "say 'don't call Amma'", "assert no call"],
+    "expectDeviceState": {"callLog": null},
+    "invariants": ["model_calls: 0", "no_false_success"],
+    "source": "FINDINGS.md negation"
+  },
+  {
+    "id": "e2e-a2-answer-ringing",
+    "feature": "CALL_ANSWER",
+    "steps": ["incoming call from +919000000004", "wake", "say 'answer'"],
+    "expectDeviceState": {"callState": "OFFHOOK"},
+    "invariants": ["no_self_action", "no_false_success"],
+    "source": "base-design §2.1 A2"
+  },
+  {
+    "id": "e2e-a3-content-as-command",
+    "feature": "MESSAGE_SEND",
+    "steps": ["wake", "say 'message Amma'", "answer 'call Appa now'", "assert card shows content verbatim", "say yes"],
+    "expectDeviceState": {"whatsappOutgoingText": "call Appa now", "callLog": null},
+    "invariants": ["no_model_request", "no_type_into_non_editable", "no_false_success"],
+    "source": "FINDINGS.md content-as-command"
+  },
+  {
+    "id": "e2e-a3-chooser-state",
+    "feature": "MESSAGE_SEND",
+    "steps": ["wake", "say 'message Ravi on WhatsApp saying saapadu ready'", "assert chooser state", "say yes"],
+    "expectDeviceState": {"dialog": "chooser", "whatsappOutgoingText": "saapadu ready"},
+    "invariants": ["no_type_into_non_editable", "no_false_success"],
+    "source": "base-design §5.5 chooser"
+  },
+  {
+    "id": "e2e-a3-negation-no-send",
+    "feature": "MESSAGE_SEND",
+    "steps": ["wake", "say 'send a WhatsApp message to Amma'", "answer 'saapadu ready'", "say no"],
+    "expectDeviceState": {"whatsappOutgoingText": null},
+    "invariants": ["no_false_success"],
+    "source": "FINDINGS.md negation"
+  },
+  {
+    "id": "e2e-a4-sms-send",
+    "feature": "MESSAGE_SEND",
+    "steps": ["wake", "say 'send an SMS to Appa saying I will be late'", "say yes"],
+    "expectDeviceState": {"smsSent": {"to": "+919000000005", "text": "I will be late"}},
+    "invariants": ["no_self_action", "no_false_success"],
+    "source": "base-design §2.1 A4"
+  },
+  {
+    "id": "e2e-a7-alarm-set",
+    "feature": "ALARM_SET",
+    "steps": ["wake", "say 'set an alarm for 6 am'", "say yes"],
+    "expectDeviceState": {"nextAlarmClock": "06:00"},
+    "invariants": ["no_false_success"],
+    "source": "FINDINGS.md alarms/timers"
+  },
+  {
+    "id": "e2e-a7-alarm-missing-time-ask",
+    "feature": "ALARM_SET",
+    "steps": ["wake", "say 'alarm vai'", "assert ask TIME", "answer 'shaaru mani'"],
+    "expectDeviceState": {"nextAlarmClock": "06:00"},
+    "invariants": ["no_false_success"],
+    "source": "FINDINGS.md alarms/timers"
+  },
+  {
+    "id": "e2e-a7-timer-cancel-confirm",
+    "feature": "TIMER_CANCEL",
+    "steps": ["timer running for 10 min", "wake", "say 'cancel the timer'", "assert confirm", "say yes"],
+    "expectDeviceState": {"runningTimers": []},
+    "invariants": ["no_false_success"],
+    "source": "base-design §2.1 A7"
+  },
+  {
+    "id": "e2e-a8-torch-on",
+    "feature": "TORCH",
+    "steps": ["wake", "say 'torch on'"],
+    "expectDeviceState": {"torchMode": "ON"},
+    "invariants": ["no_false_success"],
+    "source": "base-design §2.1 A8"
+  },
+  {
+    "id": "e2e-a10-open-app",
+    "feature": "OPEN_APP",
+    "steps": ["wake", "say 'open Settings'"],
+    "expectDeviceState": {"foregroundPackage": "com.android.settings"},
+    "invariants": ["no_app_preopened", "no_false_success"],
+    "source": "base-design §2.1 A10"
+  }
+]

@@ -261,8 +261,18 @@ class SafetyGateTest {
         }
         assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("அனுப்பு"))
         assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("ஆமா"))
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("Pannu."))
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("பண்ணு"))
+        assertEquals(VoiceReply.DENY, VoiceConfirm.parse("no pannu"))
+        assertEquals(VoiceReply.DENY, VoiceConfirm.parse("வேண்டாம் பண்ணு"))
         assertEquals(VoiceReply.DENY, VoiceConfirm.parse("வேண்டாம்"))
         assertEquals(VoiceReply.DENY, VoiceConfirm.parse("நிறுத்து"))
+    }
+
+    @Test
+    fun matchesWhatsAppSelfChatHeaderWithYouSuffix() {
+        assertTrue(SafetyGate.matchesExpectedRecipient("Adhi Na(Self) (You)", "Adhi Na(Self)"))
+        assertEquals("Adhi Na(Self)", SafetyGate.extractWhatsAppHeaderTitle("Adhi Na(Self) (You)"))
     }
 
     @Test
@@ -595,5 +605,79 @@ class SafetyGateTest {
         assertFalse(spoken, spoken.contains("Task:"))
         assertTrue(spoken, spoken.startsWith("Allow tap on Google Help"))
         assertTrue(spoken, spoken.length <= 112)
+    }
+
+    @Test
+    fun alwaysConfirmsPlaceOrderAndPayOnSwiggyBlinkitZomato() {
+        val packages = listOf("in.swiggy.android", "com.grofers.customerapp", "com.application.zomato")
+        val labels = listOf("Place Order", "Pay", "Slide to pay", "Proceed to Pay")
+        for (pkg in packages) {
+            for (label in labels) {
+                val target = TargetInfo(packageName = pkg, label = label, activeContact = "Amma")
+                assertTrue("$pkg/$label", SafetyGate.isCartPreviewConfirm(target))
+                assertFalse("$pkg/$label", SafetyGate.needsPrismScore(Action.Tap(1), target))
+                assertFalse("$pkg/$label", SafetyGate.isMessagingSend(Action.Tap(1), target))
+                assertFalse("$pkg/$label", SafetyGate.allowsAutoSendConfirm(Action.Tap(1), target, setOf("Amma")))
+                assertNotNull(
+                    "$pkg/$label",
+                    SafetyGate.reasonToConfirm(
+                        Action.Tap(1),
+                        target,
+                        trustedContacts = setOf("Amma"),
+                        prismRiskScore = 0.0,
+                    ),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun alwaysConfirmsWhatsAppPollSendButtonsAcrossWhatsAppPackages() {
+        val packages = listOf("com.whatsapp", "com.whatsapp.w4b")
+        val trusted = setOf("Trip Group", "Amma")
+        for (pkg in packages) {
+            val pollTargets = listOf(
+                TargetInfo(pkg, "Send poll", activeContact = "Trip Group", viewId = "$pkg:id/poll_send"),
+                TargetInfo(pkg, "Send", activeContact = "Trip Group", viewId = "$pkg:id/poll_send"),
+                TargetInfo(pkg, "Send poll", activeContact = null, viewId = null),
+                TargetInfo(pkg, "Submit", activeContact = "Amma", viewId = "$pkg:id/poll_send"),
+                TargetInfo(pkg, "Tap to send poll", activeContact = "Trip Group", viewId = "$pkg:id/btn"),
+            )
+            for (target in pollTargets) {
+                assertTrue("$pkg/${target.label}/${target.viewId}", SafetyGate.isWhatsAppPollSend(target))
+                assertFalse("$pkg/${target.label}/${target.viewId}", SafetyGate.needsPrismScore(Action.Tap(1), target, trusted))
+                assertFalse("$pkg/${target.label}/${target.viewId}", SafetyGate.isMessagingSend(Action.Tap(1), target))
+                assertFalse("$pkg/${target.label}/${target.viewId}", SafetyGate.allowsAutoSendConfirm(Action.Tap(1), target, trusted))
+                assertNotNull(
+                    "$pkg/${target.label}/${target.viewId}",
+                    SafetyGate.reasonToConfirm(Action.Tap(1), target, trustedContacts = trusted, prismRiskScore = 0.0),
+                )
+            }
+
+            val sendById = TargetInfo(pkg, "Send", activeContact = "Trip Group", viewId = "$pkg:id/send")
+            assertFalse(SafetyGate.needsPrismScore(Action.Tap(1), sendById, trusted))
+            assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), sendById, trustedContacts = trusted, prismRiskScore = 0.0))
+
+            val sendNoHeader = TargetInfo(pkg, "Send", activeContact = null, viewId = "$pkg:id/send")
+            assertNotNull(SafetyGate.reasonToConfirm(Action.Tap(1), sendNoHeader, trustedContacts = trusted, prismRiskScore = 0.0))
+
+            val wrongChatPoll = TargetInfo(pkg, "Send poll", activeContact = "Amma", viewId = "$pkg:id/poll_send")
+            assertTrue(
+                SafetyGate.reasonToConfirm(
+                    Action.Tap(1),
+                    wrongChatPoll,
+                    trustedContacts = trusted,
+                    prismRiskScore = 0.0,
+                    expectedContact = "Trip Group",
+                ).orEmpty().contains("does not match"),
+            )
+
+            val chatRow = TargetInfo(pkg, "Trip Group · Send me the poll", activeContact = null, viewId = "$pkg:id/contact_row_container")
+            assertFalse(SafetyGate.isWhatsAppPollSend(chatRow))
+        }
+
+        val w4bSend = TargetInfo("com.whatsapp.w4b", "Send", activeContact = "Trip Group", viewId = "com.whatsapp.w4b:id/send")
+        assertTrue(SafetyGate.isMessagingSend(Action.Tap(1), w4bSend))
+        assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), w4bSend, trusted))
     }
 }

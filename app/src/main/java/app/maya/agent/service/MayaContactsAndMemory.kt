@@ -38,9 +38,13 @@ internal fun MayaService.readTrustedContacts(): Set<String> {
  * removed). Sarvam accepts up to 50.
  */
 internal fun MayaService.buildSttKeyterms(savedContacts: Set<String>): List<String> {
-    val people = recentPeople() +
-        loadContacts().filter { it.starred }.map { it.name } +
-        savedContacts
+    val contacts = loadContacts()
+    val starred = contacts.filter { it.starred }.map { it.name }
+    val frequent = contacts
+        .filter { !it.starred && it.timesContacted > 0 }
+        .sortedByDescending { it.timesContacted }
+        .map { it.name }
+    val people = recentPeople() + starred + savedContacts + frequent
     val names = people.map { spokenName(it) }.filter { it.length in 2..40 }
     return (STT_KEYTERMS + names).distinctBy { it.lowercase() }.take(50)
 }
@@ -282,6 +286,29 @@ internal fun MayaService.placeCall(contact: ContactEntry): LoopResult {
     return LoopResult("done", 1, if (canCall) "Calling ${spokenName(contact.name)}" else "Opened dialer for ${spokenName(contact.name)}")
 }
 
+internal fun isExactWhatsAppChooserLabel(label: String?): Boolean =
+    label?.trim()?.equals("WhatsApp", ignoreCase = true) == true
+
+internal fun MayaService.pickExactWhatsAppFromChooser(root: AccessibilityNodeInfo): Boolean {
+    val matches = root.findAccessibilityNodeInfosByText("WhatsApp").orEmpty()
+    for (node in matches) {
+        val label = node.text?.toString()
+        val desc = node.contentDescription?.toString()
+        if (!isExactWhatsAppChooserLabel(label) && !isExactWhatsAppChooserLabel(desc)) continue
+        var target: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (target != null && !target.isClickable && depth < 4) {
+            target = target.parent
+            depth++
+        }
+        if (target != null && target.isClickable && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            RawLog.log("direct", "whatsapp_chooser picked=WhatsApp")
+            return true
+        }
+    }
+    return false
+}
+
 /** Opens the contact's WhatsApp chat with the text filled in, taps Send, and checks it went. */
 internal fun MayaService.sendWhatsApp(number: String, body: String, name: String, apiKey: String): LoopResult {
     verify("whatsapp_send", "target" to tag(name), "tail" to number.takeLast(2), "text" to tag(body), "textChars" to body.length)
@@ -292,11 +319,22 @@ internal fun MayaService.sendWhatsApp(number: String, body: String, name: String
     val uri = android.net.Uri.parse("https://api.whatsapp.com/send?phone=$number&text=" + android.net.Uri.encode(body))
     startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(WHATSAPP_PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     val deadline = System.currentTimeMillis() + 7_000L
+    var lastPkg = ""
+    var sawSend = false
+    var sawEntry = false
+    var entryBlank = false
+    var clickFailed = false
     while (System.currentTimeMillis() < deadline && !stopped.get()) {
         Thread.sleep(150L)
         val root = rootInActiveWindow ?: continue
-        if (root.packageName?.toString() != WHATSAPP_PKG) continue
+        lastPkg = root.packageName?.toString().orEmpty()
+        if (lastPkg == "android") {
+            if (pickExactWhatsAppFromChooser(root)) Thread.sleep(300L)
+            continue
+        }
+        if (lastPkg != WHATSAPP_PKG) continue
         val send = root.findAccessibilityNodeInfosByViewId("$WHATSAPP_PKG:id/send").firstOrNull { it.isVisibleToUser } ?: continue
+        sawSend = true
         val header = root.findAccessibilityNodeInfosByViewId("$WHATSAPP_PKG:id/conversation_contact_name")
             .firstOrNull { !it.text.isNullOrBlank() }?.text?.toString()?.trim().orEmpty()
         if (header.isNotEmpty() && !SafetyGate.matchesExpectedRecipient(header, name)) {
@@ -305,8 +343,16 @@ internal fun MayaService.sendWhatsApp(number: String, body: String, name: String
             return LoopResult("execute_failed", 1, "Wrong WhatsApp chat open")
         }
         val entry = root.findAccessibilityNodeInfosByViewId("$WHATSAPP_PKG:id/entry").firstOrNull()
-        if (entry != null && entry.text.isNullOrBlank()) continue // text not filled in yet
-        if (!send.performAction(AccessibilityNodeInfo.ACTION_CLICK)) continue
+        sawEntry = entry != null
+        if (entry != null && entry.text.isNullOrBlank()) {
+            entryBlank = true
+            continue
+        }
+        entryBlank = false
+        if (!send.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            clickFailed = true
+            continue
+        }
         Thread.sleep(450L)
         val after = rootInActiveWindow?.findAccessibilityNodeInfosByViewId("$WHATSAPP_PKG:id/entry")?.firstOrNull()
         val sent = after == null || after.text.isNullOrBlank() || after.text.toString() != body
@@ -334,6 +380,7 @@ internal fun MayaService.sendWhatsApp(number: String, body: String, name: String
             return LoopResult("done", 1, "Message sent")
         }
     }
+    RawLog.log("direct", "whatsapp_timeout lastPkg=$lastPkg sawSend=$sawSend sawEntry=$sawEntry entryBlank=$entryBlank clickFailed=$clickFailed stopped=${stopped.get()}")
     speakBlocking(apiKey, "Message அனுப்ப முடியல.", fallbackTone = AudioIO.Tone.ERROR)
     return LoopResult("execute_failed", 1, "Could not send on WhatsApp")
 }

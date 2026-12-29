@@ -227,7 +227,7 @@ class PlanCache(
             is PlanStep.WebSearch -> o.put("tool", "web_search").put("query", exact('q', step.query) ?: return null)
             is PlanStep.OpenApp -> o.put("tool", "open_app").put("app", step.packageName)
             is PlanStep.Media -> o.put("tool", "media").put("action", step.action)
-            is PlanStep.Volume -> o.put("tool", "volume").put("direction", step.direction)
+            is PlanStep.Volume -> o.put("tool", "volume").put("direction", step.direction).apply { step.percent?.let { put("percent", it) } }
             is PlanStep.Torch -> o.put("tool", "torch").put("on", step.on)
             is PlanStep.SettingsPanel -> o.put("tool", "settings").put("panel", step.panel)
             is PlanStep.Global -> o.put("tool", "global").put("action", step.action)
@@ -302,7 +302,10 @@ class PlanCache(
             "web_search" -> str("query")?.take(200)?.let { PlanStep.WebSearch(it) }
             "open_app" -> str("app")?.let { PlanStep.OpenApp(it) }
             "media" -> str("action")?.let { PlanStep.Media(it) }
-            "volume" -> str("direction")?.let { PlanStep.Volume(it) }
+            "volume" -> str("direction")?.let {
+                val pct = if (o.has("percent") && !o.isNull("percent")) o.optInt("percent", -1).takeIf { p -> p in 0..100 } else null
+                PlanStep.Volume(it, pct)
+            }
             "torch" -> PlanStep.Torch(o.optBoolean("on"))
             "settings" -> str("panel")?.let { PlanStep.SettingsPanel(it) }
             "global" -> str("action")?.let { PlanStep.Global(it) }

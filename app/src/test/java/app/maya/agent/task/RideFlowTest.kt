@@ -153,4 +153,398 @@ class RideFlowTest {
         assertEquals("failed", result.status)
         assertTrue(result.summary, result.summary.contains("isn't installed"))
     }
+
+    @Test fun gmsLocationDialogIsDismissedBeforeReopeningRideApp() {
+        val tapped = mutableListOf<Int>()
+        var opened = 0
+        var stage = 0
+        val runtime = object : AgentRuntime {
+            override fun captureTree(): ScreenTree = when (stage) {
+                0 -> ScreenTree(
+                    "com.google.android.gms",
+                    listOf(
+                        ScreenNode(1, "com.google.android.gms", "To continue, turn on device location accuracy", "TextView", null, Bounds(0, 100, 1000, 200), false, false, false),
+                        ScreenNode(2, "com.google.android.gms", "Turn on", "Button", null, Bounds(500, 300, 900, 380), true, false, false),
+                    ),
+                )
+                else -> ScreenTree(
+                    TaskApps.RAPIDO,
+                    listOf(
+                        ScreenNode(10, TaskApps.RAPIDO, "Bike · ₹45 · 3 mins", "View", null, Bounds(0, 500, 1000, 600), true, false, false),
+                    ),
+                )
+            }
+
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                when (action) {
+                    is Action.Tap -> {
+                        tapped += action.elementId
+                        if (action.elementId == 2) stage = 1
+                    }
+                    is Action.Open -> opened++
+                    else -> Unit
+                }
+                return true
+            }
+
+            override fun askModel(systemPrompt: String, userPrompt: String) = "0"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = null
+            override fun confirm(prompt: String): Boolean = false
+            override fun isStopped(): Boolean = false
+        }
+        val result = TaskRunner(runtime, AppTask(TaskKind.RIDE, TaskApps.RAPIDO, mapOf("to" to "CMBT", "only_fares" to "true")), "en", installed = { it == TaskApps.RAPIDO }).run()
+        assertEquals("done", result.status)
+        assertEquals(listOf(2), tapped)
+        assertEquals(0, opened)
+    }
+
+    @Test fun dismissBlockersNeverTapsCancelOrPaymentSheet() {
+        val tapped = mutableListOf<Int>()
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = ScreenTree(TaskApps.RAPIDO, emptyList())
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                if (action is Action.Tap) tapped += action.elementId
+                return true
+            }
+            override fun askModel(systemPrompt: String, userPrompt: String) = "0"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = null
+            override fun confirm(prompt: String): Boolean = false
+            override fun isStopped(): Boolean = false
+        }
+        val runner = TaskRunner(runtime, AppTask(TaskKind.RIDE, TaskApps.RAPIDO, mapOf("to" to "CMBT")), "en", installed = { true })
+        val cancelTree = ScreenTree(
+            "com.android.permissioncontroller",
+            listOf(
+                ScreenNode(1, "com.android.permissioncontroller", "Cancel", "Button", "com.android.permissioncontroller:id/dismissButton", Bounds(0, 500, 500, 600), true, false, false),
+            ),
+        )
+        assertFalse(runner.dismissBlockers(cancelTree, listOf("dismissButton")))
+        val paymentTree = ScreenTree(
+            TaskApps.RAPIDO,
+            listOf(
+                ScreenNode(1, TaskApps.RAPIDO, "Pay ₹120", "TextView", null, Bounds(0, 100, 1000, 200), false, false, false),
+                ScreenNode(2, TaskApps.RAPIDO, "Google Pay", "TextView", null, Bounds(0, 300, 1000, 400), true, false, false),
+                ScreenNode(3, TaskApps.RAPIDO, "PhonePe", "TextView", null, Bounds(0, 400, 1000, 500), true, false, false),
+                ScreenNode(4, TaskApps.RAPIDO, "Close", "Button", null, Bounds(900, 50, 990, 120), true, false, false),
+            ),
+        )
+        assertFalse(runner.dismissBlockers(paymentTree, listOf("dismissButton")))
+        assertTrue(tapped.isEmpty())
+    }
+
+    @Test fun nonClickablePickupAndDropInputsEnterLocationsWithoutAgentFallback() {
+        var screen = "pickup_drop"
+        var pickupText: String? = null
+        var dropText: String? = null
+        var modelCalls = 0
+        val tapped = mutableListOf<Int>()
+        val runtime = object : AgentRuntime {
+            private fun n(id: Int, label: String, top: Int, bottom: Int, clickable: Boolean = false,
+                          editable: Boolean = false, role: String = "View") =
+                ScreenNode(id, TaskApps.RAPIDO, label, role, null, Bounds(0, top, 1000, bottom), clickable, editable, false)
+
+            override fun captureTree(): ScreenTree = ScreenTree(TaskApps.RAPIDO, when (screen) {
+                "pickup_drop" -> listOf(
+                    n(1, "Pickup and Drop Screen", 0, 80),
+                    n(2, "Uh oh, we can't find you! Enter your pickup location for a smooth ride.", 90, 160, role = "TextView"),
+                    n(3, pickupText ?: "Enter Pickup location Input Field. Enter at least 4 characters to start searching.", 180, 260),
+                    n(4, "Add stops", 270, 320, clickable = true),
+                    n(5, "Enter Drop location Input Field. Enter at least 4 characters to start searching.", 330, 410),
+                    n(6, "DROP location Select on map", 420, 480),
+                    n(8, "Item 1 of 10 · Manoj Bhavan Veg Restaurant, Anna Nagar", 500, 580, clickable = true),
+                )
+                "pickup_search" -> buildList {
+                    add(n(10, pickupText ?: "Enter pickup location", 180, 260, editable = true, role = "EditText"))
+                    if (pickupText != null) add(n(11, "Item 1 of 10 · Adyar, Chennai", 300, 380, clickable = true))
+                }
+                "drop_search" -> buildList {
+                    add(n(20, dropText ?: "Enter drop location", 330, 410, editable = true, role = "EditText"))
+                    if (dropText != null) add(n(21, "Item 1 of 10 · Anna Nagar, Chennai", 430, 510, clickable = true))
+                }
+                else -> listOf(
+                    n(30, "Choose your ride Screen", 0, 80),
+                    n(31, "Auto Lite ride. Estimated fare ₹240in 2 mins.Selected.", 500, 580),
+                )
+            })
+
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                when (action) {
+                    is Action.Tap -> {
+                        tapped += action.elementId
+                        when (screen to action.elementId) {
+                            "pickup_drop" to 3 -> screen = "pickup_search"
+                            "pickup_search" to 11 -> screen = "pickup_drop"
+                            "pickup_drop" to 5 -> screen = "drop_search"
+                            "drop_search" to 21 -> screen = "options"
+                            else -> return false
+                        }
+                    }
+                    is Action.Type -> when (screen to action.elementId) {
+                        "pickup_search" to 10 -> pickupText = action.text
+                        "drop_search" to 20 -> dropText = action.text
+                        else -> return false
+                    }
+                    else -> Unit
+                }
+                return true
+            }
+
+            override fun askModel(systemPrompt: String, userPrompt: String): String { modelCalls++; return "0" }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = null
+            override fun confirm(prompt: String): Boolean = false
+            override fun isStopped(): Boolean = false
+        }
+        val runner = TaskRunner(
+            runtime,
+            AppTask(TaskKind.RIDE, TaskApps.RAPIDO, mapOf("from" to "Adyar", "to" to "Anna Nagar", "only_fares" to "true")),
+            "en",
+            installed = { it == TaskApps.RAPIDO },
+        )
+        val result = runner.run()
+        assertEquals("done", result.status)
+        assertEquals("Adyar", pickupText)
+        assertEquals("Anna Nagar", dropText)
+        assertEquals(listOf(3, 11, 5, 21), tapped)
+        assertEquals(0, runner.fallbacksUsed)
+        assertEquals(0, modelCalls)
+        assertTrue(result.summary, result.summary.contains("Auto Lite, 240 rupees"))
+    }
+
+    @Test fun nonClickableRapidoFareRowsAreReadForOnlyFares() {
+        val tapped = mutableListOf<Int>()
+        val runtime = object : AgentRuntime {
+            override fun captureTree(): ScreenTree = ScreenTree(
+                TaskApps.RAPIDO,
+                listOf(
+                    ScreenNode(1, TaskApps.RAPIDO, "Choose your ride Screen", "View", null, Bounds(0, 0, 1000, 80), false, false, false),
+                    ScreenNode(3, TaskApps.RAPIDO, "Bike Rated by Women ride. Estimated fare ₹92in 3 mins.Not selected.", "View", null, Bounds(0, 200, 1000, 280), false, false, false),
+                    ScreenNode(4, TaskApps.RAPIDO, "Scooty ride. Estimated fare ₹102in 3 mins.Not selected.", "View", null, Bounds(0, 290, 1000, 370), false, false, false),
+                    ScreenNode(5, TaskApps.RAPIDO, "Auto Lite ride. Estimated fare ₹240in 2 mins.Selected.", "View", null, Bounds(0, 380, 1000, 460), false, false, false),
+                    ScreenNode(6, TaskApps.RAPIDO, "Auto ride. Estimated fare ₹303in 2 mins.Not selected.", "View", null, Bounds(0, 470, 1000, 550), false, false, false),
+                    ScreenNode(7, TaskApps.RAPIDO, "Cab Economy ride. Estimated fare ₹269in 2 mins.Not selected.", "View", null, Bounds(0, 560, 1000, 640), false, false, false),
+                ),
+            )
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                if (action is Action.Tap) tapped += action.elementId
+                return true
+            }
+            override fun askModel(systemPrompt: String, userPrompt: String) = "0"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = null
+            override fun confirm(prompt: String): Boolean = false
+            override fun isStopped(): Boolean = false
+        }
+        val runner = TaskRunner(
+            runtime,
+            AppTask(TaskKind.RIDE, TaskApps.RAPIDO, mapOf("to" to "Anna Nagar", "only_fares" to "true")),
+            "en",
+            installed = { it == TaskApps.RAPIDO },
+        )
+        val result = runner.run()
+        assertEquals("done", result.status)
+        assertTrue(tapped.isEmpty())
+        assertEquals(0, runner.fallbacksUsed)
+        assertTrue(result.summary, result.summary.contains("Bike, 92 rupees"))
+        assertTrue(result.summary, result.summary.contains("Scooty, 102 rupees"))
+        assertTrue(result.summary, result.summary.contains("Auto Lite, 240 rupees"))
+        assertTrue(result.summary, result.summary.contains("Auto, 303 rupees"))
+        assertTrue(result.summary, result.summary.contains("Cab Economy, 269 rupees"))
+    }
+
+    @Test fun nonClickableDropInputThatNeverOpensEditableTriggersAgentFallback() {
+        var modelCalls = 0
+        val tapped = mutableListOf<Int>()
+        val runtime = object : AgentRuntime {
+            override fun captureTree(): ScreenTree = ScreenTree(
+                TaskApps.RAPIDO,
+                listOf(
+                    ScreenNode(1, TaskApps.RAPIDO, "Pickup and Drop Screen", "View", null, Bounds(0, 0, 1000, 80), false, false, false),
+                    ScreenNode(2, TaskApps.RAPIDO, "Enter Pickup location", "View", "${TaskApps.RAPIDO}:id/pickup_text", Bounds(0, 180, 1000, 260), false, false, false),
+                    ScreenNode(3, TaskApps.RAPIDO, "Enter Drop location", "View", "${TaskApps.RAPIDO}:id/drop_text", Bounds(0, 300, 1000, 380), false, false, false),
+                ),
+            )
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                if (action is Action.Tap) tapped += action.elementId
+                return true
+            }
+            override fun askModel(systemPrompt: String, userPrompt: String): String { modelCalls++; return "0" }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = null
+            override fun confirm(prompt: String): Boolean = false
+            override fun isStopped(): Boolean = false
+        }
+        val runner = TaskRunner(
+            runtime,
+            AppTask(TaskKind.RIDE, TaskApps.RAPIDO, mapOf("from" to "Adyar", "to" to "Anna Nagar")),
+            "en",
+            installed = { it == TaskApps.RAPIDO },
+        )
+        val result = runner.run()
+        assertEquals("stuck", result.status)
+        assertTrue(runner.fallbacksUsed > 0)
+        assertTrue(modelCalls > 0)
+        assertTrue(tapped.contains(3))
+    }
+
+    @Test fun nonEditableInputsFallBackToNormalizedBoundsCenterPointTap() {
+        var screen = "pickup_drop"
+        var pickupText: String? = null
+        var dropText: String? = null
+        val tapped = mutableListOf<Int>()
+        val points = mutableListOf<Action.Point>()
+        val runtime = object : AgentRuntime {
+            override fun captureTree(): ScreenTree = ScreenTree(TaskApps.RAPIDO, when (screen) {
+                "pickup_drop" -> listOf(
+                    ScreenNode(1, TaskApps.RAPIDO, "Pickup and Drop Screen", "View", null, Bounds(0, 0, 1080, 120), false, false, false),
+                    ScreenNode(2, TaskApps.RAPIDO, pickupText ?: "Enter Pickup location", "View", "${TaskApps.RAPIDO}:id/pickup_text", Bounds(60, 240, 1020, 360), false, false, false),
+                    ScreenNode(3, TaskApps.RAPIDO, "Enter Drop location", "View", "${TaskApps.RAPIDO}:id/drop_text", Bounds(60, 480, 1020, 600), false, false, false),
+                )
+                "pickup_search" -> buildList {
+                    add(ScreenNode(10, TaskApps.RAPIDO, pickupText ?: "Enter Pickup location", "EditText", "${TaskApps.RAPIDO}:id/pickup_text", Bounds(60, 240, 1020, 360), true, true, false))
+                    if (pickupText != null) add(ScreenNode(11, TaskApps.RAPIDO, "Adyar, Chennai", "View", null, Bounds(60, 420, 1020, 520), true, false, false))
+                }
+                "drop_search" -> buildList {
+                    add(ScreenNode(20, TaskApps.RAPIDO, dropText ?: "Enter Drop location", "EditText", "${TaskApps.RAPIDO}:id/drop_text", Bounds(60, 480, 1020, 600), true, true, false))
+                    if (dropText != null) add(ScreenNode(21, TaskApps.RAPIDO, "Anna Nagar, Chennai", "View", null, Bounds(60, 660, 1020, 760), true, false, false))
+                }
+                else -> listOf(
+                    ScreenNode(30, TaskApps.RAPIDO, "Choose your ride Screen", "View", null, Bounds(0, 0, 1080, 120), false, false, false),
+                    ScreenNode(31, TaskApps.RAPIDO, "Auto Lite ride. Estimated fare ₹240in 2 mins.Selected.", "View", null, Bounds(0, 1000, 1080, 1200), false, false, false),
+                )
+            })
+
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                when (action) {
+                    is Action.Tap -> {
+                        tapped += action.elementId
+                        when (screen to action.elementId) {
+                            "pickup_search" to 11 -> screen = "pickup_drop"
+                            "drop_search" to 21 -> screen = "options"
+                        }
+                    }
+                    is Action.Point -> {
+                        points += action
+                        when {
+                            screen == "pickup_drop" && action == Action.Point(500, 125) && snapshot?.viewId == "${TaskApps.RAPIDO}:id/pickup_text" -> screen = "pickup_search"
+                            screen == "pickup_drop" && action == Action.Point(500, 225) && snapshot?.viewId == "${TaskApps.RAPIDO}:id/drop_text" -> screen = "drop_search"
+                            else -> return false
+                        }
+                    }
+                    is Action.Type -> when (screen to action.elementId) {
+                        "pickup_search" to 10 -> pickupText = action.text
+                        "drop_search" to 20 -> dropText = action.text
+                        else -> return false
+                    }
+                    else -> Unit
+                }
+                return true
+            }
+
+            override fun askModel(systemPrompt: String, userPrompt: String) = "0"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = null
+            override fun confirm(prompt: String): Boolean = false
+            override fun isStopped(): Boolean = false
+        }
+        val runner = TaskRunner(
+            runtime,
+            AppTask(TaskKind.RIDE, TaskApps.RAPIDO, mapOf("from" to "Adyar", "to" to "Anna Nagar", "only_fares" to "true")),
+            "en",
+            installed = { it == TaskApps.RAPIDO },
+            screenWidth = 1080,
+            screenHeight = 2400,
+        )
+        val result = runner.run()
+        assertEquals("done", result.status)
+        assertEquals("Adyar", pickupText)
+        assertEquals("Anna Nagar", dropText)
+        assertEquals(listOf(Action.Point(500, 125), Action.Point(500, 225)), points)
+        assertTrue(tapped.contains(2))
+        assertTrue(tapped.contains(3))
+        assertEquals(0, runner.fallbacksUsed)
+        assertTrue(result.summary, result.summary.contains("Auto Lite, 240 rupees"))
+    }
+
+    @Test fun composeRapidoWithoutEditTextUsesBoundsTapAndSelectOnMapIndicator() {
+        var screen = "pickup_drop"
+        var activeField = "pickup"
+        var pickupText: String? = null
+        var dropText: String? = null
+        val points = mutableListOf<Action.Point>()
+        val typedIds = mutableListOf<Pair<Int?, String>>()
+        val runtime = object : AgentRuntime {
+            override fun captureTree(): ScreenTree = ScreenTree(TaskApps.RAPIDO, when (screen) {
+                "pickup_drop" -> buildList {
+                    add(ScreenNode(1, TaskApps.RAPIDO, "Pickup and Drop Screen", "View", null, Bounds(0, 0, 1080, 120), false, false, false))
+                    add(ScreenNode(2, TaskApps.RAPIDO, pickupText?.let { "Pickup Location is $it. Double tap to change" } ?: "Enter Pickup location Input Field. Enter at least 4 characters to start searching.", "View", "${TaskApps.RAPIDO}:id/pickup_text", Bounds(181, 418, 934, 531), false, false, false))
+                    add(ScreenNode(3, TaskApps.RAPIDO, dropText?.let { "Drop Location is $it. Double tap to change" } ?: "Enter Drop location Input Field. Enter at least 4 characters to start searching.", "View", "${TaskApps.RAPIDO}:id/drop_text", Bounds(181, 537, 944, 650), false, false, false))
+                    val indicator = if (activeField == "drop") "DROP location Select on map" else "PICKUP location Select on map"
+                    add(ScreenNode(4, TaskApps.RAPIDO, indicator, "View", null, Bounds(186, 684, 430, 786), false, false, false))
+                    add(ScreenNode(5, TaskApps.RAPIDO, "", "View", "${TaskApps.RAPIDO}:id/address_list", Bounds(0, 823, 1080, 1638), false, false, true))
+                    if (activeField == "pickup" && pickupText != null) {
+                        add(ScreenNode(6, TaskApps.RAPIDO, "Guindy, Chennai", "View", "${TaskApps.RAPIDO}:id/address_list_item0", Bounds(0, 840, 1080, 960), true, false, false))
+                    } else if (activeField == "drop" && dropText != null) {
+                        add(ScreenNode(7, TaskApps.RAPIDO, "Adyar Bus Depot Road, Chennai", "View", "${TaskApps.RAPIDO}:id/address_list_item0", Bounds(0, 840, 1080, 960), true, false, false))
+                    }
+                }
+                else -> listOf(
+                    ScreenNode(30, TaskApps.RAPIDO, "Choose your ride Screen", "View", null, Bounds(0, 0, 1080, 120), false, false, false),
+                    ScreenNode(31, TaskApps.RAPIDO, "Auto Lite ride. Estimated fare ₹240in 2 mins.Selected.", "View", null, Bounds(0, 1000, 1080, 1200), false, false, false),
+                )
+            })
+
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                when (action) {
+                    is Action.Tap -> when (screen to action.elementId) {
+                        "pickup_drop" to 6 -> activeField = "drop"
+                        "pickup_drop" to 7 -> screen = "options"
+                        else -> Unit
+                    }
+                    is Action.Point -> {
+                        points += action
+                        when {
+                            action == Action.Point(515, 197) && snapshot?.viewId == "${TaskApps.RAPIDO}:id/pickup_text" -> activeField = "pickup"
+                            action == Action.Point(520, 247) && snapshot?.viewId == "${TaskApps.RAPIDO}:id/drop_text" -> activeField = "drop"
+                            else -> return false
+                        }
+                    }
+                    is Action.Type -> {
+                        typedIds += action.elementId to action.text
+                        when (action.elementId) {
+                            2 -> pickupText = action.text
+                            3 -> dropText = action.text
+                            else -> return false
+                        }
+                    }
+                    else -> Unit
+                }
+                return true
+            }
+
+            override fun askModel(systemPrompt: String, userPrompt: String) = "0"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = null
+            override fun confirm(prompt: String): Boolean = false
+            override fun isStopped(): Boolean = false
+        }
+        val runner = TaskRunner(
+            runtime,
+            AppTask(TaskKind.RIDE, TaskApps.RAPIDO, mapOf("from" to "Guindy", "to" to "Adyar", "only_fares" to "true")),
+            "en",
+            installed = { it == TaskApps.RAPIDO },
+            screenWidth = 1080,
+            screenHeight = 2400,
+        )
+        val result = runner.run()
+        assertEquals("done", result.status)
+        assertEquals("Guindy", pickupText)
+        assertEquals("Adyar", dropText)
+        assertEquals(listOf(Action.Point(515, 197), Action.Point(520, 247)), points)
+        assertEquals(listOf(2 to "Guindy", 3 to "Adyar"), typedIds)
+        assertEquals(0, runner.fallbacksUsed)
+        assertTrue(result.summary, result.summary.contains("Auto Lite, 240 rupees"))
+    }
 }

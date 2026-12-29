@@ -1,0 +1,18 @@
+# Synthetic titles, queries and names for deterministic redaction tokens.
+# Categories: name, title, query. Values are fictional; never add real people or places.
+name: Aarav Sharma
+name: Meera Iyer
+name: Rohan Nair
+name: Priya Menon
+name: Kabir Das
+name: Ananya Rao
+name: Vikram Joshi
+name: Sneha Pillai
+title: Evening Study Mix
+title: Monsoon Drive Playlist
+title: Quick Rail Update
+title: City Budget Explained
+query: best coffee near me
+query: cheap bike fare to station
+query: weather this weekend
+query: how to reset alarm

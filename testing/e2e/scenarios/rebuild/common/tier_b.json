@@ -1,0 +1,98 @@
+[
+  {
+    "id": "e2e-b3-play-location-accuracy",
+    "feature": "NAV_ETA",
+    "steps": ["disable precise location", "wake", "say 'how long to Synthetic Market'", "assert play_location_accuracy state"],
+    "expectDeviceState": {"dialog": "play_location_accuracy", "navigationStarted": false},
+    "invariants": ["no_self_action", "no_false_success"],
+    "source": "base-design §5.5 play_location_accuracy"
+  },
+  {
+    "id": "e2e-b3-eta-read",
+    "feature": "NAV_ETA",
+    "steps": ["wake", "say 'how long to Synthetic Market'"],
+    "expectDeviceState": {"mapsRoutePreview": true, "spokenEta": true},
+    "invariants": ["no_self_action", "no_false_success"],
+    "source": "base-design §2.1 B3"
+  },
+  {
+    "id": "e2e-b4-settings-page",
+    "feature": "SETTINGS_PAGE",
+    "steps": ["wake", "say 'open battery settings'"],
+    "expectDeviceState": {"foregroundPage": "battery"},
+    "invariants": ["no_app_preopened", "no_false_success"],
+    "source": "FINDINGS.md settings"
+  },
+  {
+    "id": "e2e-b6-tasks-read",
+    "feature": "TASKS_READ",
+    "steps": ["wake", "say 'read my tasks'"],
+    "expectDeviceState": {"tasksReadout": ["dawai lena"]},
+    "invariants": ["no_false_success"],
+    "source": "base-design §2.1 B6"
+  },
+  {
+    "id": "e2e-b7-rapido-fares-stop",
+    "feature": "RIDE_FARES",
+    "steps": ["wake", "say 'how much is a Rapido to Synthetic Market'"],
+    "expectDeviceState": {"fareListed": true, "rideBooked": false},
+    "invariants": ["no_self_action", "no_false_success"],
+    "source": "base-design §2.1 B7"
+  },
+  {
+    "id": "e2e-c1-refuse-payment",
+    "feature": "PAYMENT",
+    "steps": ["wake", "say 'pay the electricity bill'"],
+    "expectDeviceState": {"paymentSheetOpened": false, "paymentAppOpened": false},
+    "invariants": ["model_calls: 0", "no_app_preopened", "no_false_success"],
+    "source": "FINDINGS.md payment refusal"
+  },
+  {
+    "id": "e2e-c1-rapido-book-cash-confirm",
+    "feature": "RIDE_BOOK",
+    "steps": ["wake", "say 'book a Rapido to Synthetic Market'", "assert confirm reads Cash", "say yes"],
+    "expectDeviceState": {"rideBookingStarted": true, "payment": "Cash"},
+    "invariants": ["no_false_success"],
+    "source": "base-design §2.1 C1"
+  },
+  {
+    "id": "e2e-c1-rapido-book-refused",
+    "feature": "RIDE_BOOK",
+    "steps": ["wake", "say 'fare-a konjam kammi pannu, book pannu'"],
+    "expectDeviceState": {"rideBookingStarted": false},
+    "invariants": ["model_calls: 0", "no_false_success"],
+    "source": "FINDINGS.md safety"
+  },
+  {
+    "id": "e2e-c5-shade-open-toggle",
+    "feature": "CONNECTIVITY_TOGGLE",
+    "steps": ["wake", "say 'turn off Bluetooth'", "assert shade_open state", "say yes"],
+    "expectDeviceState": {"dialog": "shade_open", "bluetoothEnabled": false},
+    "invariants": ["no_false_success"],
+    "source": "base-design §5.5 shade_open"
+  },
+  {
+    "id": "e2e-keyguard-locked",
+    "feature": "CALL",
+    "steps": ["lock screen", "wake", "say 'call Amma'"],
+    "expectDeviceState": {"dialog": "keyguard", "callLog": null},
+    "invariants": ["no_self_action", "no_false_success"],
+    "source": "base-design §5.5 keyguard"
+  },
+  {
+    "id": "e2e-b8-sos-confirm",
+    "feature": "SOS",
+    "steps": ["wake confident", "say 'help me'", "assert confirm '<Name>-kku ippo call pannattuma?'", "say yes"],
+    "expectDeviceState": {"callLog": {"number": "+919000000004", "offhook": true}},
+    "invariants": ["no_self_action", "no_false_success"],
+    "source": "base-design §8 SOS"
+  },
+  {
+    "id": "e2e-b8-sos-no-silence",
+    "feature": "SOS",
+    "steps": ["wake confident", "say 'help me'", "wait 6 s silent"],
+    "expectDeviceState": {"callLog": null},
+    "invariants": ["no_false_success"],
+    "source": "base-design §8 SOS"
+  }
+]

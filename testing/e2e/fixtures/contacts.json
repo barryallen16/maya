@@ -7,6 +7,14 @@
     {"name": "Amma", "number": "+919000000004"},
     {"name": "Appa", "number": "+919000000005"},
     {"name": "Naga", "number": "+919000000006"},
-    {"name": "Ravi Kumar Office", "number": "+914400000007"}
+    {"name": "Ravi Kumar Office", "number": "+914400000007"},
+    {"name": "Synthetic Twin", "number": "+919000000010"},
+    {"name": "Synthetic Twin", "number": "+919000000011"},
+    {"name": "Lakshmi Narayanan", "number": "+919000000012"},
+    {"name": "Synthetic Multi Word Name", "number": "+919000000013"},
+    {"name": "+919000000014", "number": "+919000000014"},
+    {"name": "Synthetic WhatsApp Contact", "number": "+919000000015", "hasWhatsApp": true,
+     "aliases": ["SynWA", "Synthetic Nick"], "relation": "friend"},
+    {"name": "Synthetic Alias Only", "number": "+914400000016", "aliases": ["SynAlias"]}
   ]
 }

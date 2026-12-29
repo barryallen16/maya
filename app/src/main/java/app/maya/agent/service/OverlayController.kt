@@ -83,6 +83,7 @@ class OverlayController(private val service: AccessibilityService) {
     private var mascotView: ImageView? = null
     private var mascotHost: android.widget.FrameLayout? = null
     private var mascotAnimator: MascotAnimator? = null
+    private var mascotParams: WindowManager.LayoutParams? = null
 
     @Volatile
     private var confirmView: View? = null
@@ -113,6 +114,7 @@ class OverlayController(private val service: AccessibilityService) {
     private var restMoodRunnable: Runnable? = null
     private var currentMood: MascotMood = MascotMood.IDLE
     private var borderless: Boolean = false
+    private var mascotOnLeft: Boolean = true
 
     @Volatile
     private var pendingConfirm: PendingConfirm? = null
@@ -386,11 +388,26 @@ class OverlayController(private val service: AccessibilityService) {
         }
     }
 
-    fun showMascot(initialBorderless: Boolean = false, onClick: () -> Unit) {
+    fun setMascotSide(onLeft: Boolean) {
+        if (destroyed) return
+        mainHandler.post {
+            if (destroyed) return@post
+            mascotOnLeft = onLeft
+            val host = mascotHost ?: return@post
+            val p = mascotParams ?: return@post
+            val padPx = dp(12)
+            p.gravity = Gravity.TOP or if (onLeft) Gravity.START else Gravity.END
+            p.x = (dp(MayaTokens.SPACE_4) - padPx).coerceAtLeast(0)
+            runCatching { windowManager.updateViewLayout(host, p) }
+        }
+    }
+
+    fun showMascot(initialBorderless: Boolean = false, initialOnLeft: Boolean = true, onClick: () -> Unit) {
         if (destroyed) return
         mainHandler.post {
             if (destroyed) return@post
             borderless = initialBorderless
+            mascotOnLeft = initialOnLeft
             if (mascotView != null) {
                 mascotAnimator?.let {
                     it.borderless = borderless
@@ -423,10 +440,11 @@ class OverlayController(private val service: AccessibilityService) {
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT,
             ).apply {
-                gravity = Gravity.TOP or Gravity.END
+                gravity = Gravity.TOP or if (mascotOnLeft) Gravity.START else Gravity.END
                 x = (dp(MayaTokens.SPACE_4) - padPx).coerceAtLeast(0)
                 y = (safeInsets.top + dp(160) - padPx).coerceAtLeast(safeInsets.top)
             }
+            mascotParams = params
             val touchSlop = ViewConfiguration.get(service).scaledTouchSlop
             var downX = 0f
             var downY = 0f
@@ -454,7 +472,8 @@ class OverlayController(private val service: AccessibilityService) {
                             dragged = true
                         }
                         if (dragged) {
-                            params.x = (startX - dx.toInt()).coerceAtLeast(0)
+                            val signedDx = if (mascotOnLeft) dx.toInt() else -dx.toInt()
+                            params.x = (startX + signedDx).coerceAtLeast(0)
                             params.y = (startY + dy.toInt()).coerceAtLeast(safeInsets.top)
                             runCatching { windowManager.updateViewLayout(host, params) }
                         }
