@@ -13,7 +13,7 @@ This scenario tests Maya end to end across 5 Indian languages plus English, with
 ## Scenes
 
 1. Trip prep (User, Tamil): open the trip packing list in Google Tasks, read essentials, inspect task details/notes, deadlines, reminders, and subtasks.
-2. Unread WhatsApp messages (User, Tamil): read unread notifications from the trip WhatsApp group, skip promo emails/SMS, remember which group and person are active across turns, and call the person when asked (with spoken confirmation).
+2. Trip WhatsApp group poll and call (User, Tamil): put a poll in the trip WhatsApp group (asking departure time or confirmation), wait/note who hasn't responded, and call that person (with spoken confirmation).
 3. Mom's daily reminder (Mom, Hindi): Mom says in Hindi that the user will forget to call her, so Maya adds a daily repeating call reminder in Google Tasks using the Repeat option.
 4. Dad's train check (Dad, Telugu): Dad asks in Telugu what time the train leaves, and Maya answers.
 5. Fare check before leaving (User, Tamil): check Rapido auto fare from CMBT Metro to Chennai Central as read-only (`only_fares: true`), with no booking.
