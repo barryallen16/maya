@@ -442,7 +442,8 @@ internal fun MayaService.runPlan(
         }
         if (step is PlanStep.AppTask) {
             verify("app_task", "kind" to step.task.kind.wire, "app" to step.task.app)
-            if (step.task.kind == app.maya.agent.task.TaskKind.RIDE && !isLocationEnabled()) {
+            val hasExplicitFrom = !step.task.slot("from").isNullOrBlank()
+            if (step.task.kind == app.maya.agent.task.TaskKind.RIDE && !hasExplicitFrom && !isLocationEnabled()) {
                 RawLog.log("location", "disabled_auto_open_settings")
                 speakBlocking(apiKey, "Location off-ல இருக்கு. Settings open பண்றேன்.", localize = false)
                 runCatching {
@@ -460,8 +461,7 @@ internal fun MayaService.runPlan(
         }
         if (step is PlanStep.UiTask) {
             verify("ui_task", "app" to step.app)
-            val needsLocation = step.app in setOf(DeepLinks.RAPIDO, DeepLinks.UBER, DeepLinks.MAPS) ||
-                LOCATION_TASK_REGEX.containsMatchIn(step.goal)
+            val needsLocation = LOCATION_TASK_REGEX.containsMatchIn(step.goal)
             if (needsLocation && !isLocationEnabled()) {
                 RawLog.log("location", "disabled_auto_open_settings")
                 speakBlocking(apiKey, "Location off-ல இருக்கு. Settings open பண்றேன்.", localize = false)
@@ -743,7 +743,8 @@ internal fun MayaService.performDeviceStep(step: PlanStep): Boolean {
         is PlanStep.AlarmIn -> executeQuickIntent(QuickCommand.SetAlarmIn(step.minutes * 60))?.status == "done"
         is PlanStep.Navigate -> {
             val place = android.net.Uri.encode(step.place)
-            launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=$place")).setPackage("com.google.android.apps.maps")) ||
+            val modeParam = step.mode?.takeIf { it in setOf("d", "l", "w", "b") }?.let { "&mode=$it" }.orEmpty()
+            launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=$place$modeParam")).setPackage("com.google.android.apps.maps")) ||
                 launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=$place")))
         }
         is PlanStep.YouTubeSearch -> {

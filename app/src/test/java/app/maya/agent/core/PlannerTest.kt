@@ -31,6 +31,18 @@ class PlannerTest {
     }
 
     @Test
+    fun parsesNavigationTravelMode() {
+        val bike = Planner.parse("""{"say":"","steps":[{"tool":"navigate","place":"CMBT metro","mode":"bike"}]}""", 0, apps)!!
+        assertEquals(listOf(PlanStep.Navigate("CMBT metro", "l")), bike.steps)
+        val car = Planner.parse("""{"say":"","steps":[{"tool":"navigate","place":"CMBT metro","mode":"car"}]}""", 0, apps)!!
+        assertEquals(listOf(PlanStep.Navigate("CMBT metro", "d")), car.steps)
+        val walk = Planner.parse("""{"say":"","steps":[{"tool":"navigate","place":"CMBT metro","mode":"walking"}]}""", 0, apps)!!
+        assertEquals(listOf(PlanStep.Navigate("CMBT metro", "w")), walk.steps)
+        val defaultMode = Planner.parse("""{"say":"","steps":[{"tool":"navigate","place":"CMBT metro"}]}""", 0, apps)!!
+        assertEquals(listOf(PlanStep.Navigate("CMBT metro", null)), defaultMode.steps)
+    }
+
+    @Test
     fun returnsNullWhenNothingUsable() {
         assertNull(Planner.parse("I cannot help with that", 0, apps))
         assertNull(Planner.parse("""{"say":"x","steps":[{"tool":"fly"}]}""", 0, apps))

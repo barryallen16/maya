@@ -19,7 +19,7 @@ sealed class PlanStep {
     data class SetTimer(val seconds: Int) : PlanStep()
     data class SetAlarm(val hour: Int, val minute: Int) : PlanStep()
     data class AlarmIn(val minutes: Int) : PlanStep()
-    data class Navigate(val place: String) : PlanStep()
+    data class Navigate(val place: String, val mode: String? = null) : PlanStep()
     data class YouTubeSearch(val query: String) : PlanStep()
     data class WebSearch(val query: String) : PlanStep()
     /** Opens [packageName] straight on its search results or on one named thing, through [DeepLinks]. */
@@ -949,7 +949,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                     else -> PlanStep.Ask("எத்தனை மணிக்கு alarm வைக்கணும்?")
                 }
             }
-            "navigate" -> str("place")?.let { PlanStep.Navigate(it.take(200)) }
+            "navigate" -> str("place")?.let { PlanStep.Navigate(it.take(200), parseNavMode(str("mode"))) }
             "youtube_search" -> str("query")?.let { PlanStep.YouTubeSearch(it.take(200)) }
             "web_search" -> str("query")?.let { PlanStep.WebSearch(it.take(200)) }
             "app_search", "app_open" -> {
@@ -1028,6 +1028,17 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             }
         }
         return found.entries.sortedByDescending { it.value }.take(max).map { ContactMatch(it.key, it.value) }
+    }
+
+    fun parseNavMode(raw: String?): String? {
+        val t = raw?.trim()?.lowercase().orEmpty()
+        return when {
+            t.isEmpty() -> null
+            t == "d" || Regex("\\b(car|drive|driving|cab|auto)\\b|கார்|ஆட்டோ|कार|కారు").containsMatchIn(t) -> "d"
+            t == "l" || Regex("\\b(bike|two[ -]?wheeler|scooter|motorcycle)\\b|பைக்|बाइक|బైక్").containsMatchIn(t) -> "l"
+            t == "w" || Regex("\\b(walk|walking|foot)\\b|நட|पैदल|నడక").containsMatchIn(t) -> "w"
+            else -> null
+        }
     }
 
     private val STOP_WORDS = setOf(
