@@ -16,6 +16,8 @@ internal class MetroFlow(private val r: TaskRunner, private val pkg: String) {
     private val tickets: Int = r.task.slot("tickets")?.toIntOrNull()?.coerceIn(1, MAX_TICKETS) ?: 1
     private val returnTrip: Boolean = r.task.slot("journey")?.lowercase()?.startsWith("return") == true
     private var fallbacks = 0
+    private var gpsDismissAttempts = 0
+    private val triedTiles = HashSet<String>()
 
     fun run(): LoopResult {
         if (from == null || to == null) {
@@ -32,13 +34,23 @@ internal class MetroFlow(private val r: TaskRunner, private val pkg: String) {
             }
             if (!isForm(tree) && TaskRunner.isPaymentSheet(tree)) return LoopResult("done", r.steps, p.metroHandover(fare(tree)))
             if (r.dismissBlockers(tree, emptyList())) return@repeat
+            if (gpsDismissAttempts < 2 && dismissGpsSheet(tree)) return@repeat
             when {
                 isForm(tree) -> return fillForm(tree)
-                ScreenQuery.byLabel(tree, METRO_TILE, clickable = false) != null ->
-                    ScreenQuery.byLabel(tree, METRO_TILE)?.let { r.tap(ScreenQuery.clickableAround(tree, it) ?: it) }
                 else -> {
-                    if (++fallbacks > MAX_FALLBACKS) return stuck("home")
-                    r.agentStep("In ${r.appName}, open Metro ticket booking, then stop.", 3)
+                    val tile = nextMetroTile(tree)
+                    if (tile != null) {
+                        val target = tileTarget(tree, tile) ?: tile
+                        triedTiles += tileKey(tile)
+                        triedTiles += tileKey(target)
+                        r.tap(target)
+                        r.waitFor(OPEN_MS.coerceAtMost(2_000L)) { t ->
+                            isForm(t) || TaskRunner.isPaymentSheet(t) || !t.matchesContent(tree)
+                        }
+                    } else {
+                        if (++fallbacks > MAX_FALLBACKS) return stuck("home")
+                        r.agentStep("In ${r.appName}, open Metro ticket booking, then stop.", 3)
+                    }
                 }
             }
         }
@@ -46,19 +58,23 @@ internal class MetroFlow(private val r: TaskRunner, private val pkg: String) {
     }
 
     private fun fillForm(first: ScreenTree): LoopResult {
-        if (!setStation(first, "from_station", FROM_FIELD, from!!)) return LoopResult("failed", r.steps, p.placeNotFound(from!!))
-        if (!setStation(r.capture(), "to_station", TO_FIELD, to!!)) return LoopResult("failed", r.steps, p.placeNotFound(to!!))
+        if (!setStation(first, arrayOf("from_station", "source-card"), FROM_FIELD, from!!)) return LoopResult("failed", r.steps, p.placeNotFound(from!!))
+        if (!setStation(r.capture(), arrayOf("to_station", "destination-card"), TO_FIELD, to!!)) return LoopResult("failed", r.steps, p.placeNotFound(to!!))
         r.log("metro milestone=stations")
         if (returnTrip) (ScreenQuery.byId(r.capture(), "return_journey") ?: ScreenQuery.byLabel(r.capture(), RETURN, clickable = false))?.let { node ->
             val tree = r.capture()
             r.tap(ScreenQuery.clickableAround(tree, node) ?: node)
         }
         setPassengers()
-        val tree = r.waitFor(FARE_MS) { fare(it) != null } ?: r.capture()
+        var tree = r.waitFor(FARE_MS) { fare(it) != null && findProceed(it) != null } ?: r.capture()
+        if (findProceed(tree) == null && ++fallbacks <= MAX_FALLBACKS) {
+            r.agentStep("In ${r.appName}, review the selected Metro stations and go to the fare summary screen, then stop.", 3)
+            tree = r.waitFor(FARE_MS) { findProceed(it) != null } ?: r.capture()
+        }
+        val proceed = findProceed(tree) ?: return stuck("proceed")
         val amount = fare(tree)
         r.log("metro milestone=fare known=${amount != null}")
         if (!r.confirm(p.confirmMetro(from!!, to!!, returnTrip, tickets, amount))) return LoopResult("denied", r.steps, p.notPaid())
-        val proceed = ScreenQuery.byId(tree, "proceed_to_pay") ?: ScreenQuery.byLabel(tree, PROCEED, clickable = true) ?: return stuck("proceed")
         r.tap(proceed)
         val sheet = r.waitFor(SHEET_MS) { TaskRunner.isPaymentSheet(it) } ?: return stuck("payment_sheet")
         r.log("metro milestone=handover")
@@ -66,8 +82,8 @@ internal class MetroFlow(private val r: TaskRunner, private val pkg: String) {
     }
 
     /** Opens a station picker, searches, and taps the best matching station. */
-    private fun setStation(tree: ScreenTree, id: String, field: Regex, station: String): Boolean {
-        val box = ScreenQuery.byId(tree, id) ?: ScreenQuery.byLabel(tree, field)?.let { ScreenQuery.clickableAround(tree, it) ?: it } ?: return false
+    private fun setStation(tree: ScreenTree, ids: Array<String>, field: Regex, station: String): Boolean {
+        val box = ScreenQuery.byId(tree, *ids) ?: ScreenQuery.byLabel(tree, field)?.let { ScreenQuery.clickableAround(tree, it) ?: it } ?: return false
         if (ScreenQuery.matchScore(box.label, station) >= 0.6) return true
         r.tap(box)
         val picker = r.waitFor(PICKER_MS) { t -> ScreenQuery.firstEditable(t) != null || ScreenQuery.bestRows(t, station).isNotEmpty() } ?: return false
@@ -103,9 +119,41 @@ internal class MetroFlow(private val r: TaskRunner, private val pkg: String) {
             .mapNotNull { ScreenQuery.rupees(it.label) }.maxOrNull()
             ?: tree.nodes.mapNotNull { ScreenQuery.rupees(it.label) }.maxOrNull()
 
+    private fun dismissGpsSheet(tree: ScreenTree): Boolean {
+        if (!ScreenQuery.has(tree, GPS_OFF) && ScreenQuery.byId(tree, LOCATION_PERMISSION_ID) == null) return false
+        val backdrop = ScreenQuery.byId(tree, BACKDROP_ID)?.takeIf { it.clickable && it.enabled }
+        val first = gpsDismissAttempts++ == 0
+        if (first && backdrop != null) r.tap(backdrop) else r.back()
+        r.waitFor(OPEN_MS.coerceAtMost(2_000L)) { t -> !t.matchesContent(tree) }
+        return true
+    }
+
+    private fun tileKey(node: ScreenNode): String =
+        "${node.id}:${node.label}:${node.bounds.left},${node.bounds.top}"
+
+    private fun tileTarget(tree: ScreenTree, node: ScreenNode): ScreenNode? =
+        ScreenQuery.clickableAround(tree, node)?.takeIf { ScreenQuery.idOf(it) != BACKDROP_ID }
+
+    private fun nextMetroTile(tree: ScreenTree): ScreenNode? {
+        val byId = ScreenQuery.byId(tree, METRO_TILE_ID)
+            ?.takeIf { it.enabled && tileKey(it) !in triedTiles }
+        if (byId != null) return byId
+        return tree.nodes
+            .filter { node ->
+                if (!METRO_TILE.containsMatchIn(node.label) || !node.enabled || tileKey(node) in triedTiles) return@filter false
+                val target = tileTarget(tree, node)
+                target == null || tileKey(target) !in triedTiles
+            }
+            .minWithOrNull(compareBy<ScreenNode>({ tileTarget(tree, it) == null }, { it.bounds.area }))
+    }
+
+    private fun findProceed(tree: ScreenTree): ScreenNode? =
+        ScreenQuery.byId(tree, "proceed_to_pay") ?: ScreenQuery.byLabel(tree, PROCEED, clickable = true)
+
     private fun isForm(tree: ScreenTree): Boolean =
         (ScreenQuery.byId(tree, "from_station") != null && ScreenQuery.byId(tree, "to_station") != null) ||
-            ScreenQuery.has(tree, FROM_FIELD) && ScreenQuery.has(tree, TO_FIELD) && ScreenQuery.has(tree, PROCEED)
+            (ScreenQuery.byId(tree, "source-card") != null && ScreenQuery.byId(tree, "destination-card") != null) ||
+            (ScreenQuery.has(tree, FROM_FIELD) && ScreenQuery.has(tree, TO_FIELD) && ScreenQuery.has(tree, PROCEED))
 
     private fun stuck(where: String): LoopResult {
         r.log("metro stuck=$where")
@@ -120,6 +168,10 @@ internal class MetroFlow(private val r: TaskRunner, private val pkg: String) {
         private const val PICKER_MS = 4_000L
         private const val FARE_MS = 3_000L
         private const val SHEET_MS = 5_000L
+        private const val BACKDROP_ID = "bottom_sheet_backdrop_clicked"
+        private const val LOCATION_PERMISSION_ID = "location_permission_button"
+        private const val METRO_TILE_ID = "cumta_service_tile_Metro"
+        private val GPS_OFF = Regex("(?i)gps is turned off|turn on your gps")
         private val METRO_TILE = Regex("(?i)^metro( tickets?)?$|book metro|metro ticket")
         private val FROM_FIELD = Regex("(?i)^from\\b|from station|source station|select source|boarding")
         private val TO_FIELD = Regex("(?i)^to\\b|to station|destination station|select destination")

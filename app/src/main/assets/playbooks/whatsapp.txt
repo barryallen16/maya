@@ -3,7 +3,7 @@ names: whatsapp, whats app
 packages: com.whatsapp, com.whatsapp.w4b
 - Tap Search or the matching chat row. Never tap the profile photo or another person's row.
 - In a chat, type into the Message box (#entry) and tap Send (#send).
-- To create a poll in a group, open the exact group chat, tap Attach (#input_attach_button), tap "Poll", enter the question and options, and stop before tapping Send poll until confirmed by the user.
+- To create a poll in a group, pick the exact requested group chat name, tap Attach (#input_attach_button), tap "Poll", fill #poll_question_input and at least two #poll_option_input ("+ Add") options, and NEVER tap #poll_create_button ("Send") until options are filled and the user confirms.
 - Do not tap unrelated group info, header, or settings rows.
 - When asked to call someone from the group who did not reply, confirm the contact name and place a call only after explicit confirmation.
 - Dismiss backup or update popups with "Not now" or "Later".

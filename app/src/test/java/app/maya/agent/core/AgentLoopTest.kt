@@ -2185,4 +2185,209 @@ class AgentLoopTest {
         assertEquals(1, result.steps)
         assertTrue(runtime.executed.isEmpty())
     }
+
+    @Test
+    fun doesNotPromoteTrailingDoneOnConfirmationDialogOrInProgressSummary() {
+        val dialogTree = ScreenTree(
+            "com.google.android.apps.tasks",
+            listOf(
+                ScreenNode(1, "com.google.android.apps.tasks", "Discard current task?", "TextView", null, Bounds(100, 300, 900, 400), false, false, false),
+                ScreenNode(3, "com.google.android.apps.tasks", "Cancel", "Button", "android:id/button2", Bounds(300, 500, 550, 600), true, false, false),
+                ScreenNode(4, "com.google.android.apps.tasks", "Discard", "Button", "android:id/button1", Bounds(600, 500, 850, 600), true, false, false),
+            ),
+        )
+        val exactRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(dialogTree)),
+            modelReplies = ArrayDeque(
+                listOf(
+                    "tap 3 | done Discarding the current draft. The screen shows a confirmation dialog asking to discard the current task.",
+                    "done Done",
+                ),
+            ),
+        )
+        val exactResult = AgentLoop(exactRuntime, maxSteps = 3).run("read my tasks")
+        assertEquals("done", exactResult.status)
+        assertEquals(listOf(Action.Tap(3)), exactRuntime.executed)
+
+        val dialogOtherSummary = FakeRuntime(
+            trees = ArrayDeque(listOf(dialogTree)),
+            modelReplies = ArrayDeque(listOf("tap 4 | done Returning to list.", "done Done")),
+        )
+        val dialogResult = AgentLoop(dialogOtherSummary, maxSteps = 3).run("read my tasks")
+        assertEquals("done", dialogResult.status)
+        assertEquals(listOf(Action.Tap(4)), dialogOtherSummary.executed)
+
+        val normalTree = ScreenTree(
+            "com.google.android.apps.tasks",
+            listOf(
+                ScreenNode(3, "com.google.android.apps.tasks", "Buy milk", "TextView", null, Bounds(100, 300, 900, 400), true, false, false),
+            ),
+        )
+        val inProgressRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(normalTree)),
+            modelReplies = ArrayDeque(listOf("tap 3 | done Opening task details.", "done Done")),
+        )
+        val inProgressResult = AgentLoop(inProgressRuntime, maxSteps = 3).run("check my tasks")
+        assertEquals("done", inProgressResult.status)
+        assertEquals(listOf(Action.Tap(3)), inProgressRuntime.executed)
+    }
+
+    @Test
+    fun blocksWhatsAppPollSendWithoutOptionsAndReplacesGenericPostTypeNote() {
+        fun pollTree(pkg: String, opt1: String, opt2: String) = ScreenTree(
+            pkg,
+            listOf(
+                ScreenNode(1, pkg, "Send", "ImageButton", "$pkg:id/poll_create_button", Bounds(800, 800, 950, 920), true, false, false),
+                ScreenNode(2, pkg, "Create poll", "TextView", null, Bounds(100, 80, 700, 160), false, false, false),
+                ScreenNode(6, pkg, "Ask question", "EditText", "$pkg:id/poll_question_input", Bounds(80, 220, 900, 320), true, true, false),
+                ScreenNode(7, pkg, opt1, "EditText", "$pkg:id/poll_option_input", Bounds(80, 420, 900, 520), true, true, false),
+                ScreenNode(8, pkg, opt2, "EditText", "$pkg:id/poll_option_input", Bounds(80, 540, 900, 640), true, true, false),
+            ),
+        )
+        val emptyPoll = pollTree("com.whatsapp", "+ Add", "+ Add")
+        val events = mutableListOf<String>()
+        val prompts = mutableListOf<String>()
+        var calls = 0
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = emptyPoll
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                prompts.add(userPrompt)
+                calls++
+                return when (calls) {
+                    1 -> "type 6 Where to eat?"
+                    2 -> "tap 1"
+                    3 -> "longpress 1"
+                    else -> "done Stopped"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String): Boolean {
+                throw AssertionError("Must not confirm poll send before options are filled")
+            }
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        val result = AgentLoop(runtime, maxSteps = 5, onEvent = { events.add(it) }).run("create a poll in Trip group")
+        assertEquals("done", result.status)
+        assertTrue(prompts[1].contains("#poll_option_input"))
+        assertFalse(prompts[1].contains("Text was already typed into field 6"))
+        assertTrue(events.any { it.contains("poll_needs_options_blocked") })
+        assertTrue(prompts[2].contains("POLL_NEEDS_OPTIONS"))
+        assertTrue(prompts[3].contains("POLL_NEEDS_OPTIONS"))
+
+        val w4bEmpty = pollTree("com.whatsapp.w4b", "", "")
+        val w4bRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(w4bEmpty)),
+            modelReplies = ArrayDeque(listOf("point 875 860", "done Stopped")),
+        )
+        AgentLoop(w4bRuntime, maxSteps = 3).run("create poll")
+        assertTrue(w4bRuntime.executed.isEmpty())
+        assertEquals(0, w4bRuntime.confirmCalls)
+        assertTrue(w4bRuntime.lastUserPrompt.contains("POLL_NEEDS_OPTIONS"))
+
+        val oneFilled = pollTree("com.whatsapp", "Pizza", "+ Add")
+        val filledRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(oneFilled)),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Sent")),
+            allowConfirm = false,
+        )
+        val filledResult = AgentLoop(filledRuntime, maxSteps = 3).run("create poll")
+        assertEquals("denied", filledResult.status)
+        assertEquals(1, filledRuntime.confirmCalls)
+    }
+
+    @Test
+    fun blocksGoogleTasksSecondFabAfterSaveAndSkipsDisabledSave() {
+        val pkg = "com.google.android.apps.tasks"
+        val fab = ScreenNode(4, pkg, "Create new task", "ImageButton", "$pkg:id/tasks_fab", Bounds(800, 800, 920, 920), true, false, false)
+        val taskRow = ScreenNode(2, pkg, "Call mom", "TextView", null, Bounds(80, 300, 900, 380), true, false, false)
+        val titleField = ScreenNode(1, pkg, "New task", "EditText", "$pkg:id/add_task_title", Bounds(40, 600, 900, 680), true, true, false)
+        val saveDisabled = ScreenNode(5, pkg, "Save", "Button", "$pkg:id/add_task_done", Bounds(800, 800, 950, 880), true, false, false, enabled = false)
+        val saveEnabled = saveDisabled.copy(enabled = true)
+
+        val listBefore = ScreenTree(pkg, listOf(fab))
+        val sheetDisabled = ScreenTree(pkg, listOf(titleField.copy(label = "Call mom"), saveDisabled))
+        val sheetEnabled = ScreenTree(pkg, listOf(titleField.copy(label = "Call mom"), saveEnabled))
+        val listAfter = ScreenTree(pkg, listOf(taskRow, fab))
+
+        val events = mutableListOf<String>()
+        val prompts = mutableListOf<String>()
+        var calls = 0
+        val trees = ArrayDeque(listOf(listBefore, sheetDisabled, sheetEnabled, listAfter))
+        val runtime = object : AgentRuntime {
+            val executed = mutableListOf<Action>()
+            override fun captureTree() = if (trees.size > 1) trees.removeFirst() else trees.first()
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                prompts.add(userPrompt)
+                calls++
+                return when (calls) {
+                    1 -> "tap 4"
+                    2 -> "tap 5"
+                    3 -> "tap 5"
+                    4 -> "tap 4"
+                    else -> "done Created task"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                executed.add(action)
+                return true
+            }
+            override fun isStopped() = false
+        }
+        val result = AgentLoop(runtime, maxSteps = 6, settleMs = 0L, onEvent = { events.add(it) }).run("create a new task call mom")
+        assertEquals("done", result.status)
+        assertTrue(events.any { it.contains("tasks_save_disabled") })
+        assertTrue(events.any { it.contains("tasks_second_fab_blocked") })
+        assertTrue(prompts[2].contains("SAVE_DISABLED"))
+        assertTrue(prompts[4].contains("TASK_ALREADY_CREATED"))
+        assertTrue(prompts[4].contains("Do NOT tap #tasks_fab again"))
+        assertEquals(listOf(Action.Tap(4), Action.Tap(5)), runtime.executed)
+
+        val retryAfterDisabled = FakeRuntime(
+            trees = ArrayDeque(listOf(sheetDisabled, listBefore)),
+            modelReplies = ArrayDeque(listOf("tap 5", "tap 4", "done Retried")),
+        )
+        val retryResult = AgentLoop(retryAfterDisabled, maxSteps = 4, settleMs = 0L).run("create a new task call mom")
+        assertEquals("done", retryResult.status)
+        assertEquals(listOf(Action.Tap(4)), retryAfterDisabled.executed)
+    }
+
+    @Test
+    fun doesNotReportPausedYouTubeMusicMiniPlayerAsAlreadyPlaying() {
+        val pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE
+        assertNull(
+            PostTapRules.musicAlreadyPlayingSummary(
+                pkg = pkg,
+                viewId = "$pkg:id/mini_player_metadata",
+                label = "Imaginoromancophilia \u00b7 Sushin Shyam & Vaasi",
+                goal = "play Imaginoromancophilia",
+                playRequest = true,
+                miniPlayerLabels = listOf("Play video"),
+            ),
+        )
+        assertNull(
+            PostTapRules.musicAlreadyPlayingSummary(
+                pkg = pkg,
+                viewId = "$pkg:id/mini_player_play_pause_replay_button",
+                label = "Play",
+                goal = "play Imaginoromancophilia",
+                playRequest = true,
+            ),
+        )
+        assertEquals(
+            "Playing Imaginoromancophilia \u00b7 Sushin Shyam & Vaasi",
+            PostTapRules.musicAlreadyPlayingSummary(
+                pkg = pkg,
+                viewId = "$pkg:id/mini_player_metadata",
+                label = "Imaginoromancophilia \u00b7 Sushin Shyam & Vaasi",
+                goal = "play Imaginoromancophilia",
+                playRequest = true,
+                miniPlayerLabels = listOf("Pause video"),
+            ),
+        )
+    }
 }

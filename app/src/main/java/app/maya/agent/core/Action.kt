@@ -159,6 +159,10 @@ object PostTapRules {
         if (!isMiniChrome) return null
         val allLabels = (listOf(label) + miniPlayerLabels).filter { it.isNotBlank() }
         val hasPause = allLabels.any { it.contains("pause", ignoreCase = true) }
+        val hasPlayNotPause = !hasPause && allLabels.any {
+            it.contains("play video", ignoreCase = true) || it.trim().equals("play", ignoreCase = true)
+        }
+        if (hasPlayNotPause) return null
         val goalTokens = ContactResolver.normalize(goal)
             .split(' ')
             .filter { it.length >= 4 && it !in PLAY_GOAL_STOP_WORDS }

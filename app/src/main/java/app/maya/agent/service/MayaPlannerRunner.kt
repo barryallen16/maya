@@ -233,7 +233,7 @@ internal fun MayaService.planAndRun(
     }
     val outcome = runPlan(plan, candidates, client, apiKey, overlayCtrl, exec)
     // Only plans that ran to the end are learned; cancelled, failed and screen-agent plans are not.
-    if (!answering && outcome.result?.status == "done") {
+    if (!answering && outcome.result?.status == "done" && outcome.result.summary != LOCATION_SETTINGS_SUMMARY) {
         val learned = synchronized(planCache) {
             planCache.learn(transcript, plan, candidates.map { it.contact.name }, "done", context)
                 .also { if (it) writeMemory(PLAN_CACHE_FILE, planCache.toJson()) }
@@ -325,7 +325,7 @@ internal fun MayaService.settleSession(plan: Plan, outcome: PlanOutcome) {
         plan.steps.any { it is PlanStep.WhatsAppMessage || it is PlanStep.ReplyMessage }
     when {
         sentMessage -> session.resetAll()
-        result.status == "done" -> session.updateContext(outcome = result.summary)
+        result.status == "done" && result.summary != LOCATION_SETTINGS_SUMMARY -> session.updateContext(outcome = result.summary)
         else -> session.clearTaskContext()
     }
 }
@@ -454,7 +454,7 @@ internal fun MayaService.runPlan(
                 runCatching {
                     startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                return PlanOutcome(LoopResult("done", done, "Opened Location settings"), null)
+                return PlanOutcome(LoopResult("done", done, LOCATION_SETTINGS_SUMMARY), null)
             }
             val pkg = step.task.app?.takeIf { packageManager.getLaunchIntentForPackage(it) != null }
                 ?: app.maya.agent.task.TaskApps.forKind[step.task.kind].orEmpty().firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
@@ -468,7 +468,9 @@ internal fun MayaService.runPlan(
             verify("ui_task", "app" to step.app)
             val targetApp = step.app ?: lastOpenedPkg
             val isDeliveryTask = targetApp in DELIVERY_APPS || DELIVERY_GOAL_REGEX.containsMatchIn(step.goal)
+            val isCancelRideGoal = CANCEL_GOAL_REGEX.containsMatchIn(step.goal)
             val needsLocation = !isDeliveryTask &&
+                !isCancelRideGoal &&
                 LOCATION_TASK_REGEX.containsMatchIn(step.goal)
             if (needsLocation && !isLocationEnabled()) {
                 RawLog.log("location", "disabled_auto_open_settings")
@@ -476,7 +478,7 @@ internal fun MayaService.runPlan(
                 runCatching {
                     startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                return PlanOutcome(LoopResult("done", done, "Opened Location settings"), null)
+                return PlanOutcome(LoopResult("done", done, LOCATION_SETTINGS_SUMMARY), null)
             }
             step.app?.let { pkg ->
                 packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -686,8 +688,10 @@ private fun MayaService.isLocationEnabled(): Boolean {
     return runCatching { lm.isLocationEnabled }.getOrDefault(true)
 }
 
+private const val LOCATION_SETTINGS_SUMMARY = "Opened Location settings"
 private val DELIVERY_APPS = setOf(DeepLinks.SWIGGY, DeepLinks.BLINKIT, DeepLinks.ZOMATO)
 private val DELIVERY_GOAL_REGEX = Regex("\\b(instamart|swiggy|blinkit|zomato)\\b", RegexOption.IGNORE_CASE)
+private val CANCEL_GOAL_REGEX = Regex("\\bcancel\\b", RegexOption.IGNORE_CASE)
 private val LOCATION_TASK_REGEX = Regex("\\b(travel time|eta|duration|route|fare|ride)\\b", RegexOption.IGNORE_CASE)
 
 /** Only runs when a UiTask follows a direct step that already prepared the screen. */
@@ -765,8 +769,22 @@ internal fun MayaService.performDeviceStep(step: PlanStep): Boolean {
         is PlanStep.AlarmIn -> executeQuickIntent(QuickCommand.SetAlarmIn(step.minutes * 60))?.status == "done"
         is PlanStep.Navigate -> {
             val place = android.net.Uri.encode(step.place)
+            val dirLaunched = if (!step.origin.isNullOrBlank()) {
+                val origin = android.net.Uri.encode(step.origin)
+                val travelMode = when (step.mode) {
+                    "d" -> "&travelmode=driving"
+                    "w" -> "&travelmode=walking"
+                    "b" -> "&travelmode=bicycling"
+                    else -> ""
+                }
+                val dirUrl = "https://www.google.com/maps/dir/?api=1&origin=$origin&destination=$place$travelMode"
+                launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(dirUrl)).setPackage("com.google.android.apps.maps"))
+            } else {
+                false
+            }
             val modeParam = step.mode?.takeIf { it in setOf("d", "l", "w", "b") }?.let { "&mode=$it" }.orEmpty()
-            launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=$place$modeParam")).setPackage("com.google.android.apps.maps")) ||
+            dirLaunched ||
+                launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=$place$modeParam")).setPackage("com.google.android.apps.maps")) ||
                 launch(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q=$place")))
         }
         is PlanStep.YouTubeSearch -> {

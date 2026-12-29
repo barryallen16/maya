@@ -19,7 +19,7 @@ sealed class PlanStep {
     data class SetTimer(val seconds: Int) : PlanStep()
     data class SetAlarm(val hour: Int, val minute: Int) : PlanStep()
     data class AlarmIn(val minutes: Int) : PlanStep()
-    data class Navigate(val place: String, val mode: String? = null) : PlanStep()
+    data class Navigate(val place: String, val mode: String? = null, val origin: String? = null) : PlanStep()
     data class YouTubeSearch(val query: String) : PlanStep()
     data class WebSearch(val query: String) : PlanStep()
     /** Opens [packageName] straight on its search results or on one named thing, through [DeepLinks]. */
@@ -166,7 +166,7 @@ Rules:
 - Play something on YouTube = youtube_search, then ui_task "play the first matching video" (hint: if YouTube shows "Did you mean", tap it first). A channel's latest video = youtube_search the channel name, then ui_task "open the channel's Videos tab and play the newest video".
 - New messages ("read my messages", "Vikram enna sonnaan", "any messages?") = read_messages. Replying to a message that just came ("Vikram-kku reply pannu ...", "reply to Amma ...") = reply_message.
 - Reading or checking an older/sent chat ("Vikram-க்கு கடைசியா என்ன message அனுப்பிச்சிருக்கேன்னு பாக்க சொல்லு", "check last message I sent to Vikram") = ui_task "open the chat with <name> and finish with a one-line summary of the last messages" (app: com.whatsapp). Never use whatsapp_message for checking or reading messages.
-- WhatsApp group polls ("put a poll in the trip WhatsApp group", "trip group-ல poll போடு") = ui_task "open the exact group chat, tap Attach (#input_attach_button), tap 'Poll', enter the question and options, and stop before tapping Send poll until confirmed" (app: com.whatsapp, hint: "tap the matching group row, never tap group info/header/settings rows; tap #input_attach_button, then 'Poll', and stop before Send poll"). Never use whatsapp_message or read_messages to create a poll. If the user also asks to call someone who did not reply, confirm the contact name and call only after explicit confirmation.
+- WhatsApp group polls ("put a poll in the trip WhatsApp group", "trip group-ல poll போடு") = ui_task "open the exact group chat, tap Attach (#input_attach_button), tap 'Poll', enter the question and options, and stop before tapping Send poll until confirmed" (app: com.whatsapp, hint: "tap the matching group row, never tap group info/header/settings rows; tap #input_attach_button, then 'Poll', and stop before Send poll"). Keep the exact spoken group name in the goal and hint (e.g. 'munnar porom'). Never use whatsapp_message or read_messages to create a poll. If asked to call someone who did not reply without naming a contact, do NOT check the recent call log - prepare the poll first and ask who to call after confirmation.
 - Recent call history ("Naan yaarukku call pannirukkenu paarthu sollu", "who did I call last") = ui_task "check the recent call log and tell me who I called last" on the dialer app directly. Never run read_messages first.
 - Booking a ride (Rapido, Uber, Ola, "auto book pannu", "cab to the airport") = book_ride; fare or cost-to-go questions ("CMBT-க்கு போறதுக்கு எவ்ளோ ஆகும்னு பாரு", "fare to airport") = book_ride with only_fares true (navigate for route or time). Metro tickets ("metro ticket Koyambedu to Airport", "Chennai One-la ticket") = metro_ticket. Never ui_task for these, and never search Play Store (com.android.vending) for fares or rides.
 - Never send money (UPI, bank transfer, GPay/PhonePe/Paytm payments, bill payments, recharges): use "say" to explain that Maya does not do payments.
@@ -253,7 +253,10 @@ In a message, "text" is only what should be sent: drop the person's name, the co
      * the user spoke, this line asks for "say" and "ask" in that language; message text stays verbatim.
      */
     fun replyLanguageRule(lang: ReplyLanguage?): String? {
-        if (lang == null || lang == ReplyLanguages.TAMIL || lang == ReplyLanguages.ENGLISH) return null
+        if (lang == null || lang == ReplyLanguages.TAMIL) return null
+        if (lang == ReplyLanguages.ENGLISH) {
+            return "Reply language: English. Write \"say\", \"ask\" and spoken answers in English."
+        }
         return "Reply language: ${lang.englishName}. Write \"say\", \"ask\" and spoken answers in ${lang.englishName} script, " +
             "with English words kept in English."
     }
@@ -385,8 +388,13 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 }
             }
             if (step is PlanStep.Navigate) {
-                val cleaned = step.place.replace(Regex("\\s+from\\s+.+$", RegexOption.IGNORE_CASE), "").trim()
-                if (cleaned.length >= 2) step = step.copy(place = cleaned)
+                val fromMatch = NAV_FROM_SUFFIX.find(step.place)
+                val cleaned = if (fromMatch != null) step.place.substring(0, fromMatch.range.first).trim() else step.place
+                val parsedOrigin = fromMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.length >= 2 }
+                val userGaveOrigin = listOfNotNull(transcript, english).any { NAV_USER_ORIGIN.containsMatchIn(it) }
+                if (cleaned.length >= 2) {
+                    step = step.copy(place = cleaned, origin = if (userGaveOrigin) parsedOrigin else null)
+                }
                 if (transcript != null && !mentionsHome(transcript) && !mentionsHome(english.orEmpty()) &&
                     isHomeDestination(step.place, homePlaces)
                 ) {
@@ -501,6 +509,9 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         }
         // A WhatsApp-style message with nobody named is a question, not a screen task that guesses.
         if (transcript != null && isPollCreateRequest(transcript)) {
+            if (!isRecentCallHistoryQuery(transcript)) {
+                steps.removeAll { it is PlanStep.UiTask && HALLUCINATED_CALL_LOG_GOAL.containsMatchIn(it.goal) }
+            }
             val hasPollUiTask = steps.any { it is PlanStep.UiTask && (it.app == "com.whatsapp" || it.app == null) }
             if (hasPollUiTask) {
                 steps.removeAll { it is PlanStep.ReadMessages }
@@ -515,28 +526,46 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 }
             }
         }
-        if (transcript != null && RECURRING_REMINDER_CUE.containsMatchIn(transcript) && DeepLinks.GOOGLE_TASKS in appPackages) {
+        val reminderText = listOfNotNull(transcript, english).joinToString(" ")
+        if (transcript != null && isRecurringReminderRequest(reminderText) && DeepLinks.GOOGLE_TASKS in appPackages) {
             val clean = transcript.trim().take(160)
+            val safeSay = if (PREMATURE_PAST_SAY.containsMatchIn(say)) "" else say
             return Plan(
-                say = say.ifBlank { "" },
+                say = safeSay,
                 steps = listOf(
                     PlanStep.OpenApp(DeepLinks.GOOGLE_TASKS),
                     PlanStep.UiTask(
                         goal = "create a daily repeating reminder task in Google Tasks for: $clean",
                         app = DeepLinks.GOOGLE_TASKS,
-                        hint = "tap #tasks_fab, type a short title, tap Add date/time, set Repeat to Daily, then tap Save",
+                        hint = "tap #tasks_fab, type a short title, tap 'Set date/time' (#add_task_pick_due_date), pick morning time if mentioned, tap 'Repeat' -> 'Daily', then tap 'Save' (#add_task_done)",
                     ),
                 ),
             )
         }
-        val declineText = listOfNotNull(transcript, say.takeIf { it.isNotBlank() }).joinToString(" ")
-        if (RIDE_DECLINE_CUE.containsMatchIn(declineText)) {
-            steps.removeAll { it is PlanStep.AppTask && it.task.kind == app.maya.agent.task.TaskKind.RIDE }
-            if (steps.all { it is PlanStep.Ask } && say.isNotBlank()) {
-                return Plan(say = say, steps = listOf(PlanStep.Say(say)))
+        val declineText = listOfNotNull(transcript, english, say.takeIf { it.isNotBlank() }).joinToString(" ")
+        val userText = listOfNotNull(transcript, english).joinToString(" ")
+        if (RIDE_DECLINE_CUE.containsMatchIn(declineText) && !EXPLICIT_CANCEL_CUE.containsMatchIn(userText)) {
+            val hadRideContext = steps.any {
+                (it is PlanStep.AppTask && it.task.kind == app.maya.agent.task.TaskKind.RIDE) ||
+                    (it is PlanStep.AppLink && it.packageName in RIDE_APP_PACKAGES) ||
+                    (it is PlanStep.UiTask && it.app in RIDE_APP_PACKAGES) ||
+                    (it is PlanStep.OpenApp && it.packageName in RIDE_APP_PACKAGES)
             }
-            if (steps.isEmpty() && say.isNotBlank()) {
-                return Plan(say = say, steps = listOf(PlanStep.Say(say)))
+            val removed = steps.removeAll { step ->
+                (step is PlanStep.AppTask && step.task.kind == app.maya.agent.task.TaskKind.RIDE) ||
+                    (step is PlanStep.AppLink && step.packageName in RIDE_APP_PACKAGES && EXPLICIT_CANCEL_CUE.containsMatchIn(step.query)) ||
+                    (step is PlanStep.UiTask && (step.app in RIDE_APP_PACKAGES || (step.app == null && hadRideContext)) && EXPLICIT_CANCEL_CUE.containsMatchIn(step.goal))
+            }
+            if (removed) {
+                steps.removeAll { it is PlanStep.OpenApp && it.packageName in RIDE_APP_PACKAGES }
+            }
+            if (steps.isEmpty() || steps.all { it is PlanStep.Ask }) {
+                val reply = if (say.isBlank() || EXPLICIT_CANCEL_CUE.containsMatchIn(say)) {
+                    rideDeclinedReply(userText.ifBlank { say })
+                } else {
+                    say
+                }
+                return Plan("", listOf(PlanStep.Say(reply)))
             }
         }
         if (transcript != null && MESSAGE_VERB.containsMatchIn(transcript) && !isCheckMessageQuery(transcript) &&
@@ -847,14 +876,41 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         RegexOption.IGNORE_CASE,
     )
     private val REEL_WORD = Regex("\\breels?\\b|ரீல்ஸ்?", RegexOption.IGNORE_CASE)
-    private val RECURRING_REMINDER_CUE = Regex(
-        "\\b(repeating\\s+reminder|daily\\s+reminder|repeat\\s+daily|every\\s+day\\s+reminder|remind\\s+me\\s+daily)\\b|रोज़.*रिमाइंडर|हर\\s+रोज़.*रिमाइंडर|தினமும்.*reminder|தினமும்.*நினைவூட்டு|ಪ್ರತಿದಿನ.*ರಿಮೈಂಡರ್",
+    private val HALLUCINATED_CALL_LOG_GOAL = Regex(
+        "\\b(?:recent\\s+call\\s+log|who\\s+i\\s+called\\s+last|call\\s+log)\\b",
         RegexOption.IGNORE_CASE,
     )
+    private val NAV_FROM_SUFFIX = Regex("\\s+from\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val NAV_USER_ORIGIN = Regex("\\bfrom\\s+\\S+|இருந்து|से\\b|ಇಂದ", RegexOption.IGNORE_CASE)
+    private val RECURRING_REPEAT_CUE = Regex(
+        "\\b(?:daily|every\\s+day|every\\s+morning|repeating|repeat\\s+daily)\\b|(?:हर\\s+)?रोज़?(?![\\p{L}\\p{M}])|प्रतिदिन(?![\\p{L}\\p{M}])|தினமும்|ಪ್ರತಿದಿನ|ప్రతిరోజూ|ദിവസവും",
+        RegexOption.IGNORE_CASE,
+    )
+    private val RECURRING_REMINDER_WORD = Regex(
+        "\\bremind(?:er|s)?\\b|रिमाइंडर|याद\\s+दिला|நினைவூட்ட(?:ல்|ு)|ರಿಮೈಂಡರ್|ನೆನಪಿಸು|రిమైండర్|గుర్తు\\s*చే|റിമൈൻഡർ|ഓർമ്മിപ്പിക്ക",
+        RegexOption.IGNORE_CASE,
+    )
+    private fun isRecurringReminderRequest(text: String): Boolean =
+        RECURRING_REPEAT_CUE.containsMatchIn(text) && RECURRING_REMINDER_WORD.containsMatchIn(text)
+    private val RIDE_APP_PACKAGES = setOf(
+        "com.rapido.passenger",
+        "com.ubercab",
+        "com.olacabs.customer",
+        "in.juspay.nammayatri",
+    )
+    private val EXPLICIT_CANCEL_CUE = Regex("\\bcancel\\b|ರದ್ದು|कैंसल|ரத்து", RegexOption.IGNORE_CASE)
     private val RIDE_DECLINE_CUE = Regex(
-        "\\b(why\\s+book|don'?t\\s+book|no\\s+need\\s+to\\s+book|i'?ll\\s+drop|i\\s+will\\s+drop|won'?t\\s+book|not\\s+booking)\\b|book\\s*ಮಾಡಲ್ಲ|ಡ್ರಾಪ್\\s*ಮಾಡ್ತೀನಿ|ಬಿಟ್ಬಿಡ್ತೀನಿ|book\\s*பண்ண\\s*வேண்டாம்|நானே\\s*விடுறேன்",
+        "\\b(?:why\\s+(?:do\\s+you\\s+|would\\s+you\\s+)?book|don'?t\\s+book|no\\s+need\\s+to\\s+book|i'?ll\\s+drop|i\\s+will\\s+drop|won'?t\\s+book|not\\s+booking)\\b" +
+            "|book\\s*ಮಾಡಲ್ಲ|(?:drop|ಡ್ರಾಪ್)\\s*ಮಾಡ್ತೀನಿ|car-?ನಲ್ಲಿ\\s+(?:drop|ಬಿಡ್ತೀನಿ)|ಬಿಟ್ಬಿಡ್ತೀನಿ" +
+            "|book\\s*பண்ண\\s*வேண்டாம்|நானே\\s*விடுறேன்",
         RegexOption.IGNORE_CASE,
     )
+    private fun rideDeclinedReply(text: String): String = when {
+        text.any { it in '\u0C80'..'\u0CFF' } -> if (text.contains("rapido", ignoreCase = true)) "ಸರಿ, Rapido book ಮಾಡಲ್ಲ." else "ಸರಿ, ride book ಮಾಡಲ್ಲ."
+        text.any { it in '\u0B80'..'\u0BFF' } -> "சரி, ride book பண்ணல."
+        text.any { it in '\u0900'..'\u097F' } -> "ठीक है, ride बुक नहीं किया।"
+        else -> "Okay, I won't book a ride."
+    }
 
     private val GROCERY_ITEM_WORD = Regex(
         "\\b(instamart|washing powder|detergent|soap|soaps|toothpaste|shampoo|diaper|tissue|toilet paper|dishwash|handwash|floor cleaner|garbage bag)\\b|இன்ஸ்டாமார்ட்|சோப்பு|வாஷிங் பவுடர்",
@@ -879,7 +935,9 @@ In a message, "text" is only what should be sent: drop the person's name, the co
     )
     private val PREMATURE_PAST_SAY = Regex(
         "\\b(?:done|opened|sent|added|created|booked|played|turned\\s+(?:on|off)|switched\\s+(?:on|off)|enabled|disabled|saved|ordered|replied|liked|subscribed|placed|completed|finished)\\b" +
-            "|(?:பண்ணிட்டேன்|வச்சிட்டேன்|அனுப்பிட்டேன்|சேத்துட்டேன்|சேர்த்துட்டேன்|முடிஞ்சது|முடிச்சிட்டேன்)",
+            "|(?:பண்ணிட்டேன்|வச்சிட்டேன்|வெச்சிட்டேன்|போட்டுட்டேன்|அனுப்பிட்டேன்|சேத்துட்டேன்|சேர்த்துட்டேன்|சேமிச்சிட்டேன்|திறந்திட்டேன்|முடிஞ்சது|முடிச்சிட்டேன்|பண்ணியாச்சு|வச்சாச்சு)" +
+            "|(?:लगा\\s+दिया|बना\\s+दिया|कर\\s+दिया|सेव\\s+कर\\s+दिया|भेज\\s+दिया|जोड़\\s+दिया|खोल\\s+दिया|हो\\s+गया)" +
+            "|(?:ಮಾಡಿದ್ದೇನೆ|ಹಾಕಿದ್ದೇನೆ|ಇಟ್ಟಿದ್ದೇನೆ|ಸೇವ್\\s+ಮಾಡಿದ್ದೇನೆ|ತೆರೆದಿದ್ದೇನೆ|ಕಳುಹಿಸಿದ್ದೇನೆ|ಆಗಿದೆ)",
         RegexOption.IGNORE_CASE,
     )
 

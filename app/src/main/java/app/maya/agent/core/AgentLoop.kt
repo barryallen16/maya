@@ -259,6 +259,34 @@ class AgentLoop(
                 if (history.size > MAX_HISTORY) history.removeFirst()
                 continue
             }
+            if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
+                isGoogleTasksSecondFabBlocked(tree, snapshot, cleanGoal, history)
+            ) {
+                onEvent("step=$step tasks_second_fab_blocked")
+                history.addLast("${describeAction(action)}@$GOOGLE_TASKS_PACKAGE(TASK_ALREADY_CREATED)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
+            if (action is Action.Tap &&
+                tree.packageName == GOOGLE_TASKS_PACKAGE &&
+                snapshot != null &&
+                snapshot.viewId?.lowercase()?.endsWith(":id/add_task_done") == true &&
+                !snapshot.enabled
+            ) {
+                onEvent("step=$step tasks_save_disabled")
+                history.addLast("${describeAction(action)}@$GOOGLE_TASKS_PACKAGE(SAVE_DISABLED)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                if (settleMs > 0L && step < maxSteps) runtime.execute(Action.Wait(settleMs), null)
+                continue
+            }
+            if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
+                isWhatsAppPollSendBlocked(tree, snapshot)
+            ) {
+                onEvent("step=$step poll_needs_options_blocked")
+                history.addLast("${describeAction(action)}@${tree.packageName}(POLL_NEEDS_OPTIONS)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
             if (action is Action.Tap &&
                 isGoogleTasksTitleRetapBlocked(tree, snapshot, history)
             ) {
@@ -526,6 +554,8 @@ class AgentLoop(
             notes.add("Note: That field already changed text. Read the fresh screen and tap #send if the draft matches.")
         } else if (last?.startsWith("Type(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous type failed because the target was not editable. Pick an (editable) field, tap Back, or tap the chat/message button first.")
+        } else if (last?.startsWith("Type(") == true && isWhatsAppPollScreen(tree)) {
+            notes.add("Note: Poll screen is open. Fill the empty #poll_option_input (\"+ Add\") fields next and do NOT tap #poll_create_button (\"Send\") until options are filled and the user confirms.")
         } else if (last?.startsWith("Type(") == true) {
             val targetId = Regex("Type\\((\\d+)\\)").find(last)?.groupValues?.getOrNull(1)
             val where = if (targetId != null) " into field $targetId" else ""
@@ -568,6 +598,12 @@ class AgentLoop(
             notes.add("Note: The item is already in the cart. Do NOT tap Add or Add one more again; view cart, proceed, or reply done.")
         } else if (last?.endsWith("(DELETE_LIST_BLOCKED)") == true) {
             notes.add("Note: Deleting a list was not requested. Emit back and never tap Delete list or #more_options_button.")
+        } else if (last?.endsWith("(TASK_ALREADY_CREATED)") == true) {
+            notes.add("Note: A task was already created/saved. Do NOT tap #tasks_fab again - tap the task title row to set date/time/Repeat, or reply done.")
+        } else if (last?.endsWith("(SAVE_DISABLED)") == true) {
+            notes.add("Note: Save is disabled right now. Wait briefly or check that the task title is entered before tapping Save again.")
+        } else if (last?.endsWith("(POLL_NEEDS_OPTIONS)") == true) {
+            notes.add("Note: At least two poll options are still empty. Fill the empty #poll_option_input (\"+ Add\") fields next and do NOT tap #poll_create_button (\"Send\") until options are filled and the user confirms.")
         } else if (last?.endsWith("(SAVE_PENDING)") == true) {
             val saveId = tree.nodes.firstOrNull {
                 it.viewId?.endsWith(":id/add_task_done") == true && it.clickable && it.enabled
@@ -648,8 +684,8 @@ class AgentLoop(
         goal: String = "",
     ): Action {
         var resolved: Action = parsed
-        if ((resolved is Action.Tap || resolved is Action.Scroll) && isReadOnlyGoal(goal)) {
-            extractTrailingDone(raw)?.let { return it }
+        if ((resolved is Action.Tap || resolved is Action.Scroll) && isReadOnlyGoal(goal) && !isConfirmationDialog(tree)) {
+            extractTrailingDone(raw)?.takeUnless { IN_PROGRESS_DONE_SUMMARY.containsMatchIn(it.summary.trim()) }?.let { return it }
         }
         if (resolved is Action.Tap) {
             val snap = tree.findById(resolved.elementId)
@@ -957,6 +993,39 @@ class AgentLoop(
         return !DELETE_LIST_GOAL.containsMatchIn(goal)
     }
 
+    private fun isGoogleTasksSecondFabBlocked(
+        tree: ScreenTree,
+        snapshot: ScreenNode?,
+        goal: String,
+        history: Collection<String>,
+    ): Boolean {
+        if (tree.packageName != GOOGLE_TASKS_PACKAGE || snapshot == null) return false
+        val vid = snapshot.viewId?.lowercase().orEmpty()
+        if (!vid.endsWith(":id/tasks_fab")) return false
+        if (!isGoogleTasksCreateGoal(tree, goal)) return false
+        return history.any { GOOGLE_TASKS_SAVE_HISTORY.matches(it) }
+    }
+
+    private fun isWhatsAppPollScreen(tree: ScreenTree): Boolean {
+        if (tree.packageName !in WHATSAPP_PACKAGES) return false
+        return tree.nodes.any {
+            it.viewId?.lowercase()?.endsWith(":id/poll_option_input") == true ||
+                it.label.trim().equals("create poll", ignoreCase = true)
+        }
+    }
+
+    private fun isWhatsAppPollSendBlocked(tree: ScreenTree, snapshot: ScreenNode?): Boolean {
+        if (tree.packageName !in WHATSAPP_PACKAGES || snapshot == null) return false
+        val vid = snapshot.viewId?.lowercase().orEmpty()
+        if (!vid.endsWith(":id/poll_create_button")) return false
+        val emptyOptions = tree.nodes.count { node ->
+            if (node.viewId?.lowercase()?.endsWith(":id/poll_option_input") != true) return@count false
+            val lbl = node.label.trim()
+            lbl.isEmpty() || lbl.equals("+ add", ignoreCase = true) || lbl.equals("add", ignoreCase = true)
+        }
+        return emptyOptions >= 2
+    }
+
     private fun isGoogleTasksTitleRetapBlocked(tree: ScreenTree, snapshot: ScreenNode?, history: Collection<String>): Boolean {
         if (tree.packageName != GOOGLE_TASKS_PACKAGE || snapshot == null) return false
         val vid = snapshot.viewId?.lowercase().orEmpty()
@@ -1078,6 +1147,7 @@ class AgentLoop(
         private const val SPARSE_NODE_LIMIT = 2
         private const val SPARSE_MAX_POLLS = 2
 
+        private val WHATSAPP_PACKAGES = setOf("com.whatsapp", "com.whatsapp.w4b")
         private const val WHATSAPP_ENTRY_ID = "com.whatsapp:id/entry"
         private val WHATSAPP_HEADER_ID_SUFFIXES = listOf(
             ":id/conversation_contact",
@@ -1098,6 +1168,17 @@ class AgentLoop(
 
         private fun isReadOnlyGoal(goal: String): Boolean =
             READ_ONLY_GOAL.containsMatchIn(goal) && !MUTATING_GOAL.containsMatchIn(goal)
+
+        private val IN_PROGRESS_DONE_SUMMARY = Regex(
+            "^(discarding|tapping|opening|saving|creating|sending|closing|dismissing)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+
+        private fun isConfirmationDialog(tree: ScreenTree): Boolean {
+            val labels = tree.nodes.map { it.label.trim().lowercase() }
+            if (labels.any { it.contains("discard current") }) return true
+            return labels.any { it == "cancel" } && labels.any { it == "discard" }
+        }
 
         private fun extractTrailingDone(raw: String): Action.Done? {
             val segments = raw.split(Regex("[|\\r\\n]+")).map { it.trim() }
@@ -1142,6 +1223,7 @@ class AgentLoop(
         )
         private const val GOOGLE_TASKS_PACKAGE = "com.google.android.apps.tasks"
         private val DELETE_LIST_GOAL = Regex("\\b(delete|remove)\\b.*\\blist\\b", RegexOption.IGNORE_CASE)
+        private val GOOGLE_TASKS_SAVE_HISTORY = Regex("""^Tap\(\d+\)\s+"Save"@com\.google\.android\.apps\.tasks$""")
         private val GOOGLE_TASKS_CREATE_GOAL = Regex(
             "\\b(add|create|new|make|put|remind)\\b.*\\b(task|tasks|todo|to-do|list|item|reminder)\\b|\\b(add|create|new)\\b",
             RegexOption.IGNORE_CASE,

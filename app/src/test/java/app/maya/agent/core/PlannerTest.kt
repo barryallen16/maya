@@ -866,4 +866,109 @@ class PlannerPlainOpenTest {
         assertTrue(readMistake.steps.single() is PlanStep.UiTask)
         assertEquals("com.whatsapp", (readMistake.steps.single() as PlanStep.UiTask).app)
     }
+
+    @Test
+    fun dropsHallucinatedCallLogStepOnPollRequest() {
+        assertTrue(Planner.SYSTEM_PROMPT.contains("munnar porom"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("do NOT check the recent call log"))
+        val raw = """{"steps":[{"tool":"ui_task","goal":"open munnar porom group and create a poll","app":"com.whatsapp"},{"tool":"ui_task","goal":"check the recent call log and tell me who I called last","app":"com.android.contacts"}]}"""
+        val plan = Planner.parse(
+            raw,
+            emptyList(),
+            setOf("com.whatsapp", "com.android.contacts"),
+            "put a poll in the munnar porom WhatsApp group and call those who don't respond",
+        )!!
+        assertEquals(1, plan.steps.size)
+        val task = plan.steps.single() as PlanStep.UiTask
+        assertEquals("com.whatsapp", task.app)
+    }
+
+    @Test
+    fun catchesHindiWithEnglishReminderAndClearsPrematurePastSay() {
+        val raw = """{"say":"ठीक है, reminder लगा दिया।","steps":[{"tool":"ui_task","goal":"create reminder","app":"com.google.android.apps.tasks"}]}"""
+        val plan = Planner.parse(
+            raw,
+            emptyList(),
+            setOf(DeepLinks.GOOGLE_TASKS),
+            "अरे Maya, ये तो रोज़ भूल जाता है। हर रोज़ सुबह मुझे call करने का reminder लगा दो ना।",
+        )!!
+        assertEquals("", plan.say)
+        assertEquals(PlanStep.OpenApp(DeepLinks.GOOGLE_TASKS), plan.steps[0])
+        val task = plan.steps[1] as PlanStep.UiTask
+        assertTrue(task.hint.orEmpty().contains("#add_task_pick_due_date"))
+        assertTrue(task.hint.orEmpty().contains("'Repeat' -> 'Daily'"))
+        assertTrue(task.hint.orEmpty().contains("#add_task_done"))
+
+        val casualRaw = """{"say":"ठीक है","steps":[{"tool":"say","text":"ok"}]}"""
+        val casual = Planner.parse(
+            casualRaw,
+            emptyList(),
+            setOf(DeepLinks.GOOGLE_TASKS),
+            "मैं रोज़ ये भूल जाता हूँ",
+        )!!
+        assertEquals(listOf(PlanStep.Say("ok")), casual.steps)
+
+        val enReminder = Planner.parse(
+            """{"say":"Done, set it.","steps":[{"tool":"ui_task","goal":"add task","app":"com.google.android.apps.tasks"}]}""",
+            emptyList(),
+            setOf(DeepLinks.GOOGLE_TASKS),
+            "set a daily reminder to drink water",
+        )!!
+        assertEquals("", enReminder.say)
+        assertTrue(enReminder.steps.any { it is PlanStep.UiTask && it.app == DeepLinks.GOOGLE_TASKS })
+    }
+
+    @Test
+    fun stripsHallucinatedRapidoCancelOnKannadaRideDeclineAndReplacesCancelSay() {
+        val raw = """{"say":"ಸರಿ, Rapido cancel ಮಾಡ್ತೀನಿ.","steps":[{"tool":"app_search","app":"com.rapido.passenger","query":"Cancel ride"},{"tool":"ui_task","goal":"cancel the current ride","app":"com.rapido.passenger"}]}"""
+        val plan = Planner.parse(
+            raw,
+            emptyList(),
+            setOf(DeepLinks.RAPIDO),
+            "ಅರೇ, Rapido ಯಾಕೆ book ಮಾಡ್ತೀಯಾ? ನಾನೇ ನನ್ನ car-ನಲ್ಲಿ drop ಮಾಡ್ತೀನಿ ಬಿಡು.",
+        )!!
+        assertEquals("", plan.say)
+        assertEquals(listOf(PlanStep.Say("ಸರಿ, Rapido book ಮಾಡಲ್ಲ.")), plan.steps)
+
+        val explicitCancel = Planner.parse(
+            raw,
+            emptyList(),
+            setOf(DeepLinks.RAPIDO),
+            "cancel my Rapido ride",
+        )!!
+        assertTrue(explicitCancel.steps.any { it is PlanStep.AppLink || it is PlanStep.UiTask })
+    }
+
+    @Test
+    fun preservesNavigateOriginWhenUserSaysFrom() {
+        val withOrigin = Planner.parse(
+            """{"steps":[{"tool":"navigate","place":"Koyambedu Metro parking from Prajwal Vaigai","mode":"car"}]}""",
+            emptyList(),
+            setOf(DeepLinks.MAPS),
+            "Koyambedu Metro parking from Prajwal Vaigai",
+        )!!
+        assertEquals(
+            listOf(PlanStep.Navigate("Koyambedu Metro parking", "d", "Prajwal Vaigai")),
+            withOrigin.steps,
+        )
+
+        val homeCheck = Planner.parse(
+            """{"steps":[{"tool":"navigate","place":"Koyambedu from home"}]}""",
+            emptyList(),
+            setOf(DeepLinks.MAPS),
+            "distance to Koyambedu from home",
+            homePlaces = setOf("prajwal vaigai"),
+        )!!
+        assertEquals(listOf(PlanStep.Navigate("Koyambedu", null, "home")), homeCheck.steps)
+    }
+
+    @Test
+    fun replyLanguageRuleIncludesEnglish() {
+        assertEquals(
+            "Reply language: English. Write \"say\", \"ask\" and spoken answers in English.",
+            Planner.replyLanguageRule(ReplyLanguages.ENGLISH),
+        )
+        assertNull(Planner.replyLanguageRule(ReplyLanguages.TAMIL))
+        assertNull(Planner.replyLanguageRule(null))
+    }
 }
