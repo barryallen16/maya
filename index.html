@@ -291,15 +291,14 @@
           </article>
 
           <article class="info-card">
-            <h3>Run locally in tinydroid</h3>
-            <p>Boot the raw APK inside tinydroid (v0.11.5, ~30 MB RAM, 0.17s launch) without touching a phone or booting a VM.</p>
-            <ol class="step-list">
-              <li>Download <code>tinydroid-v0.11.5</code> from GitHub Releases (Windows, Linux, or Web).</li>
-              <li>Run <code>tinydroid --net maya-v0.3.5-arm64-v8a.apk</code> (or drop the APK on the home screen).</li>
-              <li>Explore Maya's animated mascot, Settings, photo setup guide, and typed input box.</li>
-            </ol>
-            <p class="card-meta">No hardware mic, AccessibilityService, WhatsApp, or Rapido inside tinydroid.</p>
+            <h3>Try Maya APK live (tinydroid)</h3>
+            <p>Runs the real Android 11 v0.3.6 APK inside tinydroid (~12-30 MB RAM) right in this tab via WebSocket canvas.</p>
+            <div class="td-frame-wrap" id="td-frame-wrap" hidden>
+              <iframe id="td-iframe" title="Live Maya APK in tinydroid" loading="lazy" allow="autoplay"></iframe>
+            </div>
+            <p class="card-meta">Hosted live at <code>maya-api.isroot.in/td/</code>. No hardware mic, AccessibilityService, WhatsApp, or Rapido inside tinydroid.</p>
             <div class="card-links">
+              <button type="button" class="btn btn-primary" id="td-launch-btn" data-td-url="https://maya-api.isroot.in/td/">Launch live APK</button>
               <a class="btn btn-tonal" href="https://github.com/zhinea/tinydroid/releases/latest" target="_blank" rel="noopener">Get tinydroid v0.11.5</a>
             </div>
           </article>

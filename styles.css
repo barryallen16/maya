@@ -1671,6 +1671,21 @@
   }
 }
 
+.td-frame-wrap {
+  margin-block: var(--space-3);
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid var(--divider-strong);
+  background: var(--bg);
+}
+
+.td-frame-wrap iframe {
+  display: block;
+  inline-size: 100%;
+  block-size: 620px;
+  border: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto !important;

@@ -1114,6 +1114,22 @@ function init() {
       });
     });
   }
+  const tdLaunchBtn = document.getElementById("td-launch-btn");
+  const tdFrameWrap = document.getElementById("td-frame-wrap");
+  const tdIframe = document.getElementById("td-iframe");
+  if (tdLaunchBtn && tdFrameWrap && tdIframe) {
+    tdLaunchBtn.addEventListener("click", () => {
+      const url = tdLaunchBtn.dataset.tdUrl;
+      if (!url) return;
+      if (tdFrameWrap.hidden) {
+        tdIframe.src = url;
+        tdFrameWrap.hidden = false;
+        tdLaunchBtn.textContent = "Reload live APK";
+      } else {
+        tdIframe.src = url;
+      }
+    });
+  }
 }
 
 init();
