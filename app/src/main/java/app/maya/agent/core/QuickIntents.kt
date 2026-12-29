@@ -11,7 +11,7 @@ sealed class QuickCommand {
     /** play, pause, next, previous, stop for whatever is playing. */
     data class Media(val action: String) : QuickCommand()
     /** up, down, mute, unmute, max. */
-    data class Volume(val direction: String) : QuickCommand()
+    data class Volume(val direction: String, val percent: Int? = null) : QuickCommand()
     data class Torch(val on: Boolean) : QuickCommand()
     data class Navigate(val place: String) : QuickCommand()
     /** Simple arithmetic answered on the phone ("2 plus 2 evlo"). */
@@ -54,6 +54,8 @@ object QuickIntents {
     private val VOLUME_MUTE = Regex("^(?:mute|mute (?:the )?(?:phone|sound|volume)|(?:volume|sound) mute pannu|mute pannu)$")
     private val VOLUME_UNMUTE = Regex("^(?:unmute|unmute (?:the )?(?:phone|sound|volume)|unmute pannu)$")
     private val VOLUME_MAX = Regex("^(?:full volume(?: vai| podu)?|max(?:imum)? volume|volume (?:full|max)(?: pannu| vai)?)$")
+    private val VOLUME_PERCENT = Regex("^(?:set |turn |put |reduce |lower |decrease |increase |raise |bring |make )?(?:my |the )?(?:media )?(?:volume|sound)(?: (?:up|down|level))?(?: (?:to|at))? (\\d{1,3})\\s*(?:%|percent|per cent)?(?: vai| pannu| podu)?$|^(\\d{1,3})\\s*(?:%|percent|per cent) (?:media )?(?:volume|sound)(?: vai| pannu| podu)?$")
+    private val VOLUME_HALF = Regex("^(?:set |turn |put |reduce |lower )?(?:my |the )?(?:media )?(?:volume|sound)(?: (?:up|down))?(?: to)? half(?: vai| pannu)?$|^half (?:media )?(?:volume|sound)$")
     private val TORCH = Regex("^(?:turn |switch )?(?:the )?(torch|flash ?light|flash|light)(?:-?a)? (on|off)(?: pannu| panni vidu| please)?$|^(?:turn |switch )(on|off) (?:the )?(torch|flash ?light|flash)$")
     private val NAVIGATE = Regex("^(?:navigate|directions?|route|show (?:me )?the way|take me|show route) to (.+)$|^(.+?)\\s*-?\\s*(?:ku|kku|ukku|ikku) (?:vazhi|route|direction|way|map)(?: kaattu| kaatu| sollu| podu| kaami)?$")
     private val ARITHMETIC = Regex("^(?:what is |what's |how much is |calculate )?(-?\\d+(?:\\.\\d+)?) ?(plus|\\+|minus|-|into|times|x|\\*|multiplied by|divided by|by|/) ?(-?\\d+(?:\\.\\d+)?)(?: evlo| enna| how much| equals| =)?$")
@@ -123,6 +125,11 @@ object QuickIntents {
             VOLUME_MUTE.matches(question) -> return QuickCommand.Volume("mute")
             VOLUME_UNMUTE.matches(question) -> return QuickCommand.Volume("unmute")
             VOLUME_MAX.matches(question) -> return QuickCommand.Volume("max")
+            VOLUME_HALF.matches(question) -> return QuickCommand.Volume("set", 50)
+        }
+        VOLUME_PERCENT.matchEntire(question)?.let { m ->
+            val pct = (m.groupValues[1].ifEmpty { m.groupValues[2] }).toIntOrNull()
+            if (pct != null && pct in 0..100) return QuickCommand.Volume("set", pct)
         }
         TORCH.matchEntire(question)?.let { m ->
             val state = m.groupValues[2].ifEmpty { m.groupValues[3] }

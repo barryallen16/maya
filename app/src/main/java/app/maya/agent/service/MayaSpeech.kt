@@ -229,6 +229,7 @@ internal fun MayaService.startListening() {
     overlay?.setMood(MascotMood.LISTENING)
     overlay?.showStatus(MayaUiState.LISTENING, "Listening...", "Tap pill to cancel")
     acquireListenFocus()
+    activateInterruptSession()
     vibrateWake(durationMs = 55L)
 
     Thread({

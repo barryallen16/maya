@@ -185,6 +185,7 @@ internal fun MayaService.planAndRun(
         previous,
         english = english.ifBlank { null },
         homePlaces = homePlaces,
+        foregroundPackage = fgPkg,
     )
     RawLog.log("plan_res", "ms=$ms chars=${raw.length} steps=${plan?.steps?.joinToString(",") { it.javaClass.simpleName } ?: "none"} raw=$raw")
     plan ?: return null
@@ -594,7 +595,7 @@ internal fun MayaService.performDeviceStep(step: PlanStep): Boolean {
         is PlanStep.YouTubeSearch -> verify("youtube_search", "query" to tag(step.query.lowercase()))
         is PlanStep.WebSearch -> verify("web_search", "query" to tag(step.query.lowercase()))
         is PlanStep.Media -> verify("media", "op" to step.action)
-        is PlanStep.Volume -> verify("volume", "direction" to step.direction)
+        is PlanStep.Volume -> verify("volume", "direction" to step.direction, "percent" to (step.percent ?: -1))
         is PlanStep.Torch -> verify("torch", "on" to step.on)
         is PlanStep.SettingsPanel -> verify("settings", "panel" to step.panel)
         is PlanStep.Global -> verify("global", "op" to step.action)
@@ -634,12 +635,18 @@ internal fun MayaService.performDeviceStep(step: PlanStep): Boolean {
             val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
             val music = android.media.AudioManager.STREAM_MUSIC
             val ui = android.media.AudioManager.FLAG_SHOW_UI
-            when (step.direction) {
-                "up" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_RAISE, ui)
-                "down" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_LOWER, ui)
-                "mute" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_MUTE, ui)
-                "unmute" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_UNMUTE, ui)
-                "max" -> am.setStreamVolume(music, am.getStreamMaxVolume(music), ui)
+            if (step.percent != null) {
+                val pct = step.percent.coerceIn(0, 100)
+                val target = kotlin.math.round(am.getStreamMaxVolume(music) * pct / 100.0).toInt()
+                am.setStreamVolume(music, target, ui)
+            } else {
+                when (step.direction) {
+                    "up" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_RAISE, ui)
+                    "down" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_LOWER, ui)
+                    "mute" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_MUTE, ui)
+                    "unmute" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_UNMUTE, ui)
+                    "max" -> am.setStreamVolume(music, am.getStreamMaxVolume(music), ui)
+                }
             }
             true
         }
@@ -799,13 +806,17 @@ internal fun MayaService.executeQuickIntent(cmd: QuickCommand): LoopResult? {
                 LoopResult("done", 0, said)
             }
             is QuickCommand.Volume -> {
-                if (!performDeviceStep(PlanStep.Volume(cmd.direction))) return null
-                val said = when (cmd.direction) {
-                    "up" -> "Volume கூட்டிட்டேன்."
-                    "down" -> "Volume குறைச்சிட்டேன்."
-                    "mute" -> "Mute பண்ணிட்டேன்."
-                    "unmute" -> "Unmute பண்ணிட்டேன்."
-                    else -> "Full volume வச்சிட்டேன்."
+                if (!performDeviceStep(PlanStep.Volume(cmd.direction, cmd.percent))) return null
+                val said = if (cmd.percent != null) {
+                    "Volume ${cmd.percent} percent வச்சிட்டேன்."
+                } else {
+                    when (cmd.direction) {
+                        "up" -> "Volume கூட்டிட்டேன்."
+                        "down" -> "Volume குறைச்சிட்டேன்."
+                        "mute" -> "Mute பண்ணிட்டேன்."
+                        "unmute" -> "Unmute பண்ணிட்டேன்."
+                        else -> "Full volume வச்சிட்டேன்."
+                    }
                 }
                 LoopResult("done", 0, said)
             }

@@ -68,6 +68,9 @@ class AgentLoop(
             if (tree.sensitiveMasked) {
                 return LoopResult("masked", step - 1, "Paused on sensitive app")
             }
+            if (isLoggedOutSpotify(tree, cleanGoal)) {
+                return LoopResult("needs_input", step - 1, "Spotify is logged out")
+            }
             val fastAction = whatsappFastPathAction(tree, expectedContact, pinnedDraft, lastFastTypedKey)
             var raw = ""
             var action: Action? = fastAction
@@ -1022,6 +1025,15 @@ class AgentLoop(
             "\\[/?INST]|\\[/?SYS]|<</?SYS>>|</?s>|<\\|[a-z_]+\\|>",
             RegexOption.IGNORE_CASE,
         )
+
+        private val SPOTIFY_LOGGED_OUT_GOAL = Regex("\\b(play|queue|song|music|track|search|listen)\\b", RegexOption.IGNORE_CASE)
+
+        private fun isLoggedOutSpotify(tree: ScreenTree, goal: String): Boolean {
+            if (tree.packageName != DeepLinks.SPOTIFY) return false
+            if (!SPOTIFY_LOGGED_OUT_GOAL.containsMatchIn(goal)) return false
+            val labels = tree.nodes.map { it.label.lowercase() }
+            return labels.any { it.contains("sign up for free") } && labels.any { it.contains("log in") }
+        }
 
         private const val SWIGGY_PACKAGE = "in.swiggy.android"
         private val SWIGGY_MULTI_QTY_GOAL = Regex(

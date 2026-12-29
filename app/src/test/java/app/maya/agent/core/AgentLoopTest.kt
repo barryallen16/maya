@@ -1999,4 +1999,21 @@ class AgentLoopTest {
         assertTrue(runtime.executed.contains(Action.Wait(10L)))
         assertTrue(runtime.lastUserPrompt.contains("tasks_fab"))
     }
+
+    @Test
+    fun stopsWithNeedsInputWhenSpotifyIsLoggedOutOnPlayOrQueueGoal() {
+        val signUp = ScreenNode(1, DeepLinks.SPOTIFY, "Sign up for free", "Button", null, Bounds(100, 700, 900, 800), true, false, false)
+        val logIn = ScreenNode(2, DeepLinks.SPOTIFY, "Log in", "Button", null, Bounds(100, 820, 900, 900), true, false, false)
+        val tree = ScreenTree(DeepLinks.SPOTIFY, listOf(signUp, logIn))
+
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 1")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("add Romancinga to queue")
+        assertEquals("needs_input", result.status)
+        assertEquals("Spotify is logged out", result.summary)
+        assertEquals(0, runtime.modelCalls)
+        assertTrue(runtime.executed.isEmpty())
+    }
 }

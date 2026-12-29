@@ -25,7 +25,7 @@ sealed class PlanStep {
     /** Opens [packageName] straight on its search results or on one named thing, through [DeepLinks]. */
     data class AppLink(val packageName: String, val action: LinkAction, val query: String) : PlanStep()
     data class Media(val action: String) : PlanStep()
-    data class Volume(val direction: String) : PlanStep()
+    data class Volume(val direction: String, val percent: Int? = null) : PlanStep()
     data class Torch(val on: Boolean) : PlanStep()
     data class SettingsPanel(val panel: String) : PlanStep()
     data class Global(val action: String) : PlanStep()
@@ -60,7 +60,7 @@ object Planner {
     private val CALL_WORD = Regex("(?i)\\b(call|phone|ring|dial|koopidu|koopdu|vilikku|lagao|kaal)\\b|கால்|போன்|फोन|कॉल")
     private val CLOCK_WORD = Regex("(?i)\\b(alarm|timer|wake|remind)\\b|அலாரம்|டைமர்|अलार्म|टाइमर")
     private val MEDIA_ACTIONS = setOf("play", "pause", "play_pause", "next", "previous", "stop")
-    private val VOLUME = setOf("up", "down", "mute", "unmute", "max")
+    private val VOLUME = setOf("up", "down", "mute", "unmute", "max", "set")
     private val PANELS = setOf("wifi", "bluetooth", "internet", "display", "sound", "battery", "location", "nfc", "settings", "apps", "notifications")
     // Names models use for a setting rather than its screen.
     private val PANEL_ALIASES = mapOf(
@@ -141,7 +141,7 @@ Tools (use these whenever they fit; they are instant and reliable):
 {"tool":"app_search","app":"<package from the app list>","query":"<what to search for inside that app>"}
 {"tool":"app_open","app":"<package from the app list>","target":"<username, channel handle, email address, app package or ride destination>"}
 {"tool":"media","action":"play|pause|play_pause|next|previous|stop"}
-{"tool":"volume","direction":"up|down|mute|unmute|max"}
+{"tool":"volume","direction":"up|down|mute|unmute|max|set","percent":<0-100 optional>}
 {"tool":"torch","on":true|false}
 {"tool":"settings","panel":"wifi|bluetooth|internet (mobile data, airplane mode, hotspot)|display (dark mode, brightness, rotation)|sound (do not disturb)|battery|location|nfc|apps|notifications|settings"}
 {"tool":"global","action":"back|home|recents|notifications|quick_settings|screenshot|lock"}
@@ -182,6 +182,7 @@ Rules:
 - A question you can answer from general knowledge or simple arithmetic, or a joke or short story = one "say" step only, no search, no app.
 - Directions or a route to a place = navigate (never a ui_task in Maps). Nearby places ("pakkathula petrol bunk", "nearest ATM") = navigate "<place> near me"; home ("veetukku", "ghar") = navigate "home"; travel time or traffic to a place = navigate.
 - Bare "paatu podu"/"play music"/"resume" with no song, artist or app = media play; "adutha"/"next" = next, "munthaiya"/"previous" = previous.
+- When Foreground app is a music app and the user asks to play, search, or queue a song without naming another music app, stay in that Foreground app.
 - youtube_search is only for YouTube. For YouTube Music, Spotify, Swiggy, Zomato, Blinkit, Netflix, Maps, Play Store, Chrome and Google App use app_search; for apps without search links (like Google Tasks, JioSaavn) use open_app then ui_task.
 - In hints, quote screen labels with single quotes, never double quotes.
 - "About the user" lists places and people the user taught Maya: "veedu"/"home", "office" and relations such as "en friend" mean those (e.g. "veetukku vazhi kaattu" = navigate to the home place). Use them only when the command refers to them.
@@ -272,6 +273,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         previous: String? = null,
         english: String? = null,
         homePlaces: Set<String> = emptySet(),
+        foregroundPackage: String = "",
     ): Plan? {
         val json = extractJson(raw) ?: return null
         var say = json.optString("say").trim().take(120)
@@ -529,6 +531,33 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             steps.clear()
             steps.addAll(rewritten)
         }
+        if (steps.any { it is PlanStep.Volume }) {
+            steps.removeAll { s ->
+                (s is PlanStep.SettingsPanel && s.panel == "sound") ||
+                    (s is PlanStep.UiTask && s.goal.contains("volume", ignoreCase = true))
+            }
+        }
+        if (foregroundPackage in PostTapRules.MUSIC_PACKAGES) {
+            val combined = listOfNotNull(transcript, english).joinToString(" ")
+            for (i in steps.indices) {
+                when (val s = steps[i]) {
+                    is PlanStep.OpenApp -> if (shouldKeepForegroundMusic(s.packageName, foregroundPackage, combined)) {
+                        steps[i] = PlanStep.OpenApp(foregroundPackage)
+                    }
+                    is PlanStep.AppLink -> if (shouldKeepForegroundMusic(s.packageName, foregroundPackage, combined)) {
+                        steps[i] = if (s.action == LinkAction.SEARCH && DeepLinks.supports(foregroundPackage, LinkAction.SEARCH)) {
+                            s.copy(packageName = foregroundPackage)
+                        } else {
+                            PlanStep.UiTask(DeepLinks.fallbackGoal(s.action, s.query), foregroundPackage, null)
+                        }
+                    }
+                    is PlanStep.UiTask -> if (s.app != null && shouldKeepForegroundMusic(s.app, foregroundPackage, combined)) {
+                        steps[i] = s.copy(app = foregroundPackage)
+                    }
+                    else -> {}
+                }
+            }
+        }
         if (transcript != null && steps.any { it is PlanStep.Navigate } && !RIDE_OR_FARE_EXPLICIT.containsMatchIn(transcript)) {
             steps.removeAll { it is PlanStep.AppTask && it.task.kind == app.maya.agent.task.TaskKind.RIDE }
         }
@@ -675,6 +704,18 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         return ADD_TASK_NOUN.containsMatchIn(combined) &&
             ADD_TASK_VERB.containsMatchIn(combined) &&
             TASK_OBLIGATION_VERB.containsMatchIn(combined)
+    }
+
+    private val SPOTIFY_MENTION = Regex("\\bspotify\\b", RegexOption.IGNORE_CASE)
+    private val YOUTUBE_MUSIC_MENTION = Regex("\\b(?:youtube\\s*music|yt\\s*music|ytmusic|ytm|youtube)\\b", RegexOption.IGNORE_CASE)
+
+    private fun shouldKeepForegroundMusic(targetPkg: String, foregroundPkg: String, text: String): Boolean {
+        if (targetPkg !in PostTapRules.MUSIC_PACKAGES || targetPkg == foregroundPkg) return false
+        return when (targetPkg) {
+            DeepLinks.SPOTIFY -> !SPOTIFY_MENTION.containsMatchIn(text)
+            DeepLinks.YOUTUBE_MUSIC, DeepLinks.YOUTUBE_MUSIC_MORPHE -> !YOUTUBE_MUSIC_MENTION.containsMatchIn(text)
+            else -> false
+        }
     }
 
     private val OVERACTING_SAY = Regex(
@@ -857,7 +898,11 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 }
             }
             "media" -> str("action")?.lowercase()?.takeIf { it in MEDIA_ACTIONS }?.let { PlanStep.Media(it) }
-            "volume" -> str("direction")?.lowercase()?.takeIf { it in VOLUME }?.let { PlanStep.Volume(it) }
+            "volume" -> {
+                val pct = if (o.has("percent") && !o.isNull("percent")) o.optInt("percent", -1).takeIf { it in 0..100 } else null
+                val dir = str("direction")?.lowercase()?.takeIf { it in VOLUME } ?: if (pct != null) "set" else null
+                dir?.let { PlanStep.Volume(it, pct) }
+            }
             "torch" -> if (o.has("on")) PlanStep.Torch(o.optBoolean("on")) else null
             // Models copy the hint from the tool list ("internet (mobile data, ...)"); keep the panel name.
             "settings" -> str("panel")?.lowercase()?.substringBefore('(')?.trim()?.replace(' ', '_')?.let { PANEL_ALIASES[it] ?: it }

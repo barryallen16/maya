@@ -702,4 +702,46 @@ class PlannerPlainOpenTest {
         assertTrue(Planner.SYSTEM_PROMPT.contains("okay da"))
         assertTrue(Planner.SYSTEM_PROMPT.contains("kekudha"))
     }
+
+    @Test
+    fun parsesVolumePercentAndDropsStraySoundSettingsUiTask() {
+        val raw = """{"say":"Volume set","steps":[{"tool":"volume","direction":"set","percent":50},{"tool":"settings","panel":"sound"},{"tool":"ui_task","goal":"set the volume to 50%","app":"com.android.settings"}]}"""
+        val plan = Planner.parse(raw, emptyList(), setOf("com.android.settings"), "my volume down to 50%")!!
+        assertEquals(listOf(PlanStep.Volume("set", 50)), plan.steps)
+
+        val inferredDir = Planner.parse("""{"steps":[{"tool":"volume","percent":30}]}""", emptyList(), emptySet(), "volume 30%")!!
+        assertEquals(listOf(PlanStep.Volume("set", 30)), inferredDir.steps)
+    }
+
+    @Test
+    fun keepsForegroundMusicAppWhenUserDoesNotNameAnother() {
+        val musicApps = setOf(DeepLinks.YOUTUBE_MUSIC_MORPHE, DeepLinks.SPOTIFY)
+        val raw = """{"steps":[{"tool":"app_open","app":"com.spotify.music","target":"Romancinga"},{"tool":"ui_task","goal":"add Romancinga to queue","app":"com.spotify.music"}]}"""
+        val kept = Planner.parse(
+            raw = raw,
+            contactNames = emptyList(),
+            appPackages = musicApps,
+            transcript = "Add Romancinga to the queue to play next.",
+            foregroundPackage = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+        )!!
+        assertEquals(listOf(PlanStep.UiTask("add Romancinga to queue", DeepLinks.YOUTUBE_MUSIC_MORPHE, null)), kept.steps)
+
+        val explicit = Planner.parse(
+            raw = raw,
+            contactNames = emptyList(),
+            appPackages = musicApps,
+            transcript = "Add Romancinga to the queue on Spotify.",
+            foregroundPackage = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+        )!!
+        assertEquals(listOf(PlanStep.UiTask("add Romancinga to queue", DeepLinks.SPOTIFY, null)), explicit.steps)
+
+        val searchKept = Planner.parse(
+            raw = """{"steps":[{"tool":"app_search","app":"com.spotify.music","query":"Romancinga"}]}""",
+            contactNames = emptyList(),
+            appPackages = musicApps,
+            transcript = "Play Romancinga",
+            foregroundPackage = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+        )!!
+        assertEquals(listOf(PlanStep.AppLink(DeepLinks.YOUTUBE_MUSIC_MORPHE, LinkAction.SEARCH, "Romancinga")), searchKept.steps)
+    }
 }

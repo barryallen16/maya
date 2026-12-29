@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -100,7 +101,7 @@ internal const val STREAM_FINAL_WAIT_MS = 2_000L
 internal const val LOCAL_SILENCE_STOP_MS = 1_300L
 internal const val UNFINISHED_SILENCE_STOP_MS = 2_500L
 internal const val CONTACTS_TTL_MS = 5 * 60_000L
-internal const val PLAN_MAX_TOKENS = 350
+internal const val PLAN_MAX_TOKENS = 512
 internal const val PLAN_SETTLE_MS = 1_200L
 internal const val LINK_FOREGROUND_MS = 5_000L
 internal const val LINK_SETTLE_MS = 800L
@@ -287,11 +288,28 @@ class MayaService : AccessibilityService() {
         )
     }
 
+    @Suppress("DEPRECATION")
     internal fun activateInterruptSession() {
         if (activeMediaSession != null) return
         runCatching {
+            val stopActions = PlaybackState.ACTION_PLAY_PAUSE or
+                PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_STOP or
+                PlaybackState.ACTION_PLAY or
+                PlaybackState.ACTION_SKIP_TO_NEXT
+            val state = PlaybackState.Builder()
+                .setActions(stopActions)
+                .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
+                .build()
             val session = MediaSession(this, "MayaInterrupt").apply {
+                setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
+                setPlaybackState(state)
                 setCallback(object : MediaSession.Callback() {
+                    private fun interruptFrom(source: String, code: Int = -1) {
+                        RawLog.log("interrupt", "source=$source code=$code")
+                        mainHandler.post { stopTask() }
+                    }
+
                     override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
                         val event = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                             mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
@@ -305,17 +323,22 @@ class MayaService : AccessibilityService() {
                                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
                                 KeyEvent.KEYCODE_MEDIA_STOP,
                                 KeyEvent.KEYCODE_MEDIA_PAUSE,
+                                KeyEvent.KEYCODE_MEDIA_PLAY,
                                 KeyEvent.KEYCODE_MEDIA_NEXT,
                                 -> {
-                                    RawLog.log("interrupt", "source=media_button code=${event.keyCode}")
-                                    stopTask()
+                                    interruptFrom("media_button", event.keyCode)
                                     return true
                                 }
                             }
                         }
                         return super.onMediaButtonEvent(mediaButtonIntent)
                     }
-                })
+
+                    override fun onPause() = interruptFrom("media_pause")
+                    override fun onStop() = interruptFrom("media_stop")
+                    override fun onPlay() = interruptFrom("media_play")
+                    override fun onSkipToNext() = interruptFrom("media_next")
+                }, mainHandler)
                 isActive = true
             }
             activeMediaSession = session
@@ -939,12 +962,18 @@ class MayaService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if ((event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_HEADSETHOOK) &&
+        val isInterruptKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            event.keyCode == KeyEvent.KEYCODE_HEADSETHOOK ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_STOP
+        if (isInterruptKey &&
             event.action == KeyEvent.ACTION_DOWN &&
             (running.get() || recording.get() || transcribing.get() || overlay?.isConfirmPending() == true || audioIO.isPlaying() || activeStreamTts != null)
         ) {
             RawLog.log("interrupt", "source=key code=${event.keyCode}")
             stopTask()
+            if (event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return true
         }
         return super.onKeyEvent(event)
     }

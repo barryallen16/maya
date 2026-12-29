@@ -22,6 +22,13 @@ internal fun isMayaAccessibilityEnabled(context: Context): Boolean {
 }
 
 private fun invokeServiceListen(service: MayaService, source: String) {
+    if ((source == "voice_command" || source == "assist") &&
+        (service.running.get() || service.transcribing.get() || service.audioIO.isPlaying() || service.activeStreamTts != null || service.overlay?.isConfirmPending() == true)
+    ) {
+        RawLog.log("interrupt", "source=assist_toggle")
+        service.stopTask()
+        return
+    }
     val started = service.listenIfIdle()
     if (started && (source == "voice_command" || source == "assist") && service.recording.get()) {
         service.audioIO.warmBtMic(
