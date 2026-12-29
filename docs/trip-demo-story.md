@@ -32,9 +32,9 @@ This scenario tests Maya end to end across 5 Indian languages plus English, with
 6. Cousin 1 offers a car drop (Cousin 1, Kannada): Cousin 1 says in Kannada "why book Rapido, I will drop you in my car."
    Because no ride was booked, Maya skips booking with nothing to cancel.
 7. Distance and ETA to metro parking (Cousin 1, Kannada): Cousin 1 asks how far Koyambedu metro parking is from Prajwal Vaigai (Home) and how long it takes; Maya reads distance and ETA from Google Maps.
-8. Metro ticket request (Cousin 2, Malayalam): after reaching Koyambedu metro, Cousin 2 asks in Malayalam for a Chennai Metro ticket from Koyambedu to Chennai Central.
+8. Car ride song request (User, Tamil/English): while riding in the car to the metro, ask Maya to play "Imagino Romancephilia" (verify spelling and exact track match before playing).
+9. Metro ticket request (Cousin 2, Malayalam): after reaching Koyambedu metro, Cousin 2 asks in Malayalam for a Chennai Metro ticket from Koyambedu to Chennai Central.
    Maya advances up to the checkout preview and stops before payment.
-9. Car ride song request (User, Tamil/English): while riding in the car, ask Maya to play "Imagino Romancephilia" (verify spelling and exact track match before playing).
 
 ## Voice & Demo Execution Plan
 
