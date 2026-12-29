@@ -49,7 +49,13 @@ internal fun MayaService.precachePhrases() {
         val client = SarvamClient(apiKey = apiKey)
         var cached = 0
         for ((lang, key, text) in tasks) {
-            val bytes = runCatching { client.synthesize(text, languageCode = lang.code, speaker = speakerChoice.first) }.getOrNull() ?: continue
+            val bytes = runCatching {
+                if (speakerChoice.second == "custom") {
+                    client.synthesizeClone(text, languageCode = lang.code, voiceId = speakerChoice.first)
+                } else {
+                    client.synthesize(text, languageCode = lang.code, speaker = speakerChoice.first)
+                }
+            }.getOrNull() ?: continue
             if (bytes.size > 44) {
                 runCatching { phraseCacheFile(key, text, 1.0, lang).writeBytes(bytes) }.onSuccess { cached++ }
             }
@@ -68,7 +74,8 @@ internal fun MayaService.resolveSpeakerChoice(): Pair<String, String> {
 
 internal fun MayaService.phraseCacheFile(key: String, clean: String, pace: Double, lang: ReplyLanguage): File {
     val (speaker, mode) = resolveSpeakerChoice()
-    val phraseHash = Integer.toHexString("$clean|$pace|${lang.code}|$mode|$speaker".hashCode())
+    val cacheMode = if (mode == "custom") "clone_v2" else mode
+    val phraseHash = Integer.toHexString("$clean|$pace|${lang.code}|$cacheMode|$speaker".hashCode())
     return File(cacheDir, "maya_cue_${key}_$phraseHash.wav")
 }
 
@@ -148,7 +155,11 @@ internal fun MayaService.precacheWakeCue(lang: ReplyLanguage = currentLanguage()
             val cacheFile = wakeCueFile(text, lang)
             if (cacheFile.exists() && cacheFile.length() > 44L) return@runCatching
             val (speaker, _) = resolveSpeakerChoice()
-            val bytes = client.synthesize(text, languageCode = lang.code, speaker = speaker, pace = CONFIRM_TTS_PACE)
+            val bytes = if (SecretStore.hasVoiceId(this)) {
+                client.synthesizeClone(text, languageCode = lang.code, voiceId = speaker)
+            } else {
+                client.synthesize(text, languageCode = lang.code, speaker = speaker, pace = CONFIRM_TTS_PACE)
+            }
             if (bytes.isNotEmpty()) {
                 cacheFile.writeBytes(bytes)
                 RawLog.log("wake_cue", "cached=true bytes=${bytes.size}")
@@ -689,17 +700,21 @@ internal fun MayaService.speakPhrase(
         val wait = 80L - (System.currentTimeMillis() - lastMicEndedAtMs)
         if (wait > 0L) runCatching { Thread.sleep(wait) }
     }
+    var shownSpeaking = false
     fun showSpeakingOverlay() {
         if (waitForCompletion) {
+            shownSpeaking = true
             overlay?.showStatus(MayaUiState.SPEAKING, "Speaking · Tap to stop", clean.take(60))
             activateInterruptSession()
         }
     }
     if (cacheHit) showSpeakingOverlay()
+    val isCustomVoice = speakerTag == "custom"
     RawLog.log("tts_req", "chars=${clean.length} cacheKey=$effectiveCacheKey cacheHit=$cacheHit wait=$waitForCompletion lang=${lang.code} speaker=$speakerTag pace=$pace btOut=$btOut preRollMs=$preRollMs text=\"$clean\"")
     val focusReq = AudioIO.requestSpeechFocus(this)
     var focusTransferredToAsync = false
     try {
+        var usedFallbackSpeaker = false
         if (bytes == null && apiKey.isNotEmpty() && !isSpeechAborted(expectedSeq, stopIf)) {
             val tts = StreamingTts(apiKey = apiKey, onLog = { RawLog.log("tts_stream", it) })
             activeStreamTts = tts
@@ -710,13 +725,15 @@ internal fun MayaService.speakPhrase(
                     speaker = speaker,
                     pace = pace,
                     btPreRollMs = preRollMs,
+                    useCloneEndpoint = isCustomVoice,
                     isCancelled = { isSpeechAborted(expectedSeq, stopIf) },
                     beforeFirstAudio = {
                         audioIO.stopPlayback()
                         showSpeakingOverlay()
                     },
                 )
-                if (firstTry.pcm == null && !firstTry.startedAudio && speakerTag == "custom" && !isSpeechAborted(expectedSeq, stopIf)) {
+                if (firstTry.pcm == null && !firstTry.startedAudio && isCustomVoice && !isSpeechAborted(expectedSeq, stopIf)) {
+                    usedFallbackSpeaker = true
                     RawLog.log("tts_stream", "retry=default_speaker lang=${lang.code}")
                     tts.speak(
                         clean,
@@ -724,6 +741,7 @@ internal fun MayaService.speakPhrase(
                         speaker = fallbackSpeaker,
                         pace = pace,
                         btPreRollMs = preRollMs,
+                        useCloneEndpoint = false,
                         isCancelled = { isSpeechAborted(expectedSeq, stopIf) },
                         beforeFirstAudio = {
                             audioIO.stopPlayback()
@@ -741,9 +759,10 @@ internal fun MayaService.speakPhrase(
             }
             val pcm = streamed?.pcm
             if (pcm != null && pcm.isNotEmpty()) {
-                pushModelTrace("bulbul:v4 stream ${streamed.firstAudioMs}ms")
-                if (cacheFile != null) runCatching { cacheFile.writeBytes(AudioIO.wrapWav(pcm, streamed.sampleRate, 1, 16)) }
-                RawLog.log("tts_play", "ok=true stream=true firstMs=${streamed.firstAudioMs} bytes=${pcm.size} chars=${clean.length} btOut=$btOut focus=${focusReq != null}")
+                val label = if (isCustomVoice && !usedFallbackSpeaker) "clone" else "bulbul:v4"
+                pushModelTrace("$label stream ${streamed.firstAudioMs}ms")
+                if (cacheFile != null && !usedFallbackSpeaker) runCatching { cacheFile.writeBytes(AudioIO.wrapWav(pcm, streamed.sampleRate, 1, 16)) }
+                RawLog.log("tts_play", "ok=true stream=true firstMs=${streamed.firstAudioMs} bytes=${pcm.size} chars=${clean.length} btOut=$btOut focus=${focusReq != null} mode=$label")
                 return true
             }
             if (isSpeechAborted(expectedSeq, stopIf)) {
@@ -754,12 +773,25 @@ internal fun MayaService.speakPhrase(
             activeSpeechClient = ttsClient
             val ttsStart = System.currentTimeMillis()
             bytes = try {
-                try {
-                    ttsClient.synthesize(clean, languageCode = lang.code, speaker = speaker, pace = pace)
-                } catch (err: SarvamException) {
-                    if (err.statusCode != 400 || (speaker == SarvamClient.DEFAULT_SPEAKER && speakerTag != "custom") || isSpeechAborted(expectedSeq, stopIf)) throw err
-                    RawLog.log("tts_err", "status=400 retry=default_speaker lang=${lang.code}")
-                    ttsClient.synthesize(clean, languageCode = lang.code, speaker = fallbackSpeaker, pace = pace)
+                if (isCustomVoice) {
+                    try {
+                        usedFallbackSpeaker = false
+                        ttsClient.synthesizeClone(clean, languageCode = lang.code, voiceId = speaker)
+                    } catch (err: Exception) {
+                        if (isSpeechAborted(expectedSeq, stopIf)) throw err
+                        usedFallbackSpeaker = true
+                        RawLog.log("tts_err", "clone_failed type=${err.javaClass.simpleName} retry=default_speaker lang=${lang.code}")
+                        ttsClient.synthesize(clean, languageCode = lang.code, speaker = fallbackSpeaker, pace = pace)
+                    }
+                } else {
+                    try {
+                        ttsClient.synthesize(clean, languageCode = lang.code, speaker = speaker, pace = pace)
+                    } catch (err: SarvamException) {
+                        if (err.statusCode != 400 || speaker == SarvamClient.DEFAULT_SPEAKER || isSpeechAborted(expectedSeq, stopIf)) throw err
+                        usedFallbackSpeaker = true
+                        RawLog.log("tts_err", "status=400 retry=default_speaker lang=${lang.code}")
+                        ttsClient.synthesize(clean, languageCode = lang.code, speaker = fallbackSpeaker, pace = pace)
+                    }
                 }
             } catch (err: Exception) {
                 if (!isSpeechAborted(expectedSeq, stopIf)) {
@@ -770,13 +802,14 @@ internal fun MayaService.speakPhrase(
                 if (activeSpeechClient === ttsClient) activeSpeechClient = null
             }
             val ttsMs = System.currentTimeMillis() - ttsStart
-            if (bytes != null && bytes.isNotEmpty()) pushModelTrace("bulbul:v4 ${ttsMs}ms")
-            RawLog.log("tts_synth", "ms=$ttsMs bytes=${bytes?.size ?: 0} chars=${clean.length}")
-            if (bytes != null && bytes.isNotEmpty() && cacheFile != null) {
+            val label = if (isCustomVoice && !usedFallbackSpeaker) "clone" else "bulbul:v4"
+            if (bytes != null && bytes.isNotEmpty()) pushModelTrace("$label ${ttsMs}ms")
+            RawLog.log("tts_synth", "ms=$ttsMs bytes=${bytes?.size ?: 0} chars=${clean.length} mode=$label")
+            if (bytes != null && bytes.isNotEmpty() && cacheFile != null && !usedFallbackSpeaker) {
                 runCatching { cacheFile.writeBytes(bytes) }
             }
         } else if (cacheHit) {
-            pushModelTrace("bulbul:v4 cached")
+            pushModelTrace(if (isCustomVoice) "clone cached" else "bulbul:v4 cached")
         }
         if (isSpeechAborted(expectedSeq, stopIf)) {
             RawLog.log("tts_play", "aborted chars=${clean.length}")
@@ -808,6 +841,9 @@ internal fun MayaService.speakPhrase(
         }
         return played
     } finally {
+        if (shownSpeaking && !isSpeechAborted(expectedSeq, stopIf)) {
+            overlay?.clearModelTrace()
+        }
         if (!focusTransferredToAsync) AudioIO.abandonSpeechFocus(this, focusReq)
     }
 }

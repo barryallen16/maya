@@ -8,6 +8,7 @@ import app.maya.agent.sarvam.SarvamClient
 import app.maya.agent.sarvam.SarvamEndpoint
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -72,6 +73,7 @@ class StreamingTts(
         speaker: String? = SarvamClient.DEFAULT_SPEAKER,
         pace: Double = 1.0,
         btPreRollMs: Int = 0,
+        useCloneEndpoint: Boolean = false,
         isCancelled: () -> Boolean = { false },
         beforeFirstAudio: () -> Unit = {},
     ): Result {
@@ -80,11 +82,25 @@ class StreamingTts(
         fun result(pcm: ByteArray?, rate: Int, started: Boolean, firstMs: Long) = Result(pcm, rate, started, firstMs)
         if (aborted()) return result(null, SAMPLE_RATE, false, -1)
 
-        val request = Request.Builder()
-            .url("$baseUrl/text-to-speech/stream")
-            .header("api-subscription-key", apiKey)
-            .post(buildPayload(text, languageCode, speaker, pace, SAMPLE_RATE).toString().toRequestBody(JSON_MEDIA))
-            .build()
+        val request = if (useCloneEndpoint && !speaker.isNullOrBlank()) {
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("voice_id", speaker)
+                .addFormDataPart("text", text)
+                .addFormDataPart("language_code", languageCode)
+                .build()
+            Request.Builder()
+                .url("$baseUrl/voices/clone/stream")
+                .header("api-subscription-key", apiKey)
+                .post(body)
+                .build()
+        } else {
+            Request.Builder()
+                .url("$baseUrl/text-to-speech/stream")
+                .header("api-subscription-key", apiKey)
+                .post(buildPayload(text, languageCode, speaker, pace, SAMPLE_RATE).toString().toRequestBody(JSON_MEDIA))
+                .build()
+        }
         val c = http.newCall(request)
         call = c
         val timedOut = AtomicBoolean(false)
