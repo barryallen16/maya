@@ -523,7 +523,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                     rewritten.add(
                         PlanStep.UiTask(
                             goal = "open the Instamart tab, check delivery address, search for ${s.query}, add item, open cart, apply best coupon, select COD if available, and read address, ETA, discount, and final total without placing the order",
-                            app = null,
+                            app = DeepLinks.SWIGGY,
                             hint = "tap the 'Instamart' tab first, never search in Swiggy Food",
                         ),
                     )
@@ -540,7 +540,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                     rewritten.add(
                         PlanStep.UiTask(
                             goal = "open the Instamart tab, check delivery address, search for ${s.goal}, add item, open cart, apply best coupon, select COD if available, and read address, ETA, discount, and final total without placing the order",
-                            app = null,
+                            app = DeepLinks.SWIGGY,
                             hint = "tap the 'Instamart' tab first, never search in Swiggy Food",
                         ),
                     )

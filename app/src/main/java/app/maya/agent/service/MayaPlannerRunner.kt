@@ -615,6 +615,7 @@ private val MAPS_CHROME_LABELS = setOf(
     "more filters", "list view", "map view", "re-center", "layers", "back", "clear",
     "close", "relevance", "distance", "sort", "sort by", "price", "rating", "nearest",
     "best match", "menu", "voice search", "navigate up", "header", "results", "map", "list", "google",
+    "services", "wheelchair-accessible entrance", "wheelchair accessible entrance", "overview", "reviews", "photos", "about",
 )
 
 private fun extractMapPlaces(rawLabels: List<String>, query: String = ""): List<String> {
@@ -627,6 +628,8 @@ private fun extractMapPlaces(rawLabels: List<String>, query: String = ""): List<
                 low !in MAPS_CHROME_LABELS &&
                 (normQuery.isEmpty() || low != normQuery) &&
                 !label.startsWith("search ", ignoreCase = true) &&
+                !label.startsWith("directions", ignoreCase = true) &&
+                !label.contains("wheelchair", ignoreCase = true) &&
                 !label.equals("google maps", ignoreCase = true) &&
                 !label.all { it.isDigit() || it == '.' || it == ',' || it == ':' }
         }
