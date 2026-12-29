@@ -151,7 +151,7 @@ internal const val ACTION_MAX_TOKENS = 160
 internal const val CONFIRM_TTS_PACE = 1.0
 internal const val WAKE_CUE_KEY = "wake_ack"
 internal const val WAKE_CUE_TEXT = "சொல்லுங்க?"
-internal const val MIC_CHANNEL_ID = "maya_mic"
+internal const val MIC_CHANNEL_ID = "maya_mic_quiet"
 internal const val MIC_NOTIFICATION_ID = 1001
 internal const val VISION_MAX_WIDTH = 720
 internal const val VISION_JPEG_QUALITY = 75
@@ -379,12 +379,13 @@ class MayaService : AccessibilityService() {
         )
         val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
         val borderless = prefs.getBoolean(MainActivity.KEY_MASCOT_BORDERLESS, false)
+        val onLeft = prefs.getBoolean(MainActivity.KEY_MASCOT_LEFT, true)
         overlay = OverlayController(this).also { ctrl ->
             ctrl.onStatusPillTap = {
                 RawLog.log("interrupt", "source=status_pill")
                 stopTask()
             }
-            ctrl.showMascot(initialBorderless = borderless) { onMascotTapped() }
+            ctrl.showMascot(initialBorderless = borderless, initialOnLeft = onLeft) { onMascotTapped() }
         }
         wakeEnabled = prefs.getBoolean(MainActivity.KEY_WAKE_WORD, false)
         if (wakeEnabled) startWakeWordIfPermitted()
@@ -394,6 +395,10 @@ class MayaService : AccessibilityService() {
 
     fun setMascotBorderless(borderless: Boolean) {
         overlay?.setBorderless(borderless)
+    }
+
+    fun setMascotSide(onLeft: Boolean) {
+        overlay?.setMascotSide(onLeft)
     }
 
     fun setWakeWordEnabled(enabled: Boolean) {
@@ -410,10 +415,11 @@ class MayaService : AccessibilityService() {
     internal fun startMicForeground() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        runCatching { nm.deleteNotificationChannel("maya_mic") }
         val channel = NotificationChannel(
             MIC_CHANNEL_ID,
-            "Maya Listening",
-            NotificationManager.IMPORTANCE_LOW,
+            "Maya Background",
+            NotificationManager.IMPORTANCE_MIN,
         ).apply {
             setShowBadge(false)
             setSound(null, null)
@@ -422,8 +428,10 @@ class MayaService : AccessibilityService() {
         nm.createNotificationChannel(channel)
         val notification = Notification.Builder(this, MIC_CHANNEL_ID)
             .setContentTitle("Maya")
-            .setContentText("Listening for Hey Maya")
+            .setContentText("Ready")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setPriority(Notification.PRIORITY_MIN)
+            .setVisibility(Notification.VISIBILITY_SECRET)
             .setOngoing(true)
             .build()
         runCatching {

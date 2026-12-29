@@ -126,6 +126,7 @@ class MainActivity : Activity() {
     private var chimeToggleBtn: Button? = null
     private var wakeToggleBtn: Button? = null
     private var borderToggleBtn: Button? = null
+    private var mascotSideToggleBtn: Button? = null
     private var localMemoryStore: app.maya.agent.memory.MayaMemoryStore? = null
 
     private fun memoryStoreForUi(): app.maya.agent.memory.MayaMemoryStore {
@@ -751,6 +752,26 @@ class MainActivity : Activity() {
         borderRow.addView(borderToggleBtn)
         voiceCard.addView(borderRow)
 
+        val sideRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(MayaTokens.SPACE_2), 0, dp(MayaTokens.SPACE_3))
+        }
+        sideRow.addView(bodyText("Mascot starting side", colorCream, true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(MayaTokens.SPACE_3)
+            }
+        })
+        val onLeftNow = prefs.getBoolean(KEY_MASCOT_LEFT, true)
+        mascotSideToggleBtn = styledPillButton(if (onLeftNow) "Left" else "Right", colorSurfaceHi, colorCream, colorAccent, 0, fullWidth = false, minWidthDp = 80) {
+            val nextLeft = !prefs.getBoolean(KEY_MASCOT_LEFT, true)
+            prefs.edit().putBoolean(KEY_MASCOT_LEFT, nextLeft).apply()
+            MayaService.instance?.setMascotSide(nextLeft)
+            refreshStatus()
+        }
+        sideRow.addView(mascotSideToggleBtn)
+        voiceCard.addView(sideRow)
+
         settingsLangButton = styledPillButton(
             "Reply language: " + languageLabel(prefs.getString(KEY_REPLY_LANGUAGE, ReplyLanguages.AUTO).orEmpty()),
             colorSurfaceHi,
@@ -1012,6 +1033,7 @@ class MainActivity : Activity() {
         val wakeOn = prefs.getBoolean(KEY_WAKE_WORD, false)
         val useVoiceCue = prefs.getBoolean(KEY_VOICE_WAKE_CUE, false)
         val borderless = prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
+        val mascotOnLeft = prefs.getBoolean(KEY_MASCOT_LEFT, true)
         val langPref = prefs.getString(KEY_REPLY_LANGUAGE, ReplyLanguages.AUTO).orEmpty()
 
         val doneCount = listOf(hasKey, hasA11y, hasMic).count { it }
@@ -1079,6 +1101,10 @@ class MainActivity : Activity() {
         wakeToggleBtn?.let { applyToggleAppearance(it, "Hey Maya wake word", wakeOn) }
         chimeToggleBtn?.let { applyToggleAppearance(it, "Fast wake chime", !useVoiceCue) }
         borderToggleBtn?.let { applyToggleAppearance(it, "Mascot white border", !borderless) }
+        mascotSideToggleBtn?.let { btn ->
+            btn.text = if (mascotOnLeft) "Left" else "Right"
+            btn.contentDescription = "Mascot starting side: ${btn.text}"
+        }
         settingsLangButton.text = "Reply language: " + languageLabel(langPref)
         stylePermButton(settingsAssistantBtn, hasAssistantDefault, "Maya is default assistant", "Make Maya my assistant")
 
@@ -2315,6 +2341,7 @@ class MainActivity : Activity() {
         const val KEY_API = "sarvam_api_key"
         const val KEY_TRUSTED_CONTACTS = "trusted_contacts"
         const val KEY_MASCOT_BORDERLESS = "mascot_borderless"
+        const val KEY_MASCOT_LEFT = "mascot_left"
         const val KEY_WAKE_WORD = "wake_word_enabled"
         const val KEY_VOICE_WAKE_CUE = "voice_wake_cue"
         const val KEY_EXTRA_SENSITIVE_APPS = "extra_sensitive_apps"
