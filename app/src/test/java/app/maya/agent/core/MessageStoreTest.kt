@@ -105,4 +105,34 @@ class MessageStoreTest {
         assertTrue(lines[2].contains("voice message"))
         assertTrue(lines[3].contains("photo"))
     }
+
+    @Test
+    fun classifiesPromoSmsInTamilHindiTeluguAndEnglish() {
+        val en = IncomingMessage("k1", "com.android.mms", "Jio", "Mega annual plan Rs.3999 unlimited 5G recharge offer!", now)
+        val ta = IncomingMessage("k2", "com.google.android.apps.messaging", "Airtel", "உங்கள் வருடாந்திர பிளான் அன்லிமிடெட் ஆஃபர் ரீசார்ஜ்", now)
+        val hi = IncomingMessage("k3", "com.android.mms", "Vi", "अनलिमिटेड कॉल और रिचार्ज ऑफर आज ही", now)
+        val te = IncomingMessage("k4", "com.samsung.android.messaging", "Jio", "అన్లిమిటెడ్ డేటా రీఛార్జ్ ఆఫర్ అందుబాటులో ఉంది", now)
+        val normalSms = IncomingMessage("k5", "com.android.mms", "Amma", "Reach home by 8 pm", now)
+        val waPromo = IncomingMessage("k6", "com.whatsapp", "Vikram", "Good recharge offer on Jio today", now)
+        assertEquals(MessageKind.PROMO_SMS, MessageStore.classify(en))
+        assertEquals(MessageKind.PROMO_SMS, MessageStore.classify(ta))
+        assertEquals(MessageKind.PROMO_SMS, MessageStore.classify(hi))
+        assertEquals(MessageKind.PROMO_SMS, MessageStore.classify(te))
+        assertEquals(MessageKind.TEXT, MessageStore.classify(normalSms))
+        assertEquals(MessageKind.TEXT, MessageStore.classify(waPromo))
+    }
+
+    @Test
+    fun classifiesVoiceNotesAndPhotosAccurately() {
+        assertEquals(MessageKind.VOICE_NOTE, MessageStore.classify(msg("Vikram", "Voice message (0:14)")))
+        assertEquals(MessageKind.VOICE_NOTE, MessageStore.classify(msg("Vikram", "🎤 Voice note")))
+        assertEquals(MessageKind.VOICE_NOTE, MessageStore.classify(msg("Vikram", "Audio message (1:02)")))
+        assertEquals(MessageKind.PHOTO, MessageStore.classify(msg("Amma", "📷 Photo")))
+        assertEquals(MessageKind.PHOTO, MessageStore.classify(msg("Amma", "Image")))
+        assertEquals(MessageKind.PHOTO, MessageStore.classify(msg("Amma", "Picture (2)")))
+        assertEquals(MessageKind.PHOTO, MessageStore.classify(msg("Amma", "Sticker")))
+        assertEquals(MessageKind.PHOTO, MessageStore.classify(msg("Amma", "GIF")))
+        assertEquals(MessageKind.TEXT, MessageStore.classify(msg("Amma", "Look at this photo from yesterday")))
+        assertEquals(MessageKind.TEXT, MessageStore.classify(msg("Vikram", "Will send a voice message later")))
+    }
 }

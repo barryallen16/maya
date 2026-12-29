@@ -843,9 +843,132 @@ internal fun MayaService.readMessagesAloud(sender: String?, apiKey: String): Boo
     val messages = MessageListener.store.recent(sender)
     RawLog.log("messages", "read count=${messages.size} filtered=${sender != null}")
     val lang = turnLanguage
-    for (line in MessageStore.spokenLines(messages, lang = lang)) {
+    if (messages.isEmpty()) {
+        val line = MessageStore.noMessages(lang)
+        speakBlocking(apiKey, line, localize = line == MessageStore.NO_MESSAGES)
+        return true
+    }
+    if (messages.size > 1) {
+        val intro = when (lang) {
+            ReplyLanguages.TAMIL -> "${messages.size} messages இருக்கு."
+            ReplyLanguages.HINDI -> "${messages.size} messages हैं।"
+            else -> "${messages.size} messages."
+        }
+        speakBlocking(apiKey, intro, localize = false)
+    }
+    val client = activeClient
+    val exec = executor
+    fun openMessageApp(pkg: String): Boolean {
+        val launch = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val deadline = System.currentTimeMillis() + LINK_FOREGROUND_MS
+        while (System.currentTimeMillis() < deadline && !stopped.get()) {
+            Thread.sleep(150L)
+            val root = rootInActiveWindow ?: continue
+            val fg = root.packageName?.toString().orEmpty()
+            if (fg == "android") {
+                if (pkg == WHATSAPP_PKG && pickExactWhatsAppFromChooser(root)) Thread.sleep(300L)
+                continue
+            }
+            if (fg == pkg) {
+                Thread.sleep(PLAN_SETTLE_MS)
+                return true
+            }
+        }
+        return false
+    }
+    val metrics = resources.displayMetrics
+    fun followUpRuntime(actionExec: ActionExecutor, sarvam: SarvamClient): app.maya.agent.core.AgentRuntime =
+        object : app.maya.agent.core.AgentRuntime {
+            private var liveNodes: Map<Int, android.view.accessibility.AccessibilityNodeInfo> = emptyMap()
+            override fun captureTree(): app.maya.agent.core.ScreenTree {
+                val prev = liveNodes.values.toList()
+                val captured = actionExec.captureScreen()
+                liveNodes = captured.liveNodes
+                actionExec.recycleLiveNodes(prev)
+                return captured.tree
+            }
+            override fun askModel(systemPrompt: String, userPrompt: String): String =
+                sarvam.chat(systemPrompt, userPrompt, model = SarvamClient.MODEL_CONVERSATIONS, disableReasoning = true, jsonMode = true)
+            override fun askVision(systemPrompt: String, userPrompt: String): String? {
+                if (actionExec.isForegroundSensitive()) return null
+                val jpeg = captureScreenshotJpeg() ?: return null
+                return runCatching { sarvam.chatWithScreenshot(systemPrompt, userPrompt, jpeg) }.getOrNull()
+            }
+            override fun scoreRisk(tree: app.maya.agent.core.ScreenTree, action: Action, target: app.maya.agent.core.TargetInfo?): Double? = null
+            override fun confirm(prompt: String): Boolean = false
+            override fun execute(action: Action, snapshot: app.maya.agent.core.ScreenNode?): Boolean =
+                actionExec.execute(
+                    action = action,
+                    snapshot = snapshot,
+                    liveNode = snapshot?.let { liveNodes[it.id] },
+                    screenWidth = metrics.widthPixels,
+                    screenHeight = metrics.heightPixels,
+                )
+            override fun isStopped(): Boolean = stopped.get()
+        }
+    for (m in messages.reversed()) {
         if (stopped.get()) break
-        // Message text is read exactly as it was written; only "no new messages" is Maya's own line.
+        val line = MessageStore.spokenLines(listOf(m), lang = lang).first()
+        val kind = MessageStore.classify(m)
+        if ((kind == app.maya.agent.core.MessageKind.VOICE_NOTE || kind == app.maya.agent.core.MessageKind.PHOTO) &&
+            client != null && exec != null
+        ) {
+            if (!askYesNo(line, client, apiKey, overlay)) continue
+            if (stopped.get()) break
+            if (!openMessageApp(m.app)) {
+                RawLog.log("messages", "followup_open_failed pkg=${m.app} kind=$kind")
+                speakBlocking(apiKey, "அது முடியல.", cacheKey = "step_failed", fallbackTone = AudioIO.Tone.ERROR)
+                continue
+            }
+            if (kind == app.maya.agent.core.MessageKind.VOICE_NOTE) {
+                val res = app.maya.agent.core.AgentLoop(
+                    runtime = followUpRuntime(exec, client),
+                    playbooks = app.maya.agent.core.Playbooks.load(this),
+                    maxSteps = 5,
+                    screenWidth = metrics.widthPixels,
+                    screenHeight = metrics.heightPixels,
+                    settleMs = 350L,
+                    onEvent = { RawLog.log("msg_voice", it) },
+                ).run("open the chat with ${m.sender} and tap Play on the latest voice message, then reply done Playing")
+                RawLog.log("messages", "voice_note status=${res.status} steps=${res.steps}")
+            } else {
+                val res = app.maya.agent.core.AgentLoop(
+                    runtime = followUpRuntime(exec, client),
+                    playbooks = app.maya.agent.core.Playbooks.load(this),
+                    maxSteps = 4,
+                    screenWidth = metrics.widthPixels,
+                    screenHeight = metrics.heightPixels,
+                    settleMs = 350L,
+                    onEvent = { RawLog.log("msg_photo", it) },
+                ).run("open the chat with ${m.sender} and tap the latest photo to view it, then reply done")
+                RawLog.log("messages", "photo_open status=${res.status} steps=${res.steps}")
+                if (stopped.get()) break
+                if (exec.isForegroundSensitive()) {
+                    RawLog.log("messages", "photo_blocked reason=sensitive_screen")
+                    continue
+                }
+                val jpeg = captureScreenshotJpeg()
+                if (jpeg == null) {
+                    RawLog.log("messages", "photo_describe failed=no_screenshot")
+                    speakBlocking(apiKey, "அது முடியல.", cacheKey = "step_failed", fallbackTone = AudioIO.Tone.ERROR)
+                    continue
+                }
+                val desc = runCatching {
+                    client.chatWithScreenshot(
+                        "Describe phone photos concisely for an eyes-free listener.",
+                        "Describe the photo just received in this chat in 1-2 short natural sentences. Do not read UI buttons or private phone numbers.",
+                        jpeg,
+                    )
+                }.onFailure {
+                    RawLog.log("messages", "photo_describe error=${it.javaClass.simpleName}")
+                }.getOrNull()?.trim().orEmpty()
+                if (desc.isNotBlank()) {
+                    speakBlocking(apiKey, desc, localize = false)
+                }
+            }
+            continue
+        }
         speakBlocking(apiKey, line, localize = line == MessageStore.NO_MESSAGES)
     }
     return true
