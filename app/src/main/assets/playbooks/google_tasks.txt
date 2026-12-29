@@ -4,6 +4,8 @@ words: tasks, checklist, packing, todo, to do
 packages: com.google.android.apps.tasks
 - Read visible task items clearly aloud in at most two short sentences.
 - If a list tab like "new list, X active tasks" gives NO_CHANGE when tapped, it is already selected - stop tapping it and read the screen or reply done.
+- To read or edit a task's details, notes, deadline, reminder, repeat schedule, or subtasks, tap the task title row (NEVER the circular checkbox).
+- Inside task details, tap "Add details" for notes, "Add date/time" for due date, time, or Repeat (e.g. Daily / Weekly), and "Add subtasks" for subtasks.
 - Never check off an item until the user confirms they have it or finished it.
 - Tap the circular checkbox (#tasks_item_completed_check) next to the confirmed item only.
 - When creating a new task, once the new title appears in the task list, immediately reply done. Never tap #tasks_fab a second time.

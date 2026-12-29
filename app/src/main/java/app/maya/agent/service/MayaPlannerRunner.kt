@@ -416,7 +416,7 @@ internal fun MayaService.runPlan(
                 if (step.packageName == DeepLinks.MAPS && step.action == LinkAction.SEARCH) {
                     waitForPackage(DeepLinks.MAPS, 4_000L)
                     val tree = exec.captureScreen().tree
-                    val options = extractMapPlaces(tree.nodes.map { promptSafeLabel(it.label) })
+                    val options = extractMapPlaces(tree.nodes.map { promptSafeLabel(it.label) }, step.query)
                     if (options.isNotEmpty()) {
                         val numbered = options.mapIndexed { idx, place -> "${idx + 1}) $place" }.joinToString(", ")
                         val spoken = "Found: $numbered. Which one should I navigate to?"
@@ -612,14 +612,19 @@ private val MAPS_CHROME_LABELS = setOf(
     "explore", "go", "saved", "contribute", "updates", "search here", "directions",
     "start", "call", "save", "share", "filters", "open now", "top rated", "you",
     "more filters", "list view", "map view", "re-center", "layers", "back", "clear",
+    "close", "relevance", "distance", "sort", "sort by", "price", "rating", "nearest",
+    "best match", "menu", "voice search", "navigate up",
 )
 
-private fun extractMapPlaces(rawLabels: List<String>): List<String> {
+private fun extractMapPlaces(rawLabels: List<String>, query: String = ""): List<String> {
+    val normQuery = query.trim().lowercase()
     val cleaned = rawLabels
         .map { it.trim().replace(Regex("\\s+"), " ") }
         .filter { label ->
+            val low = label.lowercase()
             label.length in 3..80 &&
-                label.lowercase() !in MAPS_CHROME_LABELS &&
+                low !in MAPS_CHROME_LABELS &&
+                (normQuery.isEmpty() || low != normQuery) &&
                 !label.startsWith("search ", ignoreCase = true) &&
                 !label.equals("google maps", ignoreCase = true) &&
                 !label.all { it.isDigit() || it == '.' || it == ',' || it == ':' }

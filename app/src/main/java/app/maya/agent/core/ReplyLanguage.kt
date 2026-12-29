@@ -46,7 +46,7 @@ object ReplyLanguages {
     val DEFAULT: ReplyLanguage = TAMIL
 
     /** Languages allowed during automatic detection (explicitly pinned settings still allow all 11). */
-    val DEFAULT_AUTO_LANGUAGES: Set<ReplyLanguage> = setOf(TAMIL, ENGLISH, HINDI)
+    val DEFAULT_AUTO_LANGUAGES: Set<ReplyLanguage> = setOf(TAMIL, ENGLISH, HINDI, TELUGU)
 
     /** Languages whose replies are written out in [Phrases]; the others are translated by Mayura. */
     val WRITTEN: Set<ReplyLanguage> = setOf(TAMIL, ENGLISH, HINDI)

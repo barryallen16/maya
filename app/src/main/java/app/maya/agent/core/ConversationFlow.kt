@@ -87,7 +87,7 @@ object ConversationFlow {
     )
 
     private val SHOPPING_DISALLOWED_WORDS = Regex(
-        "\\b(call|dial|message|msg|whatsapp|text|reply|alarm|timer|remind|reminder|navigate|route|directions|open|launch|play|pause|stop|volume|mute|torch|settings|weather|time|date|read|check|search|find|youtube|spotify|rapido|uber|maps|chrome|gmail|telegram|instagram|tasks)\\b",
+        "\\b(call|dial|message|msg|whatsapp|text|reply|alarm|timer|remind|reminder|navigate|route|directions|open|launch|play|pause|stop|volume|mute|torch|settings|weather|time|date|read|check|search|find|youtube|spotify|rapido|uber|maps|chrome|gmail|telegram|instagram|tasks?|notes?|calendar|todo)\\b|google\\s*tasks?",
         RegexOption.IGNORE_CASE,
     )
 
