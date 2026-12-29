@@ -637,9 +637,23 @@ internal fun MayaService.performDeviceStep(step: PlanStep): Boolean {
             val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
             val music = android.media.AudioManager.STREAM_MUSIC
             val ui = android.media.AudioManager.FLAG_SHOW_UI
-            if (step.percent != null) {
+            if (AudioIO.isBtOutputActive(this)) {
+                audioIO.awaitBtTeardown()
+                val deadline = System.currentTimeMillis() + 600L
+                while (am.mode != android.media.AudioManager.MODE_NORMAL && System.currentTimeMillis() < deadline) {
+                    runCatching { Thread.sleep(40L) }
+                }
+                runCatching { Thread.sleep(150L) }
+            }
+            val before = am.getStreamVolume(music)
+            val max = am.getStreamMaxVolume(music)
+            val target = if (step.percent != null) {
                 val pct = step.percent.coerceIn(0, 100)
-                val target = kotlin.math.round(am.getStreamMaxVolume(music) * pct / 100.0).toInt()
+                kotlin.math.round(max * pct / 100.0).toInt()
+            } else {
+                null
+            }
+            if (target != null) {
                 am.setStreamVolume(music, target, ui)
             } else {
                 when (step.direction) {
@@ -647,9 +661,11 @@ internal fun MayaService.performDeviceStep(step: PlanStep): Boolean {
                     "down" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_LOWER, ui)
                     "mute" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_MUTE, ui)
                     "unmute" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_UNMUTE, ui)
-                    "max" -> am.setStreamVolume(music, am.getStreamMaxVolume(music), ui)
+                    "max" -> am.setStreamVolume(music, max, ui)
                 }
             }
+            val after = am.getStreamVolume(music)
+            RawLog.log("volume", "mode=${am.mode} before=$before after=$after max=$max target=$target pct=${step.percent} dir=${step.direction}")
             true
         }
         is PlanStep.Torch -> {

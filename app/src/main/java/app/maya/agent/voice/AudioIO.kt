@@ -80,7 +80,7 @@ class AudioIO {
         }
     }
 
-    private fun awaitBtTeardown() {
+    fun awaitBtTeardown() {
         val deadline = System.currentTimeMillis() + 500L
         synchronized(btLock) {
             while (btTeardownCount > 0) {
