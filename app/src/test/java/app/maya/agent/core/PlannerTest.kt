@@ -757,4 +757,15 @@ class PlannerPlainOpenTest {
         )
         assertTrue(prompt.contains("Current time: Tuesday, 29 Dec 2026, 6:48 PM"))
     }
+
+    @Test
+    fun convertsMapsSearchIntentToAppLinkAndDropsDuplicateMapsSteps() {
+        val raw = """{"steps":[{"tool":"navigate","place":"petrol bunk near me"},{"tool":"open_app","app":"com.google.android.apps.maps"},{"tool":"ui_task","goal":"search for the petrol bunk and show the results on the map","app":"com.google.android.apps.maps"}]}"""
+        val search = Planner.parse(raw, emptyList(), setOf(DeepLinks.MAPS), "search for petrol bunk near me on Google Maps")!!
+        assertEquals(listOf(PlanStep.AppLink(DeepLinks.MAPS, LinkAction.SEARCH, "petrol bunk near me")), search.steps)
+
+        val navRaw = """{"steps":[{"tool":"navigate","place":"CMBT metro"},{"tool":"open_app","app":"com.google.android.apps.maps"}]}"""
+        val nav = Planner.parse(navRaw, emptyList(), setOf(DeepLinks.MAPS), "navigate to CMBT metro")!!
+        assertEquals(listOf(PlanStep.Navigate("CMBT metro")), nav.steps)
+    }
 }

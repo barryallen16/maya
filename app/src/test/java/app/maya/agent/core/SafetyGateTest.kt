@@ -270,6 +270,12 @@ class SafetyGateTest {
     }
 
     @Test
+    fun matchesWhatsAppSelfChatHeaderWithYouSuffix() {
+        assertTrue(SafetyGate.matchesExpectedRecipient("Adhi Na(Self) (You)", "Adhi Na(Self)"))
+        assertEquals("Adhi Na(Self)", SafetyGate.extractWhatsAppHeaderTitle("Adhi Na(Self) (You)"))
+    }
+
+    @Test
     fun callScreenSendIsNeverAnAutoConfirmedMessage() {
         // "Send message" on an in-call screen rejects the call; a trusted caller must not skip the yes.
         val inCallSend = TargetInfo(packageName = "com.android.incallui", label = "Send", activeContact = "Amma")

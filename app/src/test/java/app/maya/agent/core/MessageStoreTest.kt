@@ -83,11 +83,26 @@ class MessageStoreTest {
     fun compactsUuidsAndLongSmsForSpeech() {
         val lines = MessageStore.spokenLines(
             listOf(
-                IncomingMessage("k2", "com.android.mms", "Jio", "Welcome to our mega annual plan! Enjoy unlimited 5G all year. Save Rs 4000 with partner offers and streaming bundles today.", now),
+                IncomingMessage("k2", "com.android.mms", "Bank", "Your statement for December is ready! View your summary online or call support for questions about your recent account transactions anytime.", now),
                 IncomingMessage("k1", "com.whatsapp", "Adhi", "svc-637d2c68-9752-428e-b2ee-efdaa8ece2f3", now - 1),
             ),
         )
         assertEquals("Adhi, WhatsApp-ல: code", lines[1])
-        assertEquals("Jio, SMS-ல: Welcome to our mega annual plan! Enjoy unlimited 5G all year.", lines[2])
+        assertEquals("Bank, SMS-ல: Your statement for December is ready!", lines[2])
+    }
+
+    @Test
+    fun skipsPromoSmsAndPromptsForVoiceNoteOrPhoto() {
+        val lines = MessageStore.spokenLines(
+            listOf(
+                IncomingMessage("k3", "com.whatsapp", "Amma", "📷 Photo", now),
+                IncomingMessage("k2", "com.whatsapp", "Vikram", "Voice message (0:14)", now - 1),
+                IncomingMessage("k1", "com.android.mms", "Jio", "Mega annual plan Rs.3999 unlimited 5G recharge offer!", now - 2),
+            ),
+            lang = ReplyLanguages.ENGLISH,
+        )
+        assertEquals("Promotional SMS from Jio.", lines[1])
+        assertTrue(lines[2].contains("voice message"))
+        assertTrue(lines[3].contains("photo"))
     }
 }

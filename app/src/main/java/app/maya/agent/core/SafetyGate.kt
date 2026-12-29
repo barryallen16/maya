@@ -106,6 +106,7 @@ object SafetyGate {
             ?.lineSequence()
             ?.firstOrNull()
             ?.substringBefore(" \u00b7 ")
+            ?.replace(Regex("\\s*\\(You\\)\\s*$", RegexOption.IGNORE_CASE), "")
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?: return null

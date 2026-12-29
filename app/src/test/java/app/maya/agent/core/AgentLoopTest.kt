@@ -2056,4 +2056,24 @@ class AgentLoopTest {
         assertEquals(1, result.steps)
         assertEquals(1, runtime.modelCalls)
     }
+
+    @Test
+    fun prefersTrailingDoneOnReadOnlyGoalWhenModelPrependsTap() {
+        val tree = ScreenTree(
+            "com.google.android.apps.tasks",
+            listOf(
+                ScreenNode(1, "com.google.android.apps.tasks", "My Tasks", "TextView", null, Bounds(0, 100, 500, 160), true, false, false),
+                ScreenNode(2, "com.google.android.apps.tasks", "Buy milk", "CheckBox", null, Bounds(0, 200, 500, 280), true, false, false),
+                ScreenNode(3, "com.google.android.apps.tasks", "Create new task", "Button", null, Bounds(800, 800, 950, 950), true, false, false),
+            ),
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 2 | done Read tasks: Buy milk.")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("open My Tasks and summarize the tasks")
+        assertEquals("done", result.status)
+        assertEquals("Read tasks: Buy milk.", result.summary)
+        assertTrue(runtime.executed.isEmpty())
+    }
 }

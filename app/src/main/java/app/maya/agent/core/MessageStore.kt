@@ -134,15 +134,47 @@ class MessageStore(
                     else -> "${m.sender}, ${group?.let { "$it, " }.orEmpty()}$app: "
                 }
                 val limit = (maxChars - head.length).coerceAtLeast(20)
-                head + cleanSpokenText(m.text, app, limit)
+                val body = formatSpokenBody(m, app, limit, lang)
+                if (body.startsWith("PROMO:")) body.removePrefix("PROMO:") else head + body
             }
             return listOfNotNull(intro) + lines
         }
 
         private val UUID_TOKEN = Regex("\\b(?:[a-z0-9]{1,8}-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", RegexOption.IGNORE_CASE)
+        private val PROMO_SMS = Regex(
+            "\\b(recharge|unlimited\\s+[45]g|annual\\s+plan|validity|cashback|discount|%\\s*off|limited\\s+period|mega\\s+offer|data\\s+pack|rs\\.?\\s*\\d+.*plan|plan.*rs\\.?\\s*\\d+|subscribe\\s+now|t&c\\s+apply)\\b|வருடாந்திர\\s+பிளான்|அன்லிமிடெட்|ஆஃபர்|ரீசார்ஜ்",
+            RegexOption.IGNORE_CASE,
+        )
+        private val VOICE_NOTE = Regex("^(?:\\W*\\s*)?(?:voice\\s+(?:message|note)|audio\\s+message)(?:\\s*\\(\\d+:\\d+\\))?$", RegexOption.IGNORE_CASE)
+        private val PHOTO_MSG = Regex("^(?:\\W*\\s*)?(?:photo|image|picture|sticker|gif)(?:\\s*\\(.*\\))?$", RegexOption.IGNORE_CASE)
 
-        private fun cleanSpokenText(raw: String, app: String, limit: Int): String {
-            val normalized = raw.replace(Regex("\\s+"), " ").trim()
+        private fun formatSpokenBody(m: IncomingMessage, app: String, limit: Int, lang: ReplyLanguage): String {
+            val normalized = m.text.replace(Regex("\\s+"), " ").trim()
+            if (VOICE_NOTE.matches(normalized)) {
+                return when (lang) {
+                    ReplyLanguages.TAMIL -> "voice message அனுப்பி இருக்காங்க. play பண்ணவா?"
+                    ReplyLanguages.HINDI -> "voice message भेजा है। चलाऊँ?"
+                    else -> "sent a voice message. Want me to play it?"
+                }
+            }
+            if (PHOTO_MSG.matches(normalized)) {
+                return when (lang) {
+                    ReplyLanguages.TAMIL -> "photo அனுப்பி இருக்காங்க. open பண்ணி என்ன இருக்குன்னு சொல்லவா?"
+                    ReplyLanguages.HINDI -> "photo भेजा है। खोलकर बताऊँ?"
+                    else -> "sent a photo. Want me to open and describe it?"
+                }
+            }
+            if (app == "SMS" && PROMO_SMS.containsMatchIn(normalized)) {
+                return when (lang) {
+                    ReplyLanguages.TAMIL -> "PROMO:${m.sender} இருந்து promotional SMS வந்திருக்கு."
+                    ReplyLanguages.HINDI -> "PROMO:${m.sender} से promotional SMS आया है।"
+                    else -> "PROMO:Promotional SMS from ${m.sender}."
+                }
+            }
+            return cleanSpokenText(normalized, app, limit)
+        }
+
+        private fun cleanSpokenText(normalized: String, app: String, limit: Int): String {
             val noUuid = UUID_TOKEN.replace(normalized, "code").trim()
             val effectiveLimit = if (app == "SMS") minOf(limit, MAX_SMS_SPOKEN_CHARS) else limit
             if (noUuid.length <= effectiveLimit) return noUuid

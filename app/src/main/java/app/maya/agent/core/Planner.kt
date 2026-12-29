@@ -587,6 +587,20 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         if (transcript != null && steps.any { it is PlanStep.Navigate } && !RIDE_OR_FARE_EXPLICIT.containsMatchIn(transcript)) {
             steps.removeAll { it is PlanStep.AppTask && it.task.kind == app.maya.agent.task.TaskKind.RIDE }
         }
+        if (steps.any { it is PlanStep.Navigate }) {
+            steps.removeAll { s ->
+                (s is PlanStep.OpenApp && s.packageName == DeepLinks.MAPS) ||
+                    (s is PlanStep.UiTask && (s.app == null || s.app == DeepLinks.MAPS) && MAPS_SEARCH_GOAL.containsMatchIn(s.goal))
+            }
+            if (transcript != null && MAPS_SEARCH_INTENT.containsMatchIn(transcript) && !MAPS_NAV_INTENT.containsMatchIn(transcript) &&
+                DeepLinks.MAPS in appPackages
+            ) {
+                for (i in steps.indices) {
+                    val nav = steps[i] as? PlanStep.Navigate ?: continue
+                    steps[i] = PlanStep.AppLink(DeepLinks.MAPS, LinkAction.SEARCH, nav.place)
+                }
+            }
+        }
         val hasNavigate = steps.any { it is PlanStep.Navigate }
         val hasPendingUiTask = steps.any { it is PlanStep.UiTask }
         if (say.isNotBlank()) {
@@ -753,6 +767,9 @@ In a message, "text" is only what should be sent: drop the person's name, the co
     )
     private val REEL_WORD = Regex("\\breels?\\b|ரீல்ஸ்?", RegexOption.IGNORE_CASE)
     private val INSTAMART_WORD = Regex("\\binstamart\\b|இன்ஸ்டாமார்ட்", RegexOption.IGNORE_CASE)
+    private val MAPS_SEARCH_INTENT = Regex("\\b(search|find|nearest|nearby|near me|look for)\\b|பக்கத்துல|எங்க", RegexOption.IGNORE_CASE)
+    private val MAPS_NAV_INTENT = Regex("\\b(navigate|directions?|route|take me|way to)\\b|வழி|ரூட்", RegexOption.IGNORE_CASE)
+    private val MAPS_SEARCH_GOAL = Regex("\\b(search|find|show.*results|map)\\b", RegexOption.IGNORE_CASE)
     private val RIDE_OR_FARE_EXPLICIT = Regex(
         "\\b(?:book|ride|cab|auto|bike|taxi|rapido|uber|ola|fare|cost|price|metro)\\b|எவ்ளோ\\s+ஆகும்|evlo\\s+aagum|புக்|ஆட்டோ|கேப்",
         RegexOption.IGNORE_CASE,

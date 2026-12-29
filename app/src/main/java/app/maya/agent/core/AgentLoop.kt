@@ -113,7 +113,7 @@ class AgentLoop(
                         LoopResult("api_error", step, e.message?.take(60) ?: "Request failed")
                     }
                 }
-                action = parseFirstAction(raw, tree)?.let { normalizeAction(raw, it, tree, history) }
+                action = parseFirstAction(raw, tree)?.let { normalizeAction(raw, it, tree, history, cleanGoal) }
                 if (raw.lineSequence().count { it.isNotBlank() } > 1 || raw.length > 96) {
                     lastReplyVerbose = true
                 }
@@ -620,8 +620,12 @@ class AgentLoop(
         parsed: Action,
         tree: ScreenTree,
         history: Collection<String> = emptyList(),
+        goal: String = "",
     ): Action {
         var resolved: Action = parsed
+        if (resolved is Action.Tap && isReadOnlyGoal(goal)) {
+            extractTrailingDone(raw)?.let { return it }
+        }
         if (resolved is Action.Tap) {
             val snap = tree.findById(resolved.elementId)
             if (snap?.editable == true) {
@@ -1039,6 +1043,21 @@ class AgentLoop(
             "\\[/?INST]|\\[/?SYS]|<</?SYS>>|</?s>|<\\|[a-z_]+\\|>",
             RegexOption.IGNORE_CASE,
         )
+
+        private val READ_ONLY_GOAL = Regex("\\b(read|check|summarize|summary|list|show|last message|last sent|what is|what are|tell me)\\b", RegexOption.IGNORE_CASE)
+        private val MUTATING_GOAL = Regex("\\b(send|reply|create|add|delete|remove|buy|book|check off|mark|complete|pay|toggle|turn on|turn off)\\b", RegexOption.IGNORE_CASE)
+
+        private fun isReadOnlyGoal(goal: String): Boolean =
+            READ_ONLY_GOAL.containsMatchIn(goal) && !MUTATING_GOAL.containsMatchIn(goal)
+
+        private fun extractTrailingDone(raw: String): Action.Done? {
+            val segments = raw.split('|').map { it.trim() }
+            for (seg in segments.drop(1)) {
+                val parsed = Action.parse(seg)
+                if (parsed is Action.Done && parsed.summary.isNotBlank()) return parsed
+            }
+            return null
+        }
 
         private val YOUTUBE_PLAY_GOAL = Regex("\\bplay\\b", RegexOption.IGNORE_CASE)
         private val YOUTUBE_NON_PLAY_GOAL = Regex("\\b(subscribe|comment|share|like|download|channel|playlist|queue)\\b", RegexOption.IGNORE_CASE)
