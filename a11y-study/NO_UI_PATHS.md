@@ -107,6 +107,19 @@ No Quick Settings tile service exists.
 Cart and checkout are WebView-driven, so hierarchy dumps expose almost nothing there.
 An agent must stop at the cart and confirm before ordering.
 
+## Namma Yatri (`in.juspay.nammayatri`)
+
+See `nammayatri/REQUIREMENTS.md` for the full findings.
+Two dynamic launcher shortcuts exist after login: `reportBugs` (opens `MainActivity` with `shortcut_type=reportBugs`) and `giveUsAnotherTry` (plain `MainActivity` launch).
+Neither shortcut jumps straight into ride booking or saved places.
+Schemes include `geo`, `http`, `https`, `com.mobility.movingtech`, `juspay`, `genericidp`, `recaptcha`, `fbconnect`, and `fb923945098916169`.
+`query-activities` resolves `geo:13.0827,80.2707` to `in.juspay.nammayatri`, but firing that intent opened `Confirm pick up location` with the previous pickup address instead of applying the passed coordinates.
+No Quick Settings tile service exists.
+No home-screen widget provider exists.
+An agent can paste a Google Maps link into the ride search field (`search-maps-link-tip`), though that still runs through the in-app UI.
+The open-source backend (`nammayatri/nammayatri`) documents a Beckn/ONDC API lifecycle (`search`, `select`, `init`, `confirm`, `cancel`, `feedback`) that could serve as a no-UI adapter in `NY-5` if authorized credentials are available.
+Booking, payment, and cancellation stay behind explicit spoken confirmation, and Metro checkout hands off to an external UPI app after `btn_pay`.
+
 ## System actions without opening any app
 
 Checked on the study device on 2026-12-28.
