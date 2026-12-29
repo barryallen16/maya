@@ -847,13 +847,14 @@ class AudioIO {
             }
         }
 
-        fun requestSpeechFocus(context: Context): AudioFocusRequest? {
+        fun requestSpeechFocus(context: Context, exclusive: Boolean = false): AudioFocusRequest? {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
             val attrs = AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build()
-            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            val gain = if (exclusive) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+            val req = AudioFocusRequest.Builder(gain)
                 .setAudioAttributes(attrs)
                 .setAcceptsDelayedFocusGain(false)
                 .build()

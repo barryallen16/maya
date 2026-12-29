@@ -270,6 +270,9 @@ class MayaService : AccessibilityService() {
     @Volatile
     private var activeMediaSession: MediaSession? = null
 
+    @Volatile
+    private var listenFocusReq: android.media.AudioFocusRequest? = null
+
     /** Mayura translations of Maya's own lines, for languages whose phrases are not written out. */
     internal val phraseTranslations by lazy { PhraseTranslations.load(File(filesDir, PHRASE_TRANSLATIONS_FILE)) }
 
@@ -319,7 +322,20 @@ class MayaService : AccessibilityService() {
         }
     }
 
+    internal fun acquireListenFocus() {
+        if (listenFocusReq != null) return
+        listenFocusReq = AudioIO.requestSpeechFocus(this, exclusive = true)
+        RawLog.log("audio_focus", "listen_acquired=${listenFocusReq != null}")
+    }
+
+    internal fun releaseListenFocus() {
+        val req = listenFocusReq ?: return
+        listenFocusReq = null
+        AudioIO.abandonSpeechFocus(this, req)
+    }
+
     internal fun releaseInterruptSession() {
+        releaseListenFocus()
         val ms = activeMediaSession ?: return
         activeMediaSession = null
         runCatching {

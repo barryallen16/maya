@@ -6,5 +6,6 @@ packages: app.morphe.android.apps.youtube.music, com.google.android.apps.youtube
 - If search results are not visible yet and #search_edit_text already contains the query, emit type <id> <query> once to submit it.
 - When search results are already showing, do NOT tap #search_edit_text again.
 - Never tap #player_page, #mini_player_metadata, #mini_player_play_pause_replay_button, #mini_player_previous_button, #mini_player_next_button, or #artist when trying to play a searched song.
+- If the mini player already shows the requested song or "Pause video", it is playing - immediately reply done.
 - Tap a song result row (such as "Play <song name>") directly once; if a tap gives NO_CHANGE, try a different result row instead of repeating the same element.
 - Reply with only ONE short action line (never include XML tags or pipe chains).

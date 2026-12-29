@@ -165,6 +165,7 @@ class StreamingTts(
                             if (!writeFully(opened, ByteArray(preRollLen), ::aborted)) return result(null, rate, true, firstAudioMs)
                             framesWritten += preRollLen / 2
                         }
+                        onLog?.invoke("audible_start ms=${System.currentTimeMillis() - start} preRollMs=$btPreRollMs")
                         opened
                     }
                     if (!writeFully(t, pcm, ::aborted)) return result(null, rate, true, firstAudioMs)
@@ -255,7 +256,7 @@ class StreamingTts(
 
     companion object {
         const val SAMPLE_RATE = 24_000
-        const val BT_PRE_ROLL_MS = 320
+        const val BT_PRE_ROLL_MS = 120
         const val FIRST_AUDIO_TIMEOUT_MS = 2_500L
         private val TIMEOUT_SCHEDULER = Executors.newSingleThreadScheduledExecutor { runnable ->
             Thread(runnable, "maya-tts-timeout").apply { isDaemon = true }

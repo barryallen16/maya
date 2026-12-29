@@ -18,13 +18,29 @@ object SecretStore {
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val GCM_TAG_BITS = 128
     private const val KEY_API_ENC = "sarvam_api_key_enc"
+    private const val KEY_VOICE_ID_ENC = "custom_voice_id_enc"
     private val lock = Any()
 
-    fun saveApiKey(context: Context, rawKey: String): Boolean = synchronized(lock) {
+    fun saveApiKey(context: Context, rawKey: String): Boolean = saveSecret(context, KEY_API_ENC, rawKey, MainActivity.KEY_API)
+
+    fun readApiKey(context: Context): String = readSecret(context, KEY_API_ENC, MainActivity.KEY_API)
+
+    fun hasApiKey(context: Context): Boolean = readApiKey(context).isNotEmpty()
+
+    fun saveVoiceId(context: Context, rawVoiceId: String): Boolean = saveSecret(context, KEY_VOICE_ID_ENC, rawVoiceId)
+
+    fun readVoiceId(context: Context): String = readSecret(context, KEY_VOICE_ID_ENC)
+
+    fun hasVoiceId(context: Context): Boolean = readVoiceId(context).isNotEmpty()
+
+    private fun saveSecret(context: Context, encKey: String, rawValue: String, legacyKey: String? = null): Boolean = synchronized(lock) {
         val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val trimmed = rawKey.trim()
+        val trimmed = rawValue.trim()
         if (trimmed.isEmpty()) {
-            prefs.edit().remove(MainActivity.KEY_API).remove(KEY_API_ENC).apply()
+            prefs.edit().apply {
+                if (legacyKey != null) remove(legacyKey)
+                remove(encKey)
+            }.apply()
             return@synchronized true
         }
         return@synchronized try {
@@ -33,8 +49,8 @@ object SecretStore {
             val iv = Base64.getEncoder().encodeToString(cipher.iv)
             val ct = Base64.getEncoder().encodeToString(cipher.doFinal(trimmed.toByteArray(StandardCharsets.UTF_8)))
             prefs.edit()
-                .putString(KEY_API_ENC, "$iv:$ct")
-                .remove(MainActivity.KEY_API)
+                .putString(encKey, "$iv:$ct")
+                .apply { if (legacyKey != null) remove(legacyKey) }
                 .apply()
             true
         } catch (e: Exception) {
@@ -43,18 +59,20 @@ object SecretStore {
         }
     }
 
-    fun readApiKey(context: Context): String = synchronized(lock) {
+    private fun readSecret(context: Context, encKey: String, legacyKey: String? = null): String = synchronized(lock) {
         val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
-        val legacy = prefs.getString(MainActivity.KEY_API, "").orEmpty().trim()
-        if (legacy.isNotEmpty()) {
-            saveApiKey(context, legacy)
-            return@synchronized legacy
+        if (legacyKey != null) {
+            val legacy = prefs.getString(legacyKey, "").orEmpty().trim()
+            if (legacy.isNotEmpty()) {
+                saveSecret(context, encKey, legacy, legacyKey)
+                return@synchronized legacy
+            }
         }
-        val encoded = prefs.getString(KEY_API_ENC, "").orEmpty()
+        val encoded = prefs.getString(encKey, "").orEmpty()
         if (encoded.isEmpty()) return@synchronized ""
         val parts = encoded.split(':', limit = 2)
         if (parts.size != 2) {
-            prefs.edit().remove(KEY_API_ENC).apply()
+            prefs.edit().remove(encKey).apply()
             return@synchronized ""
         }
         return@synchronized try {
@@ -65,12 +83,10 @@ object SecretStore {
             String(cipher.doFinal(ct), StandardCharsets.UTF_8).trim()
         } catch (e: Exception) {
             RawLog.log("secret_store", "read_failed type=${e.javaClass.simpleName}")
-            prefs.edit().remove(KEY_API_ENC).apply()
+            prefs.edit().remove(encKey).apply()
             ""
         }
     }
-
-    fun hasApiKey(context: Context): Boolean = readApiKey(context).isNotEmpty()
 
     private fun getExistingKey(): SecretKey? {
         val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }

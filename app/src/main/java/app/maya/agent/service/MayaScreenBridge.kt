@@ -237,8 +237,15 @@ internal fun MayaService.runScreenAgent(
             localAbortReason = null
             val pkg = snapshot?.packageName.orEmpty()
             if (action is Action.Tap && PostTapRules.isBlockedMusicChromeTap(pkg, snapshot?.viewId, effectiveGoal, playRequest)) {
+                val vid = snapshot?.viewId.orEmpty()
+                val label = snapshot?.label.orEmpty()
+                if (playRequest && vid.endsWith(":id/mini_player_play_pause_replay_button") && label.contains("pause", ignoreCase = true)) {
+                    RawLog.log("agent", "music_already_playing vid=$vid")
+                    autoExitResult = LoopResult("done", 1, "Playing")
+                    return true
+                }
                 localAbortReason = "MUSIC_CHROME"
-                RawLog.log("agent", "music_chrome_blocked vid=${snapshot?.viewId.orEmpty()}")
+                RawLog.log("agent", "music_chrome_blocked vid=$vid")
                 return false
             }
             val musicActiveBefore = if (action is Action.Tap && playRequest && pkg in PostTapRules.MUSIC_PACKAGES) {

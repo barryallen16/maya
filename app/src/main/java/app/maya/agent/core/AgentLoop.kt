@@ -341,7 +341,7 @@ class AgentLoop(
                     return LoopResult("stuck", step, "Screen did not change")
                 }
                 if (action is Action.Scroll || action is Action.Tap || action is Action.Open || action is Action.Type) {
-                    val tag = if (abortReason == "STALE" || abortReason == "MOVED" || abortReason == "MISMATCH") abortReason else "FAILED"
+                    val tag = if (abortReason == "STALE" || abortReason == "MOVED" || abortReason == "MISMATCH" || abortReason == "MUSIC_CHROME") abortReason else "FAILED"
                     history.addLast("$entry($tag)")
                     if (history.size > MAX_HISTORY) history.removeFirst()
                     if (settleMs > 0L && step < maxSteps) runtime.execute(Action.Wait(settleMs), null)
@@ -533,6 +533,8 @@ class AgentLoop(
             notes.add("Note: That element disappeared or went stale. Pick a different current element id, emit back, or scroll.")
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(MOVED)")) {
             notes.add("Note: That element moved while tapping. Pick from the fresh list above or emit back.")
+        } else if (last?.startsWith("Tap(") == true && last.endsWith("(MUSIC_CHROME)")) {
+            notes.add("Note: Mini-player controls are blocked. If the button reads Pause or the requested song is already shown in the mini player, reply done immediately; otherwise tap a song result row.")
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous tap failed because the screen changed. Pick from the current element IDs or reply done.")
         }
@@ -577,7 +579,9 @@ class AgentLoop(
     }
 
     private fun cleanActionLine(rawLine: String): String {
-        return rawLine.replace(CHAT_TEMPLATE_TOKEN, " ").trim()
+        return rawLine.replace(CHAT_TEMPLATE_TOKEN, " ")
+            .replace(Regex("</?(?:invoke|antThinking|arg_value|tool_call|parameter)[^>]*>", RegexOption.IGNORE_CASE), " ")
+            .trim()
             .trim('`')
             .removePrefix("- ")
             .removePrefix("* ")

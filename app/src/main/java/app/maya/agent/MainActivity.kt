@@ -624,6 +624,24 @@ class MainActivity : Activity() {
         setupCard.addView(styledPillButton("Setup guide with screenshots", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
             showSetupGuide(0)
         })
+        val voiceLabelId = View.generateViewId()
+        val voiceChip = stateChip(if (SecretStore.hasVoiceId(this)) colorAccent else colorMuted, colorSurfaceHi).apply {
+            text = if (SecretStore.hasVoiceId(this@MainActivity)) "Custom" else "Default"
+        }
+        setupCard.addView(labeledStateRow("Custom voice ID (optional)", voiceChip, colorCream, MayaTokens.SPACE_4, voiceLabelId))
+        val voiceInput = styledInput("Paste voice ID from your Sarvam account", SecretStore.readVoiceId(this), password = true, labelId = voiceLabelId)
+        setupCard.addView(voiceInput)
+        setupCard.addView(styledPillButton("Save voice ID", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+            val saved = SecretStore.saveVoiceId(this@MainActivity, voiceInput.text.toString())
+            val hasCustom = SecretStore.hasVoiceId(this@MainActivity)
+            voiceChip.text = if (hasCustom) "Custom" else "Default"
+            voiceChip.setTextColor(if (hasCustom) colorAccent else colorMuted)
+            Toast.makeText(this@MainActivity, if (saved) (if (hasCustom) "Custom voice saved" else "Using default voice") else "Could not save voice ID", Toast.LENGTH_SHORT).show()
+        })
+        setupCard.addView(captionText(
+            "Optional. Create a voice on your own Sarvam account and paste its ID here. Only clone a voice with the person's permission. Leave blank and tap Save voice ID to use the default voice.",
+            colorMuted,
+        ).apply { setPadding(0, dp(MayaTokens.SPACE_2), 0, 0) })
         settingsA11yChip = stateChip(colorMuted, colorSurfaceHi)
         setupCard.addView(labeledStateRow("Accessibility service", settingsA11yChip, colorCream, MayaTokens.SPACE_4))
         settingsA11yBtn = styledPillButton("Open Accessibility settings", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {

@@ -497,7 +497,7 @@ internal fun MayaService.askYesNo(question: String, client: SarvamClient, apiKey
         // right after the question is often lost. Only a clear yes counts.
         for (attempt in 1..2) {
             if (attempt == 2) {
-                speakBlocking(apiKey, Phrases.YES_OR_NO, fallbackTone = AudioIO.Tone.CONFIRM, stopIf = { stopped.get() }, pace = CONFIRM_TTS_PACE)
+                speakBlocking(apiKey, question, fallbackTone = AudioIO.Tone.CONFIRM, stopIf = { stopped.get() }, pace = CONFIRM_TTS_PACE)
                 if (stopped.get()) return false
             }
             val reply = listenForYesNo(client, apiKey)
