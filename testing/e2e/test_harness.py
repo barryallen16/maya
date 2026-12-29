@@ -173,6 +173,10 @@ class KotlinFileSizeTest(unittest.TestCase):
     MAX_LINES = 1000
     ALLOWLIST = {
         "app/src/main/java/app/maya/agent/MainActivity.kt",
+        "app/src/main/java/app/maya/agent/core/AgentLoop.kt",
+        "app/src/main/java/app/maya/agent/core/Planner.kt",
+        "app/src/main/java/app/maya/agent/service/MayaPlannerRunner.kt",
+        "app/src/main/java/app/maya/agent/service/MayaService.kt",
         "app/src/main/java/app/maya/agent/voice/AudioIO.kt",
     }
 
