@@ -24,6 +24,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.maya.agent.R
+import app.maya.agent.ui.MascotAnimator
 import app.maya.agent.ui.MayaTokens
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -80,6 +81,7 @@ class OverlayController(private val service: AccessibilityService) {
 
     @Volatile
     private var mascotView: ImageView? = null
+    private var mascotAnimator: MascotAnimator? = null
 
     @Volatile
     private var confirmView: View? = null
@@ -168,7 +170,10 @@ class OverlayController(private val service: AccessibilityService) {
         mainHandler.post {
             if (destroyed) return@post
             borderless = enabled
-            mascotView?.setImageResource(currentMood.res(borderless))
+            mascotAnimator?.let {
+                it.borderless = enabled
+                it.refreshBorder()
+            } ?: mascotView?.setImageResource(currentMood.res(borderless))
         }
     }
 
@@ -184,6 +189,7 @@ class OverlayController(private val service: AccessibilityService) {
             hideTraceRunnable?.let { mainHandler.removeCallbacks(it) }
             hideTraceRunnable = null
             currentUiState = state
+            mascotAnimator?.setSpeaking(state == MayaUiState.SPEAKING)
             if (state == MayaUiState.IDLE || title.isBlank()) {
                 removeTraceView()
                 return@post
@@ -346,7 +352,7 @@ class OverlayController(private val service: AccessibilityService) {
         val r = Runnable {
             if (currentMood == MascotMood.IDLE) {
                 currentMood = MascotMood.REST
-                mascotView?.setImageResource(MascotMood.REST.res(borderless))
+                mascotAnimator?.setMood(MascotMood.REST) ?: mascotView?.setImageResource(MascotMood.REST.res(borderless))
             }
             restMoodRunnable = null
         }
@@ -363,11 +369,11 @@ class OverlayController(private val service: AccessibilityService) {
             restMoodRunnable?.let { mainHandler.removeCallbacks(it) }
             restMoodRunnable = null
             currentMood = mood
-            mascotView?.setImageResource(mood.res(borderless))
+            mascotAnimator?.setMood(mood) ?: mascotView?.setImageResource(mood.res(borderless))
             if (autoResetMs > 0L) {
                 val r = Runnable {
                     currentMood = MascotMood.IDLE
-                    mascotView?.setImageResource(MascotMood.IDLE.res(borderless))
+                    mascotAnimator?.setMood(MascotMood.IDLE) ?: mascotView?.setImageResource(MascotMood.IDLE.res(borderless))
                     resetMoodRunnable = null
                     scheduleRest()
                 }
@@ -385,7 +391,10 @@ class OverlayController(private val service: AccessibilityService) {
             if (destroyed) return@post
             borderless = initialBorderless
             if (mascotView != null) {
-                mascotView?.setImageResource(currentMood.res(borderless))
+                mascotAnimator?.let {
+                    it.borderless = borderless
+                    it.setMood(currentMood, immediate = true)
+                } ?: mascotView?.setImageResource(currentMood.res(borderless))
                 return@post
             }
             val sizePx = dp(MayaTokens.MASCOT_SIZE)
@@ -459,6 +468,11 @@ class OverlayController(private val service: AccessibilityService) {
             runCatching {
                 windowManager.addView(view, params)
                 mascotView = view
+                mascotAnimator = MascotAnimator(service, view) { reducedMotion() }.apply {
+                    this.borderless = this@OverlayController.borderless
+                    setMood(currentMood, immediate = true)
+                    startIdleLife { currentUiState == MayaUiState.IDLE }
+                }
             }
         }
     }
@@ -484,7 +498,7 @@ class OverlayController(private val service: AccessibilityService) {
             }
             removeConfirmView()
             currentMood = MascotMood.CONFIRM
-            mascotView?.setImageResource(MascotMood.CONFIRM.res(borderless))
+            mascotAnimator?.setMood(MascotMood.CONFIRM) ?: mascotView?.setImageResource(MascotMood.CONFIRM.res(borderless))
             val metrics = windowManager.currentWindowMetrics
             val safeInsets = metrics.windowInsets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout(),
@@ -681,7 +695,7 @@ class OverlayController(private val service: AccessibilityService) {
                 removeConfirmView()
                 if (!destroyed && !isStopped()) {
                     currentMood = MascotMood.THINKING
-                    mascotView?.setImageResource(MascotMood.THINKING.res(borderless))
+                    mascotAnimator?.setMood(MascotMood.THINKING) ?: mascotView?.setImageResource(MascotMood.THINKING.res(borderless))
                 }
             }
         }
@@ -703,6 +717,8 @@ class OverlayController(private val service: AccessibilityService) {
             hideTraceRunnable?.let { mainHandler.removeCallbacks(it) }
             hideTraceRunnable = null
             removeTraceView()
+            mascotAnimator?.stop()
+            mascotAnimator = null
             mascotView?.let { view ->
                 runCatching { windowManager.removeView(view) }
                 mascotView = null

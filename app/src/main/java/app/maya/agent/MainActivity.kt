@@ -53,6 +53,7 @@ import app.maya.agent.service.MayaService
 import app.maya.agent.service.MessageListener
 import app.maya.agent.service.RawLog
 import app.maya.agent.service.SecretStore
+import app.maya.agent.ui.MascotAnimator
 import app.maya.agent.ui.MayaTokens
 import java.lang.ref.WeakReference
 import kotlin.math.cos
@@ -180,8 +181,7 @@ class MainActivity : Activity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val springBack = OvershootInterpolator(1.22f)
-    private var breatheAnimator: ObjectAnimator? = null
-    private var idleExpressionRunnable: Runnable? = null
+    private var mascotAnimator: MascotAnimator? = null
     private var moodResetRunnable: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -380,6 +380,10 @@ class MainActivity : Activity() {
             setImageResource(MascotMood.IDLE.res(borderless))
             scaleType = ImageView.ScaleType.FIT_CENTER
             layoutParams = FrameLayout.LayoutParams(dp(132), dp(132), Gravity.CENTER)
+        }
+        mascotAnimator = MascotAnimator(this, mascotImg) { reducedMotion() }.also { anim ->
+            anim.borderless = borderless
+            anim.setMood(activeMood, immediate = true)
         }
         mascotWrap.addView(mascotImg)
         middle.addView(mascotWrap)
@@ -1847,59 +1851,28 @@ class MainActivity : Activity() {
         stopMascotLife()
         if (reducedMotion()) {
             dotMatrix.setAnimated(false)
+            mascotAnimator?.startIdleLife { !isTaskRunning && !showingSettings }
             return
         }
         dotMatrix.setAnimated(true)
         dotMatrix.setMode(if (isTaskRunning) DotMatrixLoaderView.Mode.THINKING else DotMatrixLoaderView.Mode.IDLE)
-        breatheAnimator = ObjectAnimator.ofFloat(mascotImg, View.TRANSLATION_Y, 0f, -dp(4).toFloat(), 0f).apply {
-            duration = 2800L
-            repeatCount = ValueAnimator.INFINITE
-            interpolator = MayaTokens.EASE_OUT
-            start()
-        }
-        val cycle = object : Runnable {
-            override fun run() {
-                if (!isTaskRunning && !showingSettings) {
-                    val moods = listOf(
-                        MascotMood.BLINK,
-                        MascotMood.IDLE,
-                        MascotMood.CURIOUS,
-                        MascotMood.IDLE,
-                        MascotMood.WINK,
-                        MascotMood.IDLE,
-                        MascotMood.SLEEPY,
-                        MascotMood.EXCITED,
-                    )
-                    idleCycleIdx = (idleCycleIdx + 1) % moods.size
-                    val next = moods[idleCycleIdx]
-                    setMood(next)
-                    if (next != MascotMood.IDLE) {
-                        val holdMs = if (next == MascotMood.BLINK) 260L else 1700L
-                        mainHandler.postDelayed({
-                            if (!isTaskRunning && activeMood == next) setMood(MascotMood.IDLE)
-                        }, holdMs)
-                    }
-                }
-                mainHandler.postDelayed(this, 3600L)
-            }
-        }
-        idleExpressionRunnable = cycle
-        mainHandler.postDelayed(cycle, 3200L)
+        mascotAnimator?.startIdleLife { !isTaskRunning && !showingSettings }
     }
 
     private fun stopMascotLife() {
         dotMatrix.setAnimated(false)
-        breatheAnimator?.cancel()
-        breatheAnimator = null
-        idleExpressionRunnable?.let { mainHandler.removeCallbacks(it) }
-        idleExpressionRunnable = null
+        mascotAnimator?.stop()
         moodResetRunnable?.let { mainHandler.removeCallbacks(it) }
         moodResetRunnable = null
     }
 
     private fun setMood(mood: MascotMood) {
         activeMood = mood
-        applyMascotDrawable()
+        val borderless = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_MASCOT_BORDERLESS, false)
+        mascotAnimator?.let {
+            it.borderless = borderless
+            it.setMood(mood)
+        } ?: mascotImg.setImageResource(mood.res(borderless))
     }
 
     private fun showTemporaryMood(mood: MascotMood, durationMs: Long) {
@@ -1914,14 +1887,14 @@ class MainActivity : Activity() {
 
     private fun applyMascotDrawable() {
         val borderless = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getBoolean(KEY_MASCOT_BORDERLESS, false)
-        mascotImg.setImageResource(activeMood.res(borderless))
+        mascotAnimator?.let {
+            it.borderless = borderless
+            it.refreshBorder()
+        } ?: mascotImg.setImageResource(activeMood.res(borderless))
     }
 
     private fun popMascot() {
-        if (reducedMotion()) return
-        mascotImg.scaleX = 0.9f
-        mascotImg.scaleY = 0.9f
-        mascotImg.animate().scaleX(1f).scaleY(1f).setDuration(240L).setInterpolator(springBack).start()
+        mascotAnimator?.pop()
     }
 
     private fun compactStatusPill(label: String): TextView {
