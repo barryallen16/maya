@@ -744,4 +744,17 @@ class PlannerPlainOpenTest {
         )!!
         assertEquals(listOf(PlanStep.AppLink(DeepLinks.YOUTUBE_MUSIC_MORPHE, LinkAction.SEARCH, "Romancinga")), searchKept.steps)
     }
+
+    @Test
+    fun buildUserPromptIncludesCurrentTimeWhenProvided() {
+        val prompt = Planner.buildUserPrompt(
+            transcript = "ippo time enna",
+            english = null,
+            foregroundPackage = "com.android.launcher",
+            apps = emptyList(),
+            contacts = emptyList(),
+            nowLabel = "Tuesday, 29 Dec 2026, 6:48 PM",
+        )
+        assertTrue(prompt.contains("Current time: Tuesday, 29 Dec 2026, 6:48 PM"))
+    }
 }

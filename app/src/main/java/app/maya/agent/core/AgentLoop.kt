@@ -428,6 +428,10 @@ class AgentLoop(
                     return LoopResult("done", step, "Done")
                 }
             }
+            if (isYouTubeVideoPlaying(settled, action, snapshot, cleanGoal)) {
+                onEvent("step=$step youtube_playing=true")
+                return LoopResult("done", step, "Playing")
+            }
             val unchanged = settled != null && settled.matchesContent(tree)
             if (unchanged) {
                 val count = (unchangedActionCounts[stuckKey] ?: 0) + 1
@@ -1025,6 +1029,24 @@ class AgentLoop(
             "\\[/?INST]|\\[/?SYS]|<</?SYS>>|</?s>|<\\|[a-z_]+\\|>",
             RegexOption.IGNORE_CASE,
         )
+
+        private val YOUTUBE_PLAY_GOAL = Regex("\\bplay\\b", RegexOption.IGNORE_CASE)
+        private val YOUTUBE_NON_PLAY_GOAL = Regex("\\b(subscribe|comment|share|like|download|channel|playlist|queue)\\b", RegexOption.IGNORE_CASE)
+        private val YOUTUBE_PLAYING_SEEKBAR = Regex("\\bof\\s+\\d+\\s+(?:hour|hours|minute|minutes|second|seconds)\\b|\\d+:\\d+", RegexOption.IGNORE_CASE)
+        private val YOUTUBE_NON_VIDEO_LABEL = Regex("\\b(skip|share|like|dislike|subscribe|download|cast|menu|clear|navigate up)\\b", RegexOption.IGNORE_CASE)
+
+        private fun isYouTubeVideoPlaying(
+            settled: ScreenTree?,
+            action: Action,
+            snapshot: ScreenNode?,
+            goal: String,
+        ): Boolean {
+            if (settled == null || settled.sensitiveMasked || settled.packageName !in YOUTUBE_PACKAGES) return false
+            if (action !is Action.Tap || snapshot == null || snapshot.role == "SeekBar") return false
+            if (YOUTUBE_NON_VIDEO_LABEL.containsMatchIn(snapshot.label)) return false
+            if (!YOUTUBE_PLAY_GOAL.containsMatchIn(goal) || YOUTUBE_NON_PLAY_GOAL.containsMatchIn(goal)) return false
+            return settled.nodes.any { it.role == "SeekBar" && YOUTUBE_PLAYING_SEEKBAR.containsMatchIn(it.label) }
+        }
 
         private val SPOTIFY_LOGGED_OUT_GOAL = Regex("\\b(play|queue|song|music|track|search|listen)\\b", RegexOption.IGNORE_CASE)
 

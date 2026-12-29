@@ -156,9 +156,11 @@ internal fun MayaService.planAndRun(
         appPkg = fgPkg,
     )
     val aboutBlock = listOfNotNull(facts.second?.takeIf { it.isNotBlank() }, memBlock).joinToString("\n\n").ifBlank { null }
+    val nowLabel = java.text.SimpleDateFormat("EEEE, d MMM yyyy, h:mm a", java.util.Locale.US).format(java.util.Date())
     val prompt = Planner.buildUserPrompt(
         transcript, english.ifBlank { null }, fgPkg, apps, candidates, previous, aboutBlock,
         replyLanguage = turnLanguage,
+        nowLabel = nowLabel,
     )
     val start = System.currentTimeMillis()
     RawLog.log("plan_req", "contacts=${candidates.size} apps=${apps.size} chars=${prompt.length} transcript=\"$transcript\" english=\"$english\" prompt=$prompt")

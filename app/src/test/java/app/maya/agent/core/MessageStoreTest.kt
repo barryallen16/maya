@@ -78,4 +78,16 @@ class MessageStoreTest {
         assertEquals(listOf(MessageStore.NO_MESSAGES), MessageStore.spokenLines(emptyList()))
         assertTrue(MessageStore.spokenLines(listOf(msg("A", "x".repeat(600)))).all { it.length <= 250 })
     }
+
+    @Test
+    fun compactsUuidsAndLongSmsForSpeech() {
+        val lines = MessageStore.spokenLines(
+            listOf(
+                IncomingMessage("k2", "com.android.mms", "Jio", "Welcome to our mega annual plan! Enjoy unlimited 5G all year. Save Rs 4000 with partner offers and streaming bundles today.", now),
+                IncomingMessage("k1", "com.whatsapp", "Adhi", "svc-637d2c68-9752-428e-b2ee-efdaa8ece2f3", now - 1),
+            ),
+        )
+        assertEquals("Adhi, WhatsApp-ல: code", lines[1])
+        assertEquals("Jio, SMS-ல: Welcome to our mega annual plan! Enjoy unlimited 5G all year.", lines[2])
+    }
 }

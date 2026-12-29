@@ -272,7 +272,7 @@ class StreamingTts(
 
     companion object {
         const val SAMPLE_RATE = 24_000
-        const val BT_PRE_ROLL_MS = 120
+        const val BT_PRE_ROLL_MS = 350
         const val FIRST_AUDIO_TIMEOUT_MS = 2_500L
         private val TIMEOUT_SCHEDULER = Executors.newSingleThreadScheduledExecutor { runnable ->
             Thread(runnable, "maya-tts-timeout").apply { isDaemon = true }

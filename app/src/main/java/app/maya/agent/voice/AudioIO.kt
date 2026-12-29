@@ -876,7 +876,7 @@ class AudioIO {
         }
 
         private const val SAMPLE_RATE = 16_000
-        private const val TONE_BT_PRE_ROLL_MS = 220
+        private const val TONE_BT_PRE_ROLL_MS = 300
         private const val CHANNEL_IN = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
         private const val SPEECH_RMS_THRESHOLD = 350.0

@@ -2016,4 +2016,44 @@ class AgentLoopTest {
         assertEquals(0, runtime.modelCalls)
         assertTrue(runtime.executed.isEmpty())
     }
+
+    @Test
+    fun stopsImmediatelyWhenYouTubePlayerSeekBarAppearsAfterTappingVideo() {
+        val searchResult = ScreenNode(
+            1,
+            "app.morphe.android.youtube",
+            "London Series | Ep 6 | Vj Siddhu Vlogs",
+            "ViewGroup",
+            null,
+            Bounds(0, 400, 1000, 700),
+            true,
+            false,
+            false,
+        )
+        val searchTree = ScreenTree(
+            "app.morphe.android.youtube",
+            listOf(
+                searchResult,
+                ScreenNode(2, "app.morphe.android.youtube", "Vj Siddhu Vlogs", "TextView", null, Bounds(0, 200, 500, 280), true, false, false),
+                ScreenNode(3, "app.morphe.android.youtube", "Search", "TextView", "com.google.android.youtube:id/search_query", Bounds(0, 80, 900, 160), true, false, false),
+            ),
+        )
+        val playerTree = ScreenTree(
+            "app.morphe.android.youtube",
+            listOf(
+                ScreenNode(1, "app.morphe.android.youtube", "0 minutes 0 seconds of 26 minutes 59 seconds", "SeekBar", null, Bounds(0, 300, 1000, 340), true, false, false),
+                ScreenNode(2, "app.morphe.android.youtube", "Suggested video", "ViewGroup", null, Bounds(0, 900, 1000, 1200), true, false, false),
+            ),
+        )
+
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(searchTree, playerTree)),
+            modelReplies = ArrayDeque(listOf("tap 1", "scroll down")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 5, settleMs = 10L).run("play the first matching video")
+        assertEquals("done", result.status)
+        assertEquals("Playing", result.summary)
+        assertEquals(1, result.steps)
+        assertEquals(1, runtime.modelCalls)
+    }
 }

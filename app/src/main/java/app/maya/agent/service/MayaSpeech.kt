@@ -267,12 +267,12 @@ internal fun MayaService.startListening() {
             }
         }
         try {
+            playWakeCue()
             btHeld = audioIO.holdBtMic(this) { stopped.get() }
             stream.start()
             val pauseThread = Thread({
                 wakeDetector?.pauseAndWait(timeoutMs = 1_500L, isCancelled = { stopped.get() })
             }, "maya-wake-pause").apply { start() }
-            playWakeCue()
             pauseThread.join(1_500L)
             keytermsThread.join(400L)
             val sttKeyterms = sttKeytermsRef.get()
@@ -437,7 +437,7 @@ internal fun MayaService.startListening() {
             handedOff = true
         } finally {
             releaseBtIfHeld()
-            if (!handedOff) releaseListenFocus()
+            if (!handedOff) releaseInterruptSession()
             stream.close()
             if (activeStreamStt === stream) activeStreamStt = null
         }
@@ -734,8 +734,8 @@ internal fun MayaService.speakPhrase(
     val cacheHit = bytes != null
     val btOut = AudioIO.isBtOutputActive(this)
     val preRollMs = if (btOut) StreamingTts.BT_PRE_ROLL_MS else 0
-    if (btOut && System.currentTimeMillis() - lastMicEndedAtMs < 80L) {
-        val wait = 80L - (System.currentTimeMillis() - lastMicEndedAtMs)
+    if (btOut && System.currentTimeMillis() - lastMicEndedAtMs < 350L) {
+        val wait = 350L - (System.currentTimeMillis() - lastMicEndedAtMs)
         if (wait > 0L) runCatching { Thread.sleep(wait) }
     }
     var shownSpeaking = false
@@ -749,7 +749,7 @@ internal fun MayaService.speakPhrase(
     if (cacheHit) showSpeakingOverlay()
     val isCustomVoice = speakerTag == "custom"
     RawLog.log("tts_req", "chars=${clean.length} cacheKey=$effectiveCacheKey cacheHit=$cacheHit wait=$waitForCompletion lang=${lang.code} speaker=$speakerTag pace=$pace btOut=$btOut preRollMs=$preRollMs text=\"$clean\"")
-    val focusReq = AudioIO.requestSpeechFocus(this)
+    val focusReq = AudioIO.requestSpeechFocus(this, exclusive = waitForCompletion)
     var focusTransferredToAsync = false
     try {
         var usedFallbackSpeaker = false

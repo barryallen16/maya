@@ -133,10 +133,25 @@ class MessageStore(
                     // Names and app labels read the same in every language; only the frame differs.
                     else -> "${m.sender}, ${group?.let { "$it, " }.orEmpty()}$app: "
                 }
-                head + m.text.replace(Regex("\\s+"), " ").trim().take((maxChars - head.length).coerceAtLeast(20))
+                val limit = (maxChars - head.length).coerceAtLeast(20)
+                head + cleanSpokenText(m.text, app, limit)
             }
             return listOfNotNull(intro) + lines
         }
+
+        private val UUID_TOKEN = Regex("\\b(?:[a-z0-9]{1,8}-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", RegexOption.IGNORE_CASE)
+
+        private fun cleanSpokenText(raw: String, app: String, limit: Int): String {
+            val normalized = raw.replace(Regex("\\s+"), " ").trim()
+            val noUuid = UUID_TOKEN.replace(normalized, "code").trim()
+            val effectiveLimit = if (app == "SMS") minOf(limit, MAX_SMS_SPOKEN_CHARS) else limit
+            if (noUuid.length <= effectiveLimit) return noUuid
+            val cut = noUuid.take(effectiveLimit)
+            val sentenceEnd = listOf('.', '!', '?').map { cut.lastIndexOf(it) }.maxOrNull() ?: -1
+            return if (app == "SMS" && sentenceEnd >= 20) cut.substring(0, sentenceEnd + 1) else cut
+        }
+
+        private const val MAX_SMS_SPOKEN_CHARS = 120
 
         /** Said when there is nothing new; other languages hear Maya's translated line. */
         fun noMessages(lang: ReplyLanguage): String = when (lang) {

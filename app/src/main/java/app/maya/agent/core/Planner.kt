@@ -219,6 +219,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         previous: String? = null,
         about: String? = null,
         replyLanguage: ReplyLanguage? = null,
+        nowLabel: String? = null,
     ): String {
         val selectedApps = selectAppsForPrompt(
             apps = apps,
@@ -237,6 +238,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 append("English meaning: ").append(english.trim()).append('\n')
             }
             if (!previous.isNullOrBlank()) append("Previous command: ").append(previous.trim().take(300)).append('\n')
+            if (!nowLabel.isNullOrBlank()) append("Current time: ").append(nowLabel.trim()).append('\n')
             replyLanguageRule(replyLanguage)?.let { append(it).append('\n') }
             append("Foreground app: ").append(foregroundPackage.ifEmpty { "unknown" }).append("\n\n")
             if (!about.isNullOrBlank()) append(about.trim().take(MAX_ABOUT_CHARS)).append("\n\n")
