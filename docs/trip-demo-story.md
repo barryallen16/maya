@@ -1,6 +1,16 @@
-# Trip Demo Story
+# Trip Demo Story (Munnar Trip)
 
 This scenario tests Maya end to end across 5 Indian languages plus English, with one shared phone passed between family members.
+
+## Trip Facts
+
+- Destination: Munnar
+- Train: 7:45, train no 40161, departing from Chennai Central
+- Home location: Prajwal Vaigai (first result on Google Maps)
+- Packing list in Google Tasks (after removing all duplicate "Buy milk" tasks):
+  - 3 sets of dress
+  - 2 sets of night dress
+  - Towel
 
 ## Cast
 
@@ -15,11 +25,11 @@ This scenario tests Maya end to end across 5 Indian languages plus English, with
 1. Trip prep (User, Tamil): open the trip packing list in Google Tasks, read essentials, inspect task details/notes, deadlines, reminders, and subtasks.
 2. Trip WhatsApp group poll and call (User, Tamil): put a poll in the trip WhatsApp group (asking departure time or confirmation), wait/note who hasn't responded, and call that person (with spoken confirmation).
 3. Mom's daily reminder (Mom, Hindi): Mom says in Hindi that the user will forget to call her, so Maya adds a daily repeating call reminder in Google Tasks using the Repeat option.
-4. Dad's train check (Dad, Telugu): Dad asks in Telugu what time the train leaves, and Maya answers.
+4. Dad's train check (Dad, Telugu): Dad asks in Telugu what time train 40161 to Munnar leaves from Chennai Central (7:45), and Maya answers.
 5. Fare check before leaving (User, Tamil): check Rapido auto fare from CMBT Metro to Chennai Central as read-only (`only_fares: true`), with no booking.
 6. Cousin 1 offers a car drop (Cousin 1, Kannada): Cousin 1 says in Kannada "why book Rapido, I will drop you in my car."
    Because no ride was booked, Maya skips booking with nothing to cancel.
-7. Distance and ETA to metro parking (Cousin 1, Kannada): Cousin 1 asks how far Koyambedu metro parking is and how long it takes; Maya reads distance and ETA from Google Maps.
+7. Distance and ETA to metro parking (Cousin 1, Kannada): Cousin 1 asks how far Koyambedu metro parking is from Prajwal Vaigai (Home) and how long it takes; Maya reads distance and ETA from Google Maps.
 8. Metro ticket request (Cousin 2, Malayalam): after reaching Koyambedu metro, Cousin 2 asks in Malayalam for a Chennai Metro ticket from Koyambedu to Chennai Central.
    Maya advances up to the checkout preview and stops before payment.
 9. Car ride song request (User, Tamil/English): while riding in the car, ask Maya to play "Imagino Romancephilia" (verify spelling and exact track match before playing).
