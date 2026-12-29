@@ -803,4 +803,43 @@ class PlannerPlainOpenTest {
         assertTrue(soapTask.goal.contains("COD"))
         assertTrue(Planner.SYSTEM_PROMPT.contains("For price/ETA questions on Swiggy or Instamart"))
     }
+
+    @Test
+    fun routesWhatsAppPollRequestsToUiTaskAndDocumentsPromptRule() {
+        assertTrue(Planner.SYSTEM_PROMPT.contains("#input_attach_button"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("Never use whatsapp_message or read_messages to create a poll"))
+
+        val apps = setOf("com.whatsapp")
+        val names = listOf("Trip Group", "Vikram")
+
+        val pollUiRaw = """{"steps":[{"tool":"ui_task","goal":"create a poll in Trip Group asking departure time","app":"com.whatsapp","hint":"tap #input_attach_button then 'Poll'"},{"tool":"call","contact":2}]}"""
+        val pollUi = Planner.parse(pollUiRaw, names, apps, "put a poll message in the trip WhatsApp group asking when to leave, then call Vikram")!!
+        assertEquals(2, pollUi.steps.size)
+        val task = pollUi.steps[0] as PlanStep.UiTask
+        assertEquals("com.whatsapp", task.app)
+        assertTrue(pollUi.steps[1] is PlanStep.Call)
+        assertTrue(pollUi.needsConfirmation)
+
+        val msgMistake = Planner.parse(
+            """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"When should we leave?"}]}""",
+            names,
+            apps,
+            "trip group-ல poll போடு when should we leave",
+        )!!
+        assertTrue(msgMistake.steps.none { it is PlanStep.WhatsAppMessage })
+        val converted = msgMistake.steps.single() as PlanStep.UiTask
+        assertEquals("com.whatsapp", converted.app)
+        assertTrue(converted.goal.contains("Trip Group"))
+        assertTrue(converted.goal.contains("Send poll"))
+
+        val readMistake = Planner.parse(
+            """{"steps":[{"tool":"read_messages","contact":null}]}""",
+            names,
+            apps,
+            "put a poll in the trip WhatsApp group asking who hasn't responded",
+        )!!
+        assertTrue(readMistake.steps.none { it is PlanStep.ReadMessages })
+        assertTrue(readMistake.steps.single() is PlanStep.UiTask)
+        assertEquals("com.whatsapp", (readMistake.steps.single() as PlanStep.UiTask).app)
+    }
 }

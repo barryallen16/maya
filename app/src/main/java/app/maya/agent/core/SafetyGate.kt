@@ -24,6 +24,8 @@ object SafetyGate {
     )
 
     private const val WHATSAPP_PACKAGE = "com.whatsapp"
+    private const val WHATSAPP_BUSINESS_PACKAGE = "com.whatsapp.w4b"
+    private val WHATSAPP_PACKAGES = setOf(WHATSAPP_PACKAGE, WHATSAPP_BUSINESS_PACKAGE)
     private const val WHATSAPP_SEND_ID = "com.whatsapp:id/send"
     private const val WHATSAPP_ENTRY_SUFFIX = ":id/entry"
     private const val WHATSAPP_COMPOSE_SUFFIX = ":id/compose"
@@ -44,6 +46,7 @@ object SafetyGate {
 
     private val MESSAGING_PACKAGES = setOf(
         WHATSAPP_PACKAGE,
+        WHATSAPP_BUSINESS_PACKAGE,
         "com.instagram.android",
         "com.android.mms",
         "com.google.android.apps.messaging",
@@ -143,13 +146,25 @@ object SafetyGate {
     }
 
     fun isWhatsAppComposerTarget(target: TargetInfo?): Boolean {
-        if (target == null || target.packageName != WHATSAPP_PACKAGE) return false
+        if (target == null || target.packageName !in WHATSAPP_PACKAGES) return false
         val vid = target.viewId?.lowercase().orEmpty()
         return vid.endsWith(WHATSAPP_ENTRY_SUFFIX) || vid.endsWith(WHATSAPP_COMPOSE_SUFFIX)
     }
 
+    fun isWhatsAppPollSend(target: TargetInfo?): Boolean {
+        if (target == null || target.packageName !in WHATSAPP_PACKAGES) return false
+        val vid = target.viewId?.lowercase().orEmpty()
+        if (isWhatsAppChatRow(vid)) return false
+        val viewIdText = viewIdShortName(vid)
+        if (vid.endsWith(":id/poll_send") || vid.endsWith(":id/send_poll")) return true
+        if (viewIdText.contains("poll") && viewIdText.contains("send")) return true
+        val label = target.label.trim()
+        if (label.isEmpty()) return false
+        return label.contains("poll", ignoreCase = true) && matchesWord(MESSAGE_REGEX, label, "")
+    }
+
     fun isWhatsAppSendTarget(target: TargetInfo?): Boolean {
-        if (target == null || target.packageName != WHATSAPP_PACKAGE) return false
+        if (target == null || target.packageName !in WHATSAPP_PACKAGES) return false
         val vid = target.viewId
         if (isWhatsAppChatRow(vid)) return false
         if (vid == WHATSAPP_SEND_ID || vid?.endsWith(":id/send") == true) return true
@@ -164,7 +179,7 @@ object SafetyGate {
     }
 
     fun verifyWhatsAppRecipient(target: TargetInfo?, expectedContact: String?): String? {
-        if (target == null || target.packageName != WHATSAPP_PACKAGE) return null
+        if (target == null || target.packageName !in WHATSAPP_PACKAGES) return null
         val requiresChat = isWhatsAppSendTarget(target) || isWhatsAppComposerTarget(target)
         if (!requiresChat) return null
         val header = extractWhatsAppHeaderTitle(target.activeContact) ?: return "MISSING_CHAT_HEADER"
@@ -206,6 +221,7 @@ object SafetyGate {
     fun isMessageSend(target: TargetInfo?): Boolean {
         if (target == null) return false
         if (target.packageName != WHATSAPP_PACKAGE) return false
+        if (isWhatsAppPollSend(target)) return false
         if (extractWhatsAppHeaderTitle(target.activeContact) == null) return false
         if (target.viewId == WHATSAPP_SEND_ID) return true
         return target.viewId == null && target.label.trim().equals("send", ignoreCase = true)
@@ -240,6 +256,7 @@ object SafetyGate {
         if (!acts || target == null) return false
         if (target.packageName in CALL_SCREEN_PACKAGES) return false
         if (isCartPreviewConfirm(target)) return false
+        if (isWhatsAppPollSend(target)) return false
         val label = target.label.trim()
         val viewIdText = viewIdShortName(target.viewId)
         if (matchesWord(ALWAYS_REGEX, label, viewIdText)) return false
@@ -253,7 +270,7 @@ object SafetyGate {
         trustedContacts: Set<String> = emptySet(),
         expectedContact: String? = null,
     ): Boolean {
-        if (target == null || !isMessagingSend(action, target) || !isMessageSend(target)) return false
+        if (target == null || isWhatsAppPollSend(target) || !isMessagingSend(action, target) || !isMessageSend(target)) return false
         val contact = target.activeContact?.trim() ?: return false
         if (expectedContact != null && !matchesExpectedRecipient(contact, expectedContact)) return false
         return trustedContacts.any { it.trim().equals(contact, ignoreCase = true) }
@@ -268,6 +285,7 @@ object SafetyGate {
         if (!acts || target == null) return false
         if (target.packageName in CALL_SCREEN_PACKAGES) return false
         if (isCartPreviewConfirm(target)) return false
+        if (isWhatsAppPollSend(target)) return false
         val label = target.label.trim()
         if (label.isEmpty()) return false
         val viewIdText = viewIdShortName(target.viewId)
@@ -291,11 +309,12 @@ object SafetyGate {
         if (target.packageName in CALL_SCREEN_PACKAGES) return formatPrompt(target)
         if (isCartPreviewConfirm(target)) return formatPrompt(target)
         val recipientError = verifyWhatsAppRecipient(target, expectedContact)
-        if (recipientError == "MISSING_CHAT_HEADER") {
-            return "Refused: WhatsApp chat header is missing"
-        }
         if (recipientError == "WRONG_OPEN_CHAT") {
             return "Refused: open WhatsApp chat does not match ${expectedContact.orEmpty().trim()}"
+        }
+        if (isWhatsAppPollSend(target)) return formatPrompt(target)
+        if (recipientError == "MISSING_CHAT_HEADER") {
+            return "Refused: WhatsApp chat header is missing"
         }
         val label = target.label.trim()
         if (label.isEmpty()) {

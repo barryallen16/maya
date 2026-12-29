@@ -166,6 +166,7 @@ Rules:
 - Play something on YouTube = youtube_search, then ui_task "play the first matching video" (hint: if YouTube shows "Did you mean", tap it first). A channel's latest video = youtube_search the channel name, then ui_task "open the channel's Videos tab and play the newest video".
 - New messages ("read my messages", "Vikram enna sonnaan", "any messages?") = read_messages. Replying to a message that just came ("Vikram-kku reply pannu ...", "reply to Amma ...") = reply_message.
 - Reading or checking an older/sent chat ("Vikram-க்கு கடைசியா என்ன message அனுப்பிச்சிருக்கேன்னு பாக்க சொல்லு", "check last message I sent to Vikram") = ui_task "open the chat with <name> and finish with a one-line summary of the last messages" (app: com.whatsapp). Never use whatsapp_message for checking or reading messages.
+- WhatsApp group polls ("put a poll in the trip WhatsApp group", "trip group-ல poll போடு") = ui_task "open the exact group chat, tap Attach (#input_attach_button), tap 'Poll', enter the question and options, and stop before tapping Send poll until confirmed" (app: com.whatsapp, hint: "tap the matching group row, never tap group info/header/settings rows; tap #input_attach_button, then 'Poll', and stop before Send poll"). Never use whatsapp_message or read_messages to create a poll. If the user also asks to call someone who did not reply, confirm the contact name and call only after explicit confirmation.
 - Recent call history ("Naan yaarukku call pannirukkenu paarthu sollu", "who did I call last") = ui_task "check the recent call log and tell me who I called last" on the dialer app directly. Never run read_messages first.
 - Booking a ride (Rapido, Uber, Ola, "auto book pannu", "cab to the airport") = book_ride; fare or cost-to-go questions ("CMBT-க்கு போறதுக்கு எவ்ளோ ஆகும்னு பாரு", "fare to airport") = book_ride with only_fares true (navigate for route or time). Metro tickets ("metro ticket Koyambedu to Airport", "Chennai One-la ticket") = metro_ticket. Never ui_task for these, and never search Play Store (com.android.vending) for fares or rides.
 - Never send money (UPI, bank transfer, GPay/PhonePe/Paytm payments, bill payments, recharges): use "say" to explain that Maya does not do payments.
@@ -340,7 +341,9 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             if (step is PlanStep.UiTask && step.app != null && (opened || step.app.contains("launcher"))) {
                 step = step.copy(app = null)
             }
-            if (step is PlanStep.Call && transcript != null && transcript.contains("whatsapp", ignoreCase = true)) {
+            if (step is PlanStep.Call && transcript != null && transcript.contains("whatsapp", ignoreCase = true) &&
+                (!isPollCreateRequest(transcript) || WHATSAPP_CALL_PHRASE.containsMatchIn(transcript))
+            ) {
                 step = PlanStep.WhatsAppCall(step.contactIndex)
             }
             // A WhatsApp call only when WhatsApp (or video) was said; "Vikram-a koopdu" is a phone call.
@@ -350,15 +353,24 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 step = PlanStep.Call(step.contactIndex)
             }
             if (step is PlanStep.WhatsAppMessage) {
-                step = if (transcript != null && isCheckMessageQuery(transcript)) {
-                    val name = contactNames.getOrNull(step.contactIndex).orEmpty().ifBlank { "that contact" }
-                    PlanStep.UiTask(
-                        goal = "open the chat with $name and finish with a one-line summary of the last messages",
-                        app = "com.whatsapp",
-                        hint = "open WhatsApp and tap the chat with $name",
-                    )
-                } else {
-                    step.copy(text = stripQuoteMarker(step.text))
+                step = when {
+                    transcript != null && isPollCreateRequest(transcript) -> {
+                        val name = contactNames.getOrNull(step.contactIndex).orEmpty().ifBlank { "the requested group" }
+                        PlanStep.UiTask(
+                            goal = "create a poll in WhatsApp group $name with '${step.text}' and stop before tapping Send poll until confirmed",
+                            app = "com.whatsapp",
+                            hint = "open the exact group chat, tap Attach (#input_attach_button), tap 'Poll', enter the question and options, and stop before Send poll",
+                        )
+                    }
+                    transcript != null && isCheckMessageQuery(transcript) -> {
+                        val name = contactNames.getOrNull(step.contactIndex).orEmpty().ifBlank { "that contact" }
+                        PlanStep.UiTask(
+                            goal = "open the chat with $name and finish with a one-line summary of the last messages",
+                            app = "com.whatsapp",
+                            hint = "open WhatsApp and tap the chat with $name",
+                        )
+                    }
+                    else -> step.copy(text = stripQuoteMarker(step.text))
                 }
             }
             // A message step for someone other than the person the user named is left as it is here and
@@ -422,6 +434,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 steps.add(0, askFor("என்ன message அனுப்பணும்?", frameContact, null))
             }
             if (frame.kind == MessageFrame.Kind.DICTATED && frame.content != null && frameContact != null &&
+                !isPollCreateRequest(transcript) &&
                 steps.none { it is PlanStep.WhatsAppMessage || it is PlanStep.Ask }
             ) {
                 steps.add(0, PlanStep.WhatsAppMessage(frameContact, frame.content))
@@ -487,7 +500,23 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             }
         }
         // A WhatsApp-style message with nobody named is a question, not a screen task that guesses.
+        if (transcript != null && isPollCreateRequest(transcript)) {
+            val hasPollUiTask = steps.any { it is PlanStep.UiTask && (it.app == "com.whatsapp" || it.app == null) }
+            if (hasPollUiTask) {
+                steps.removeAll { it is PlanStep.ReadMessages }
+            } else {
+                val readIdx = steps.indexOfFirst { it is PlanStep.ReadMessages }
+                if (readIdx >= 0) {
+                    steps[readIdx] = PlanStep.UiTask(
+                        goal = "open the exact WhatsApp group chat, tap Attach (#input_attach_button), tap 'Poll', enter the question and options, and stop before tapping Send poll until confirmed",
+                        app = "com.whatsapp",
+                        hint = "tap the matching group row, never tap group info/header/settings rows; tap #input_attach_button, then 'Poll', and stop before Send poll",
+                    )
+                }
+            }
+        }
         if (transcript != null && MESSAGE_VERB.containsMatchIn(transcript) && !isCheckMessageQuery(transcript) &&
+            !isPollCreateRequest(transcript) &&
             steps.none { it is PlanStep.WhatsAppMessage || it is PlanStep.ReplyMessage || it is PlanStep.Ask } &&
             steps.any { it is PlanStep.UiTask && (it.app == null || it.app == "com.whatsapp") } &&
             steps.none { it is PlanStep.OpenApp && it.packageName != "com.whatsapp" } &&
@@ -722,6 +751,15 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             "|yaarukku\\s+call\\s+panniruk|யாருக்கு\\s+call\\s+பண்ணிருக்க",
         RegexOption.IGNORE_CASE,
     )
+
+    private val POLL_WORD = Regex("\\bpoll(?:s)?\\b|வாக்கெடுப்பு", RegexOption.IGNORE_CASE)
+    private val POLL_READ_ONLY = Regex("\\b(?:who|result|results|votes?|answered|replied|didn'?t|did not|check|read|show)\\b|யாரு|யாரெல்லாம்|பாரு|பாக்க|பார்க்க", RegexOption.IGNORE_CASE)
+    private val POLL_CREATE_VERB = Regex("\\b(?:create|put|post|start|make|send|add|podu|vai|pannu|anuppu)\\b|போடு|வை|அனுப்பு|உருவாக்கு", RegexOption.IGNORE_CASE)
+    private val WHATSAPP_CALL_PHRASE = Regex("whatsapp\\s+(?:voice\\s+|video\\s+)?call|call\\s+(?:\\S+\\s+)?(?:on|via|in)\\s+whatsapp", RegexOption.IGNORE_CASE)
+
+    private fun isPollCreateRequest(transcript: String): Boolean =
+        POLL_WORD.containsMatchIn(transcript) &&
+            (POLL_CREATE_VERB.containsMatchIn(transcript) || !POLL_READ_ONLY.containsMatchIn(transcript))
 
     private fun isCheckMessageQuery(transcript: String): Boolean =
         CHECK_MESSAGE_QUERY.containsMatchIn(transcript) && !SEND_MESSAGE_IMPERATIVE.containsMatchIn(transcript)
