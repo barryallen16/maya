@@ -213,6 +213,77 @@ class MetroFlowTest {
         assertTrue(modelCalls > 0)
     }
 
+    @Test fun chennaiOneDestinationSelectionTransitionsDirectlyToConfirmation() {
+        val pkg = TaskApps.CHENNAI_ONE
+        val tapped = mutableListOf<Int>()
+        var screen = "form"
+        var fromLabel = "Change Source Station double tap to change the station"
+        var confirmCalls = 0
+        val runtime = object : AgentRuntime {
+            override fun captureTree(): ScreenTree = ScreenTree(
+                pkg,
+                when (screen) {
+                    "form" -> listOf(
+                        ScreenNode(1, pkg, "Book Metro", "TextView", null, Bounds(50, 100, 500, 160), false, false, false),
+                        ScreenNode(2, pkg, fromLabel, "Button", "$pkg:id/source-card", Bounds(45, 108, 1035, 278), true, false, false),
+                        ScreenNode(3, pkg, "Add Destination Station", "Button", "$pkg:id/destination-card", Bounds(45, 341, 1035, 511), true, false, false),
+                    )
+                    "pick_from" -> listOf(
+                        ScreenNode(10, pkg, "Enter source station", "EditText", null, Bounds(50, 150, 1000, 250), true, true, false),
+                        ScreenNode(11, pkg, "Koyambedu", "Button", null, Bounds(90, 889, 990, 1047), true, false, false),
+                    )
+                    "pick_to" -> listOf(
+                        ScreenNode(2, pkg, fromLabel, "Button", "$pkg:id/source-card", Bounds(45, 108, 1035, 278), true, false, false),
+                        ScreenNode(20, pkg, "Enter destination station name", "EditText", null, Bounds(380, 519, 760, 631), true, true, false),
+                        ScreenNode(21, pkg, "Stations towards Chennai Central Metro", "TextView", null, Bounds(90, 786, 990, 889), false, false, false),
+                        ScreenNode(22, pkg, "Suggested destination Chennai Central Metro", "Button", "destination-station-item-0-0", Bounds(90, 889, 990, 1047), true, false, false),
+                        ScreenNode(23, pkg, "Chennai Central Metro", "TextView", null, Bounds(287, 939, 793, 996), false, false, false),
+                    )
+                    else -> listOf(
+                        ScreenNode(30, pkg, "Ticket Confirmation", "TextView", null, Bounds(56, 798, 1024, 900), false, false, false),
+                        ScreenNode(31, pkg, "Fare for metro is 24 rupees", "ViewGroup", null, Bounds(783, 1201, 982, 1285), false, false, false),
+                        ScreenNode(32, pkg, "₹24", "TextView", null, Bounds(718, 2146, 811, 2208), false, false, false),
+                        ScreenNode(33, pkg, "Double tap to book for fare 24 rupees", "Button", "journey-info-pay-button", Bounds(45, 2087, 1035, 2267), true, false, false),
+                    )
+                },
+            )
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                if (action is Action.Tap) {
+                    tapped += action.elementId
+                    when (screen to action.elementId) {
+                        "form" to 2 -> screen = "pick_from"
+                        "pick_from" to 11 -> {
+                            fromLabel = "Selected Source Station Koyambedu, double tap to change the source station"
+                            screen = "form"
+                        }
+                        "form" to 3 -> screen = "pick_to"
+                        "pick_to" to 22 -> screen = "confirm"
+                    }
+                }
+                return true
+            }
+            override fun askModel(systemPrompt: String, userPrompt: String): String = "done"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = null
+            override fun confirm(prompt: String): Boolean {
+                confirmCalls++
+                return false
+            }
+            override fun isStopped(): Boolean = false
+        }
+        val runner = TaskRunner(
+            runtime,
+            AppTask(TaskKind.METRO, pkg, mapOf("from" to "Koyambedu", "to" to "Chennai Central")),
+            "ml",
+            installed = { it == pkg },
+        )
+        val result = runner.run()
+        assertEquals(listOf(2, 11, 3, 22), tapped)
+        assertEquals("denied", result.status)
+        assertEquals(1, confirmCalls)
+        assertEquals(0, runner.fallbacksUsed)
+    }
+
     @Test fun taskPhrasesReturnsNativeStringsForTeluguKannadaMalayalam() {
         val en = TaskPhrases("en")
         for (lang in listOf("te", "kn", "ml", "te-IN", "kn-IN", "ml-IN")) {

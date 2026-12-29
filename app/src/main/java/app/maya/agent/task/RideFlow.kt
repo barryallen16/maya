@@ -65,11 +65,11 @@ internal class RideFlow(private val r: TaskRunner, private val pkg: String) {
         }
         val field = searchField(tree) ?: run {
             val nonEditableDrop = dropInput(tree) ?: return null
-            if (!r.tap(nonEditableDrop)) return stuck("drop_input")
-            val focused = r.waitFor(SUGGEST_MS) { t -> searchField(t) != null || ScreenQuery.firstEditable(t) != null || readChoices(t).isNotEmpty() }
-                ?: return stuck("drop_input")
+            if (!r.tap(nonEditableDrop)) return dropFallback(place)
+            val focused = r.waitFor(PICKER_MS) { t -> searchField(t) != null || ScreenQuery.firstEditable(t) != null || readChoices(t).isNotEmpty() }
+                ?: return dropFallback(place)
             if (readChoices(focused).isNotEmpty()) return null
-            searchField(focused) ?: ScreenQuery.firstEditable(focused) ?: return stuck("drop_input")
+            searchField(focused) ?: ScreenQuery.firstEditable(focused) ?: return dropFallback(place)
         }
         if (!dropTyped || ScreenQuery.matchScore(field.label, place) < 0.5) {
             if (dropTries >= 2 || !r.type(field, place)) return stuck("drop_type")
@@ -167,7 +167,7 @@ internal class RideFlow(private val r: TaskRunner, private val pkg: String) {
         if (ScreenQuery.matchScore(current, want) >= 0.5) return false
         field ?: return false
         if (!r.tap(field)) return false
-        val listed = r.waitFor(SUGGEST_MS) {
+        val listed = r.waitFor(PICKER_MS) {
             ScreenQuery.firstEditable(it) != null || (want in HOME_WORDS && ScreenQuery.bestRows(it, want).isNotEmpty())
         } ?: return false
         val saved = ScreenQuery.bestRows(listed, want).firstOrNull()?.first
@@ -274,6 +274,12 @@ internal class RideFlow(private val r: TaskRunner, private val pkg: String) {
 
     private fun isBooked(tree: ScreenTree): Boolean = ScreenQuery.has(tree, BOOKED)
 
+    private fun dropFallback(place: String): LoopResult? {
+        if (++fallbacks > MAX_FALLBACKS) return stuck("drop_input")
+        r.agentStep("In ${r.appName}, type $place into the drop location field and pick the best matching suggestion, then stop.", 4)
+        return null
+    }
+
     private fun stuck(where: String): LoopResult {
         r.log("ride stuck=$where")
         return LoopResult("stuck", r.steps, p.stuck(r.appName))
@@ -283,6 +289,7 @@ internal class RideFlow(private val r: TaskRunner, private val pkg: String) {
         private const val MAX_ROUNDS = 14
         private const val MAX_FALLBACKS = 2
         private const val OPEN_MS = 6_000L
+        private const val PICKER_MS = 2_000L
         private const val SUGGEST_MS = 5_000L
         private const val OPTIONS_MS = 6_000L
         private const val SELECT_MS = 2_000L

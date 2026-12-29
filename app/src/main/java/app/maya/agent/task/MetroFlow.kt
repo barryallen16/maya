@@ -90,7 +90,13 @@ internal class MetroFlow(private val r: TaskRunner, private val pkg: String) {
         ScreenQuery.firstEditable(picker)?.let { r.type(it, station) }
         val listed = r.waitFor(PICKER_MS) { t -> stationRows(t, station).isNotEmpty() } ?: run { r.back(); return false }
         r.tap(stationRows(listed, station).first())
-        return r.waitFor(PICKER_MS) { t -> isForm(t) } != null
+        return r.waitFor(PICKER_MS) { t ->
+            val card = ScreenQuery.byId(t, *ids)
+            (isForm(t) && (card == null || card.label != box.label || ScreenQuery.matchScore(card.label, station) >= 0.6)) ||
+                findProceed(t) != null ||
+                fare(t) != null ||
+                TaskRunner.isPaymentSheet(t)
+        } != null
     }
 
     private fun stationRows(tree: ScreenTree, station: String): List<ScreenNode> {
@@ -148,7 +154,7 @@ internal class MetroFlow(private val r: TaskRunner, private val pkg: String) {
     }
 
     private fun findProceed(tree: ScreenTree): ScreenNode? =
-        ScreenQuery.byId(tree, "proceed_to_pay") ?: ScreenQuery.byLabel(tree, PROCEED, clickable = true)
+        ScreenQuery.byId(tree, "proceed_to_pay", "journey-info-pay-button") ?: ScreenQuery.byLabel(tree, PROCEED, clickable = true)
 
     private fun isForm(tree: ScreenTree): Boolean =
         (ScreenQuery.byId(tree, "from_station") != null && ScreenQuery.byId(tree, "to_station") != null) ||

@@ -353,4 +353,39 @@ class RideFlowTest {
         assertTrue(result.summary, result.summary.contains("Auto, 303 rupees"))
         assertTrue(result.summary, result.summary.contains("Cab Economy, 269 rupees"))
     }
+
+    @Test fun nonClickableDropInputThatNeverOpensEditableTriggersAgentFallback() {
+        var modelCalls = 0
+        val tapped = mutableListOf<Int>()
+        val runtime = object : AgentRuntime {
+            override fun captureTree(): ScreenTree = ScreenTree(
+                TaskApps.RAPIDO,
+                listOf(
+                    ScreenNode(1, TaskApps.RAPIDO, "Pickup and Drop Screen", "View", null, Bounds(0, 0, 1000, 80), false, false, false),
+                    ScreenNode(2, TaskApps.RAPIDO, "Enter Pickup location", "View", "${TaskApps.RAPIDO}:id/pickup_text", Bounds(0, 180, 1000, 260), false, false, false),
+                    ScreenNode(3, TaskApps.RAPIDO, "Enter Drop location", "View", "${TaskApps.RAPIDO}:id/drop_text", Bounds(0, 300, 1000, 380), false, false, false),
+                ),
+            )
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                if (action is Action.Tap) tapped += action.elementId
+                return true
+            }
+            override fun askModel(systemPrompt: String, userPrompt: String): String { modelCalls++; return "0" }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = null
+            override fun confirm(prompt: String): Boolean = false
+            override fun isStopped(): Boolean = false
+        }
+        val runner = TaskRunner(
+            runtime,
+            AppTask(TaskKind.RIDE, TaskApps.RAPIDO, mapOf("from" to "Adyar", "to" to "Anna Nagar")),
+            "en",
+            installed = { it == TaskApps.RAPIDO },
+        )
+        val result = runner.run()
+        assertEquals("stuck", result.status)
+        assertTrue(runner.fallbacksUsed > 0)
+        assertTrue(modelCalls > 0)
+        assertTrue(tapped.contains(3))
+    }
 }

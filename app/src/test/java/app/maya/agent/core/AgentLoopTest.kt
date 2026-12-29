@@ -2390,4 +2390,49 @@ class AgentLoopTest {
             ),
         )
     }
+
+    @Test
+    fun blocksYouTubeMusicSearchRetapAndPointsToPlayableResultRow() {
+        val pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE
+        val searchBox = ScreenNode(1, pkg, "Imagineo Romance Filia", "EditText", "$pkg:id/search_edit_text", Bounds(100, 50, 900, 150), true, true, false)
+        val resumeRow = ScreenNode(19, pkg, "Resume Imaginoromancophilia", "ViewGroup", null, Bounds(0, 300, 950, 460), true, false, false)
+        val miniMeta = ScreenNode(37, pkg, "Imaginoromancophilia \u00b7 Sushin Shyam & Vaasi", "LinearLayout", "$pkg:id/mini_player_metadata", Bounds(0, 800, 750, 900), true, false, false)
+        val playBtn = ScreenNode(40, pkg, "Play video", "ImageView", "$pkg:id/mini_player_play_pause_replay_button", Bounds(800, 800, 900, 900), true, false, false)
+        val pauseBtn = playBtn.copy(label = "Pause video")
+        var currentTree = ScreenTree(pkg, listOf(searchBox, resumeRow, miniMeta, playBtn))
+
+        val events = mutableListOf<String>()
+        val prompts = mutableListOf<String>()
+        val executed = mutableListOf<Action>()
+        val replies = ArrayDeque(listOf("tap 1", "tap 37", "tap 19", "done Playing"))
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = currentTree
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                prompts.add(userPrompt)
+                return replies.removeFirst()
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                if (action is Action.Tap && snapshot?.viewId?.endsWith(":id/mini_player_metadata") == true) {
+                    return false
+                }
+                executed.add(action)
+                if (action == Action.Tap(19)) {
+                    currentTree = ScreenTree(pkg, listOf(searchBox, resumeRow, miniMeta, pauseBtn))
+                }
+                return true
+            }
+            override fun lastAbortReason(): String? = "MUSIC_CHROME"
+            override fun isStopped() = false
+        }
+
+        val result = AgentLoop(runtime, maxSteps = 5, onEvent = { events.add(it) }).run("play Imagineo Romance Filia")
+        assertEquals("done", result.status)
+        assertTrue(events.any { it.contains("music_chrome_blocked vid=$pkg:id/search_edit_text") })
+        assertTrue(prompts[1].contains("Tap [19] \"Resume Imaginoromancophilia\""))
+        assertTrue(prompts[2].contains("Tap [19] \"Resume Imaginoromancophilia\""))
+        assertEquals(listOf(Action.Tap(19)), executed)
+    }
 }

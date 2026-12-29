@@ -323,6 +323,22 @@ class AgentLoop(
                 if (history.size > MAX_HISTORY) history.removeFirst()
                 continue
             }
+            if (action is Action.Tap &&
+                tree.packageName in PostTapRules.MUSIC_PACKAGES &&
+                snapshot?.viewId?.lowercase()?.endsWith(":id/search_edit_text") == true &&
+                YOUTUBE_PLAY_GOAL.containsMatchIn(cleanGoal) &&
+                !YOUTUBE_NON_PLAY_GOAL.containsMatchIn(cleanGoal) &&
+                findPlayableMusicRow(tree, cleanGoal) != null
+            ) {
+                onEvent("step=$step music_chrome_blocked vid=${snapshot.viewId}")
+                val labelTag = snapshot.label.let { redactOtpLabel(it).trim().take(24) }
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { " \"$it\"" }
+                    .orEmpty()
+                history.addLast("${describeAction(action)}$labelTag@${tree.packageName}(MUSIC_CHROME)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
             if (action is Action.Type &&
                 tree.packageName == "com.whatsapp" &&
                 snapshot?.viewId?.let { it.endsWith(":id/search_src_text") || it.endsWith(":id/search_input") } == true &&
@@ -622,7 +638,12 @@ class AgentLoop(
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(MOVED)")) {
             notes.add("Note: That element moved while tapping. Pick from the fresh list above or emit back.")
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(MUSIC_CHROME)")) {
-            notes.add("Note: Mini-player controls are blocked. Only reply done if the button reads Pause AND the mini player shows the requested song; if it reads Play or shows a different song, tap a song result row (or emit look if rows have blank labels).")
+            val row = findPlayableMusicRow(tree, goal)
+            if (row != null) {
+                notes.add("Note: #mini_player_metadata is blocked. Tap [${row.id}] \"${row.label}\" directly to start playback.")
+            } else {
+                notes.add("Note: Mini-player controls are blocked. Only reply done if the button reads Pause AND the mini player shows the requested song; if it reads Play or shows a different song, tap a song result row (or emit look if rows have blank labels).")
+            }
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous tap failed because the screen changed. Pick from the current element IDs or reply done.")
         }
@@ -1033,6 +1054,31 @@ class AgentLoop(
         return history.any { it.startsWith("Type(${snapshot.id})") }
     }
 
+    private fun findPlayableMusicRow(tree: ScreenTree, goal: String): ScreenNode? {
+        if (tree.packageName !in PostTapRules.MUSIC_PACKAGES) return null
+        val rows = tree.nodes.filter { node ->
+            if (!node.clickable) return@filter false
+            val lbl = node.label.trim()
+            if (!lbl.startsWith("Play ", ignoreCase = true) && !lbl.startsWith("Resume ", ignoreCase = true)) {
+                return@filter false
+            }
+            val vid = node.viewId?.lowercase().orEmpty()
+            !vid.contains(":id/mini_player_") && !vid.endsWith(":id/player_page")
+        }
+        if (rows.isEmpty()) return null
+        val tokens = ContactResolver.normalize(goal)
+            .split(' ')
+            .filter { it.length >= 4 && it !in MUSIC_GOAL_STOP_WORDS }
+        if (tokens.isNotEmpty()) {
+            val matched = rows.firstOrNull { node ->
+                val norm = ContactResolver.normalize(node.label)
+                tokens.any { token -> norm.contains(token) }
+            }
+            if (matched != null) return matched
+        }
+        return rows.singleOrNull()
+    }
+
     private fun isPrematureYouTubeMusicDone(
         tree: ScreenTree,
         goal: String,
@@ -1235,6 +1281,11 @@ class AgentLoop(
         private val YOUTUBE_MUSIC_PACKAGES = setOf(
             "com.google.android.apps.youtube.music",
             "app.morphe.android.apps.youtube.music",
+        )
+        private val MUSIC_GOAL_STOP_WORDS = setOf(
+            "play", "open", "search", "find", "first", "matching", "result", "results",
+            "song", "songs", "music", "track", "video", "youtube", "spotify", "then",
+            "strategy", "this", "that", "from", "with", "into", "showing", "already",
         )
         private val YTM_CLAIMS_PLAYING = Regex(
             "\\b(playing|played|now playing|already shows|started)\\b",
