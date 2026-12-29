@@ -1981,6 +1981,116 @@ class AgentLoopTest {
     }
 
     @Test
+    fun blocksGoogleTasksCreateListUnlessRequested() {
+        val newListBtn = ScreenNode(
+            1,
+            "com.google.android.apps.tasks",
+            "+ New list",
+            "TextView",
+            null,
+            Bounds(400, 100, 700, 180),
+            true,
+            false,
+            false,
+        )
+        val newListPlain = newListBtn.copy(id = 2, label = "New list")
+        val createNewList = newListBtn.copy(id = 3, label = "Create new list")
+        val tree = ScreenTree("com.google.android.apps.tasks", listOf(newListBtn, newListPlain, createNewList))
+
+        val events = mutableListOf<String>()
+        val blockedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 2", "done Checked")),
+        )
+        val blockedResult = AgentLoop(blockedRuntime, maxSteps = 3, onEvent = { events.add(it) })
+            .run("read the 3rd trip packing list in google tasks")
+        assertEquals("done", blockedResult.status)
+        assertTrue(blockedRuntime.executed.isEmpty())
+        assertTrue(events.any { it.contains("tasks_create_list_blocked") })
+        assertTrue(blockedRuntime.lastUserPrompt.contains("CREATE_LIST_BLOCKED"))
+        assertTrue(blockedRuntime.lastUserPrompt.contains("list tabs"))
+        assertTrue(blockedRuntime.lastUserPrompt.contains("back"))
+
+        val plusBlockedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Back")),
+        )
+        val plusResult = AgentLoop(plusBlockedRuntime, maxSteps = 3).run("add milk to my packing list")
+        assertEquals("done", plusResult.status)
+        assertTrue(plusBlockedRuntime.executed.isEmpty())
+        assertTrue(plusBlockedRuntime.lastUserPrompt.contains("CREATE_LIST_BLOCKED"))
+
+        val createLabelBlockedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 3", "done Back")),
+        )
+        val createLabelResult = AgentLoop(createLabelBlockedRuntime, maxSteps = 3).run("check my tasks")
+        assertEquals("done", createLabelResult.status)
+        assertTrue(createLabelBlockedRuntime.executed.isEmpty())
+        assertTrue(createLabelBlockedRuntime.lastUserPrompt.contains("CREATE_LIST_BLOCKED"))
+
+        val localizedTabTree = ScreenTree(
+            "com.google.android.apps.tasks",
+            listOf(
+                newListBtn.copy(
+                    id = 4,
+                    label = "Pudhu list",
+                    viewId = "com.google.android.apps.tasks:id/list_creation_tab",
+                ),
+            ),
+        )
+        val idBlockedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(localizedTabTree)),
+            modelReplies = ArrayDeque(listOf("tap 4", "done Back")),
+        )
+        val idBlockedResult = AgentLoop(idBlockedRuntime, maxSteps = 3).run("check my tasks")
+        assertEquals("done", idBlockedResult.status)
+        assertTrue(idBlockedRuntime.executed.isEmpty())
+        assertTrue(idBlockedRuntime.lastUserPrompt.contains("CREATE_LIST_BLOCKED"))
+
+        val allowedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 2", "done Created")),
+        )
+        val allowedResult = AgentLoop(allowedRuntime, maxSteps = 3).run("create a new list called Trips")
+        assertEquals("done", allowedResult.status)
+        assertEquals(listOf(Action.Tap(2)), allowedRuntime.executed)
+
+        val readNewListBlockedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 2", "done Done")),
+        )
+        val readNewListResult = AgentLoop(readNewListBlockedRuntime, maxSteps = 3).run("read the new list")
+        assertEquals("done", readNewListResult.status)
+        assertTrue(readNewListBlockedRuntime.executed.isEmpty())
+        assertTrue(readNewListBlockedRuntime.lastUserPrompt.contains("CREATE_LIST_BLOCKED"))
+
+        val createListScreen = ScreenTree(
+            "com.google.android.apps.tasks",
+            listOf(
+                ScreenNode(
+                    1,
+                    "com.google.android.apps.tasks",
+                    "Enter list title",
+                    "EditText",
+                    "com.google.android.apps.tasks:id/edit_list_title",
+                    Bounds(40, 200, 900, 300),
+                    true,
+                    true,
+                    false,
+                ),
+            ),
+        )
+        val onCreateScreenRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(createListScreen)),
+            modelReplies = ArrayDeque(listOf("done Went back")),
+        )
+        AgentLoop(onCreateScreenRuntime, maxSteps = 2).run("read my packing list")
+        assertTrue(onCreateScreenRuntime.lastUserPrompt.contains("Create new list screen"))
+        assertTrue(onCreateScreenRuntime.lastUserPrompt.contains("back"))
+    }
+
+    @Test
     fun waitsForGoogleTasksFabOnStepOneCreateGoal() {
         val tab = ScreenNode(1, "com.google.android.apps.tasks", "My Tasks", "TextView", null, Bounds(0, 100, 300, 160), true, false, false)
         val more = ScreenNode(2, "com.google.android.apps.tasks", "More options", "ImageButton", "com.google.android.apps.tasks:id/more_options_button", Bounds(800, 100, 900, 160), true, false, false)

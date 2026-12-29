@@ -8,7 +8,6 @@ This scenario tests Maya end to end across 5 Indian languages plus English, with
 - Train: 7:45 PM (night train), train no 40161, departing from Chennai Central
 - Home location: Prajwal Vaigai (first result on Google Maps)
 - WhatsApp group: `munnar porom`
-- Follow-up call contact: `Naga`
 - Packing list in Google Tasks (after removing all duplicate "Buy milk" tasks):
   - 3 sets of dress
   - 2 sets of night dress
@@ -25,7 +24,9 @@ This scenario tests Maya end to end across 5 Indian languages plus English, with
 ## Scenes
 
 1. Trip prep (User, Tamil): open the trip packing list in Google Tasks, read essentials, inspect task details/notes, deadlines, reminders, and subtasks.
-2. Trip WhatsApp group poll and call (User, Tamil): put a poll in the `munnar porom` WhatsApp group (asking departure time or confirmation), wait/note who hasn't responded, and call `Naga` (with spoken confirmation).
+2. Trip WhatsApp group poll (User, Tamil): open the `munnar porom` WhatsApp group and create a poll asking departure time or confirmation, stopping before Send poll until confirmed.
+   This scene only posts the poll, with no call.
+   Calls happen only when explicitly requested in a separate command.
 3. Mom's daily reminder (Mom, Hindi): Mom says in Hindi that the user will forget to call her, so Maya adds a daily repeating call reminder in Google Tasks using the Repeat option.
 4. Dad's train check (Dad, Telugu): Dad asks in Telugu what time train 40161 to Munnar leaves from Chennai Central (7:45 PM night train), and Maya answers.
 5. Fare check before leaving (User, Tamil): check Rapido auto fare from CMBT Metro to Chennai Central as read-only (`only_fares: true`), with no booking.

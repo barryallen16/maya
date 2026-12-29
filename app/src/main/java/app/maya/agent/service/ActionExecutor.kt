@@ -715,7 +715,8 @@ class ActionExecutor(
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         var ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-        if (!ok && target.isEditable) {
+        val imeOpen = !ok && runCatching { service.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } }.getOrDefault(false)
+        if (!ok && (target.isEditable || imeOpen)) {
             ok = pasteViaNodeOrChip(target, snapshot, text, expectedContact, requireWhatsAppHeader)
         }
         if (ok && isSearchInput(snapshot, target) && sleepInterruptible(120L)) {
@@ -788,7 +789,7 @@ class ActionExecutor(
                                         triggered = dispatchGestureAndWait(GestureDescription.Builder().addStroke(stroke).build())
                                     }
                                     if (triggered) {
-                                        pasted = verifyPastedText(target, text)
+                                        pasted = verifyPastedText(target, text) || !target.isEditable
                                         return pasted
                                     }
                                 }
@@ -824,7 +825,9 @@ class ActionExecutor(
         if (want.isEmpty()) return false
         val deadline = System.currentTimeMillis() + 200L
         do {
-            if (target.refresh() && target.text?.toString()?.contains(want) == true) return true
+            if (target.refresh() && (target.text?.toString()?.contains(want, ignoreCase = true) == true ||
+                    target.contentDescription?.toString()?.contains(want, ignoreCase = true) == true)
+            ) return true
             if (System.currentTimeMillis() >= deadline) break
         } while (sleepInterruptible(50L))
         return false

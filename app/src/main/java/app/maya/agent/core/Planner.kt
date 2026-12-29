@@ -166,7 +166,7 @@ Rules:
 - Play something on YouTube = youtube_search, then ui_task "play the first matching video" (hint: if YouTube shows "Did you mean", tap it first). A channel's latest video = youtube_search the channel name, then ui_task "open the channel's Videos tab and play the newest video".
 - New messages ("read my messages", "Vikram enna sonnaan", "any messages?") = read_messages. Replying to a message that just came ("Vikram-kku reply pannu ...", "reply to Amma ...") = reply_message.
 - Reading or checking an older/sent chat ("Vikram-க்கு கடைசியா என்ன message அனுப்பிச்சிருக்கேன்னு பாக்க சொல்லு", "check last message I sent to Vikram") = ui_task "open the chat with <name> and finish with a one-line summary of the last messages" (app: com.whatsapp). Never use whatsapp_message for checking or reading messages.
-- WhatsApp group polls ("put a poll in the trip WhatsApp group", "trip group-ல poll போடு") = ui_task "open the exact group chat, tap Attach (#input_attach_button), tap 'Poll', enter the question and options, and stop before tapping Send poll until confirmed" (app: com.whatsapp, hint: "tap the matching group row, never tap group info/header/settings rows; tap #input_attach_button, then 'Poll', and stop before Send poll"). Keep the exact spoken group name in the goal and hint (e.g. 'munnar porom'). Never use whatsapp_message or read_messages to create a poll. If asked to call someone who did not reply without naming a contact, do NOT check the recent call log - prepare the poll first and ask who to call after confirmation.
+- WhatsApp group polls ("put a poll in the trip WhatsApp group", "trip group-ல poll போடு") = ui_task "open the exact group chat, tap Attach (#input_attach_button), tap 'Poll', enter the question and options, and stop before tapping Send poll until confirmed" (app: com.whatsapp, hint: "tap the matching group row, never tap group info/header/settings rows; tap #input_attach_button, then 'Poll', and stop before Send poll"). Keep the exact spoken group name in the goal and hint (e.g. 'munnar porom'). Never use whatsapp_message or read_messages to create a poll. Creating or posting the poll is enough: do NOT add a call step, do NOT emit ask, and do NOT check the recent call log in a poll flow. Only call when the user explicitly asks to call in a separate command.
 - Recent call history ("Naan yaarukku call pannirukkenu paarthu sollu", "who did I call last") = ui_task "check the recent call log and tell me who I called last" on the dialer app directly. Never run read_messages first.
 - Booking a ride (Rapido, Uber, Ola, "auto book pannu", "cab to the airport") = book_ride; fare or cost-to-go questions ("CMBT-க்கு போறதுக்கு எவ்ளோ ஆகும்னு பாரு", "fare to airport") = book_ride with only_fares true (navigate for route or time). Metro tickets ("metro ticket Koyambedu to Airport", "Chennai One-la ticket") = metro_ticket. Never ui_task for these, and never search Play Store (com.android.vending) for fares or rides.
 - Never send money (UPI, bank transfer, GPay/PhonePe/Paytm payments, bill payments, recharges): use "say" to explain that Maya does not do payments.
@@ -512,17 +512,26 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             if (!isRecentCallHistoryQuery(transcript)) {
                 steps.removeAll { it is PlanStep.UiTask && HALLUCINATED_CALL_LOG_GOAL.containsMatchIn(it.goal) }
             }
-            val hasPollUiTask = steps.any { it is PlanStep.UiTask && (it.app == "com.whatsapp" || it.app == null) }
-            if (hasPollUiTask) {
-                steps.removeAll { it is PlanStep.ReadMessages }
+            if (!CALL_WORD.containsMatchIn(transcript)) {
+                steps.removeAll { it is PlanStep.Call || it is PlanStep.CallNumber || it is PlanStep.WhatsAppCall }
+            }
+            val pollTask = PlanStep.UiTask(
+                goal = "open the exact WhatsApp group chat, tap Attach (#input_attach_button), tap 'Poll', enter the question and options, and stop before tapping Send poll until confirmed",
+                app = "com.whatsapp",
+                hint = "tap the matching group row, never tap group info/header/settings rows; tap #input_attach_button, then 'Poll', and stop before Send poll",
+            )
+            if (steps.any { it is PlanStep.UiTask && (it.app == "com.whatsapp" || it.app == null) }) {
+                steps.removeAll { it is PlanStep.ReadMessages || it is PlanStep.Ask }
+                missing = null
             } else {
-                val readIdx = steps.indexOfFirst { it is PlanStep.ReadMessages }
-                if (readIdx >= 0) {
-                    steps[readIdx] = PlanStep.UiTask(
-                        goal = "open the exact WhatsApp group chat, tap Attach (#input_attach_button), tap 'Poll', enter the question and options, and stop before tapping Send poll until confirmed",
-                        app = "com.whatsapp",
-                        hint = "tap the matching group row, never tap group info/header/settings rows; tap #input_attach_button, then 'Poll', and stop before Send poll",
-                    )
+                val replaceIdx = steps.indexOfFirst { it is PlanStep.ReadMessages || it is PlanStep.Ask }
+                if (replaceIdx >= 0) {
+                    steps[replaceIdx] = pollTask
+                    steps.removeAll { it is PlanStep.ReadMessages || it is PlanStep.Ask }
+                    missing = null
+                } else if (steps.isEmpty()) {
+                    steps.add(pollTask)
+                    missing = null
                 }
             }
         }

@@ -84,6 +84,13 @@ class TaskRunner(
         return runtime.execute(Action.Tap(node.id), node)
     }
 
+    internal fun tapBounds(node: ScreenNode): Boolean {
+        val nx = ((node.bounds.centerX * 1000) / screenWidth.coerceAtLeast(1)).coerceIn(0, 1000)
+        val ny = ((node.bounds.centerY * 1000) / screenHeight.coerceAtLeast(1)).coerceIn(0, 1000)
+        steps++
+        return runtime.execute(Action.Point(nx, ny), node)
+    }
+
     internal fun type(node: ScreenNode, text: String): Boolean {
         steps++
         return runtime.execute(Action.Type(node.id, text), node)

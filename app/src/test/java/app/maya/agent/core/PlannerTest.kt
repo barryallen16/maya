@@ -870,6 +870,8 @@ class PlannerPlainOpenTest {
     @Test
     fun dropsHallucinatedCallLogStepOnPollRequest() {
         assertTrue(Planner.SYSTEM_PROMPT.contains("munnar porom"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("do NOT add a call step"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("do NOT emit ask"))
         assertTrue(Planner.SYSTEM_PROMPT.contains("do NOT check the recent call log"))
         val raw = """{"steps":[{"tool":"ui_task","goal":"open munnar porom group and create a poll","app":"com.whatsapp"},{"tool":"ui_task","goal":"check the recent call log and tell me who I called last","app":"com.android.contacts"}]}"""
         val plan = Planner.parse(
@@ -881,6 +883,72 @@ class PlannerPlainOpenTest {
         assertEquals(1, plan.steps.size)
         val task = plan.steps.single() as PlanStep.UiTask
         assertEquals("com.whatsapp", task.app)
+    }
+
+    @Test
+    fun pollOnlyRequestStripsCallAndAskSteps() {
+        val apps = setOf("com.whatsapp", "com.android.contacts")
+        val names = listOf("munnar porom", "Vikram")
+        val pollWithHallucinatedCalls = """{"steps":[{"tool":"ui_task","goal":"open munnar porom and create a poll","app":"com.whatsapp"},{"tool":"call","contact":2},{"tool":"whatsapp_call","contact":2},{"tool":"call_number","number":"9876543210"},{"tool":"ask","question":"Who should I call?"}]}"""
+        val pollOnly = Planner.parse(
+            pollWithHallucinatedCalls,
+            names,
+            apps,
+            "put a poll in the munnar porom WhatsApp group asking when to leave",
+        )!!
+        assertEquals(1, pollOnly.steps.size)
+        val task = pollOnly.steps.single() as PlanStep.UiTask
+        assertEquals("com.whatsapp", task.app)
+        assertTrue(pollOnly.steps.none { it is PlanStep.Call || it is PlanStep.WhatsAppCall || it is PlanStep.CallNumber || it is PlanStep.Ask })
+        assertFalse(pollOnly.needsConfirmation)
+    }
+
+    @Test
+    fun pollRequestNeverAbortsWithAskOrDropsPollForCallLog() {
+        val apps = setOf("com.whatsapp", "com.android.contacts")
+        val names = listOf("munnar porom")
+
+        val askBeforePoll = Planner.parse(
+            """{"steps":[{"tool":"ask","question":"Who should I call?"},{"tool":"ui_task","goal":"open munnar porom group and create a poll","app":"com.whatsapp"}]}""",
+            names,
+            apps,
+            "put a poll in the munnar porom WhatsApp group and call those who don't respond",
+        )!!
+        assertEquals(1, askBeforePoll.steps.size)
+        assertTrue(askBeforePoll.steps.none { it is PlanStep.Ask })
+        assertEquals("com.whatsapp", (askBeforePoll.steps.single() as PlanStep.UiTask).app)
+
+        val askOnly = Planner.parse(
+            """{"steps":[{"tool":"ask","question":"Who should I call?"}]}""",
+            names,
+            apps,
+            "put a poll in the munnar porom WhatsApp group and call those who don't respond",
+        )!!
+        assertEquals(1, askOnly.steps.size)
+        assertTrue(askOnly.steps.none { it is PlanStep.Ask })
+        val fallbackPoll = askOnly.steps.single() as PlanStep.UiTask
+        assertEquals("com.whatsapp", fallbackPoll.app)
+        assertTrue(fallbackPoll.goal.contains("#input_attach_button"))
+
+        val unknownCallOnly = Planner.parse(
+            """{"steps":[{"tool":"call","contact":"Naga"}]}""",
+            names,
+            apps,
+            "put a poll in the munnar porom WhatsApp group and call those who don't respond",
+        )!!
+        assertEquals(1, unknownCallOnly.steps.size)
+        assertTrue(unknownCallOnly.steps.none { it is PlanStep.Ask || it is PlanStep.Call })
+        assertEquals("com.whatsapp", (unknownCallOnly.steps.single() as PlanStep.UiTask).app)
+
+        val callLogAndAsk = Planner.parse(
+            """{"steps":[{"tool":"ui_task","goal":"check the recent call log and tell me who I called last","app":"com.android.contacts"},{"tool":"ask","question":"Who should I call?"}]}""",
+            names,
+            apps,
+            "put a poll in the munnar porom WhatsApp group asking departure time",
+        )!!
+        assertEquals(1, callLogAndAsk.steps.size)
+        assertTrue(callLogAndAsk.steps.none { it is PlanStep.Ask })
+        assertEquals("com.whatsapp", (callLogAndAsk.steps.single() as PlanStep.UiTask).app)
     }
 
     @Test

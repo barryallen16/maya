@@ -65,14 +65,21 @@ internal class RideFlow(private val r: TaskRunner, private val pkg: String) {
         }
         val field = searchField(tree) ?: run {
             val nonEditableDrop = dropInput(tree) ?: return null
-            if (!r.tap(nonEditableDrop)) return dropFallback(place)
-            val focused = r.waitFor(PICKER_MS) { t -> searchField(t) != null || ScreenQuery.firstEditable(t) != null || readChoices(t).isNotEmpty() }
-                ?: return dropFallback(place)
+            val (focused, usedBoundsTap) = openInput(
+                nonEditableDrop,
+                ready = { t -> searchField(t) != null || ScreenQuery.firstEditable(t) != null || readChoices(t).isNotEmpty() },
+                boundsReady = { t -> isDropOpen(t) },
+            ) ?: return dropFallback(place)
             if (readChoices(focused).isNotEmpty()) return null
-            searchField(focused) ?: ScreenQuery.firstEditable(focused) ?: return dropFallback(place)
+            searchField(focused)
+                ?: ScreenQuery.firstEditable(focused)
+                ?: dropInput(focused)?.takeIf { usedBoundsTap }
+                ?: return dropFallback(place)
         }
         if (!dropTyped || ScreenQuery.matchScore(field.label, place) < 0.5) {
-            if (dropTries >= 2 || !r.type(field, place)) return stuck("drop_type")
+            if (dropTries >= 2 || !r.type(field, place)) {
+                return if (!field.editable) dropFallback(place) else stuck("drop_type")
+            }
             dropTries++
             dropTyped = true
         }
@@ -166,17 +173,21 @@ internal class RideFlow(private val r: TaskRunner, private val pkg: String) {
         val field = pickupInput(tree) ?: ScreenQuery.byLabel(tree, PICKUP_LABEL, clickable = true)
         if (ScreenQuery.matchScore(current, want) >= 0.5) return false
         field ?: return false
-        if (!r.tap(field)) return false
-        val listed = r.waitFor(PICKER_MS) {
-            ScreenQuery.firstEditable(it) != null || (want in HOME_WORDS && ScreenQuery.bestRows(it, want).isNotEmpty())
-        } ?: return false
+        val (listed, usedBoundsTap) = openInput(
+            field,
+            ready = { ScreenQuery.firstEditable(it) != null || (want in HOME_WORDS && ScreenQuery.bestRows(it, want).isNotEmpty()) },
+            boundsReady = { isPickupOpen(it, want) },
+        ) ?: return false
         val saved = ScreenQuery.bestRows(listed, want).firstOrNull()?.first
         if (saved != null && want in HOME_WORDS) {
             r.tap(saved)
             r.log("ride milestone=pickup saved=true")
             return true
         }
-        val edit = ScreenQuery.byId(listed, *PICKUP_IDS)?.takeIf { it.editable } ?: ScreenQuery.firstEditable(listed) ?: return false
+        val edit = ScreenQuery.byId(listed, *PICKUP_IDS)?.takeIf { it.editable }
+            ?: ScreenQuery.firstEditable(listed)
+            ?: pickupInput(listed)?.takeIf { usedBoundsTap }
+            ?: return false
         if (!r.type(edit, pickupWanted)) return false
         val rows = r.waitFor(SUGGEST_MS) { ScreenQuery.bestRows(it, want, setOf(edit.id)).isNotEmpty() } ?: return false
         ScreenQuery.bestRows(rows, want, setOf(edit.id)).firstOrNull()?.first?.let { r.tap(it) } ?: return false
@@ -274,6 +285,32 @@ internal class RideFlow(private val r: TaskRunner, private val pkg: String) {
 
     private fun isBooked(tree: ScreenTree): Boolean = ScreenQuery.has(tree, BOOKED)
 
+    private fun isDropOpen(tree: ScreenTree): Boolean =
+        searchField(tree) != null || ScreenQuery.firstEditable(tree) != null ||
+            ScreenQuery.has(tree, DROP_ACTIVE) || (!ScreenQuery.has(tree, PICKUP_ACTIVE) && isAddressListVisible(tree)) ||
+            readChoices(tree).isNotEmpty()
+
+    private fun isPickupOpen(tree: ScreenTree, want: String): Boolean =
+        ScreenQuery.firstEditable(tree) != null || ScreenQuery.has(tree, PICKUP_ACTIVE) ||
+            (!ScreenQuery.has(tree, DROP_ACTIVE) && isAddressListVisible(tree)) ||
+            (want in HOME_WORDS && ScreenQuery.bestRows(tree, want).isNotEmpty())
+
+    private fun isAddressListVisible(tree: ScreenTree): Boolean =
+        ScreenQuery.byId(tree, "address_list") != null || tree.nodes.any { ScreenQuery.idOf(it).startsWith("address_list_item") }
+
+    private fun openInput(
+        node: ScreenNode,
+        ready: (ScreenTree) -> Boolean,
+        boundsReady: (ScreenTree) -> Boolean = ready,
+    ): Pair<ScreenTree, Boolean>? {
+        val opened = if (r.tap(node)) r.waitFor(PICKER_MS, ready) else null
+        if (opened != null) return opened to false
+        if (!node.clickable && !node.editable && r.tapBounds(node)) {
+            return r.waitFor(PICKER_MS, boundsReady)?.let { it to true }
+        }
+        return null
+    }
+
     private fun dropFallback(place: String): LoopResult? {
         if (++fallbacks > MAX_FALLBACKS) return stuck("drop_input")
         r.agentStep("In ${r.appName}, type $place into the drop location field and pick the best matching suggestion, then stop.", 4)
@@ -313,6 +350,8 @@ internal class RideFlow(private val r: TaskRunner, private val pkg: String) {
         private val DROP_HINT = Regex("(?i)destination|drop|where to|search")
         private val DROP_INPUT_LABEL = Regex("(?i)enter\\s+drop\\s+location|drop\\s+location\\s+input")
         private val PICKUP_INPUT_LABEL = Regex("(?i)enter\\s+pickup\\s+location|pickup\\s+location\\s+input")
+        private val DROP_ACTIVE = Regex("(?i)\\bdrop\\s+location\\s+select\\s+on\\s+map\\b")
+        private val PICKUP_ACTIVE = Regex("(?i)\\bpickup\\s+location\\s+select\\s+on\\s+map\\b")
         private val PICKUP_LABEL = Regex("(?i)pickup|current location|your location")
         private val FARE_ROW_HINT = Regex("(?i)estimated fare|(?:not )?selected")
         private val VEHICLE = Regex("(?i)\\b(bike|scooty|auto|cab|taxi|mini|sedan|prime|suv|xl|moto|rickshaw|e-?rickshaw)\\b")

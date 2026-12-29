@@ -260,6 +260,14 @@ class AgentLoop(
                 continue
             }
             if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
+                isGoogleTasksCreateListBlocked(tree, snapshot, cleanGoal)
+            ) {
+                onEvent("step=$step tasks_create_list_blocked")
+                history.addLast("${describeAction(action)}@$GOOGLE_TASKS_PACKAGE(CREATE_LIST_BLOCKED)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
+            if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
                 isGoogleTasksSecondFabBlocked(tree, snapshot, cleanGoal, history)
             ) {
                 onEvent("step=$step tasks_second_fab_blocked")
@@ -552,6 +560,9 @@ class AgentLoop(
             notes.add("Note: This task is to ask or message someone, not to use YouTube. Emit open whatsapp immediately - do not tap videos or items on YouTube.")
         } else {
             playbooks.forPrompt(goal, tree.packageName)?.let { notes.add("App tip:\n$it") }
+            if (isGoogleTasksCreateListScreen(tree) && (isReadOnlyGoal(goal) || !CREATE_LIST_GOAL.containsMatchIn(goal))) {
+                notes.add("Note: You are on the Create new list screen, which was not requested. Emit back to return to the existing list tabs.")
+            }
             if (inYouTube && tree.nodes.size >= 10) {
                 if (tree.nodes.any { it.role == "SeekBar" } && history.any { it.startsWith("Type(") }) {
                     notes.add("Note: A video player is already open (SeekBar visible). Reply done immediately unless asked to skip or change videos.")
@@ -614,6 +625,8 @@ class AgentLoop(
             notes.add("Note: The item is already in the cart. Do NOT tap Add or Add one more again; view cart, proceed, or reply done.")
         } else if (last?.endsWith("(DELETE_LIST_BLOCKED)") == true) {
             notes.add("Note: Deleting a list was not requested. Emit back and never tap Delete list or #more_options_button.")
+        } else if (last?.endsWith("(CREATE_LIST_BLOCKED)") == true) {
+            notes.add("Note: Creating a new list was not requested. Check the existing list tabs at the top (such as My Tasks or Trips), or emit back if on Create new list.")
         } else if (last?.endsWith("(TASK_ALREADY_CREATED)") == true) {
             notes.add("Note: A task was already created/saved. Do NOT tap #tasks_fab again - tap the task title row to set date/time/Repeat, or reply done.")
         } else if (last?.endsWith("(SAVE_DISABLED)") == true) {
@@ -1014,6 +1027,24 @@ class AgentLoop(
         return !DELETE_LIST_GOAL.containsMatchIn(goal)
     }
 
+    private fun isGoogleTasksCreateListBlocked(tree: ScreenTree, snapshot: ScreenNode?, goal: String): Boolean {
+        if (tree.packageName != GOOGLE_TASKS_PACKAGE || snapshot == null) return false
+        val vid = snapshot.viewId?.lowercase().orEmpty()
+        val label = snapshot.label.trim().lowercase()
+        val isCreateList = vid.endsWith(":id/list_creation_tab") ||
+            label == "new list" ||
+            label == "+ new list" ||
+            label == "create new list"
+        if (!isCreateList) return false
+        if (isReadOnlyGoal(goal)) return true
+        return !CREATE_LIST_GOAL.containsMatchIn(goal)
+    }
+
+    private fun isGoogleTasksCreateListScreen(tree: ScreenTree): Boolean {
+        if (tree.packageName != GOOGLE_TASKS_PACKAGE) return false
+        return tree.nodes.any { it.viewId?.lowercase()?.endsWith(":id/edit_list_title") == true }
+    }
+
     private fun isGoogleTasksSecondFabBlocked(
         tree: ScreenTree,
         snapshot: ScreenNode?,
@@ -1269,6 +1300,10 @@ class AgentLoop(
         )
         private const val GOOGLE_TASKS_PACKAGE = "com.google.android.apps.tasks"
         private val DELETE_LIST_GOAL = Regex("\\b(delete|remove)\\b.*\\blist\\b", RegexOption.IGNORE_CASE)
+        private val CREATE_LIST_GOAL = Regex(
+            "\\b(create|make|add)\\s+(?:a\\s+)?(?:new\\s+)?list\\b|\\bnew\\s+list\\b",
+            RegexOption.IGNORE_CASE,
+        )
         private val GOOGLE_TASKS_SAVE_HISTORY = Regex("""^Tap\(\d+\)\s+"Save"@com\.google\.android\.apps\.tasks$""")
         private val GOOGLE_TASKS_CREATE_GOAL = Regex(
             "\\b(add|create|new|make|put|remind)\\b.*\\b(task|tasks|todo|to-do|list|item|reminder)\\b|\\b(add|create|new)\\b",

@@ -67,6 +67,7 @@ internal class MetroFlow(private val r: TaskRunner, private val pkg: String) {
         }
         setPassengers()
         var tree = r.waitFor(FARE_MS) { fare(it) != null && findProceed(it) != null } ?: r.capture()
+        while (gpsDismissAttempts < 2 && dismissGpsSheet(tree)) tree = r.capture()
         if (findProceed(tree) == null && ++fallbacks <= MAX_FALLBACKS) {
             r.agentStep("In ${r.appName}, review the selected Metro stations and go to the fare summary screen, then stop.", 3)
             tree = r.waitFor(FARE_MS) { findProceed(it) != null } ?: r.capture()
@@ -117,13 +118,30 @@ internal class MetroFlow(private val r: TaskRunner, private val pkg: String) {
     }
 
     private fun passengerCount(tree: ScreenTree): Int? =
-        tree.nodes.firstOrNull { PASSENGERS.containsMatchIn(it.label) }?.let { Regex("(\\d+)").find(it.label)?.value?.toIntOrNull() }
-            ?: tree.nodes.firstOrNull { it.label.trim().matches(Regex("[1-9]")) }?.label?.trim()?.toIntOrNull()
+        tree.nodes.firstNotNullOfOrNull { node ->
+            TICKETS_SELECTED.find(node.label)?.groupValues?.get(1)?.toIntOrNull()
+        }
+            ?: tree.nodes.firstNotNullOfOrNull { node ->
+                if (!PASSENGERS.containsMatchIn(node.label) || PLUS.containsMatchIn(node.label)) null
+                else Regex("(\\d+)").find(node.label)?.value?.toIntOrNull()
+            }
+            ?: tree.nodes.firstNotNullOfOrNull { node ->
+                node.label.trim().takeIf { COUNT_DIGITS.matches(it) }?.toIntOrNull()
+            }
+
+    private fun fareValue(text: String): Int? =
+        ScreenQuery.payable(text)
+            ?: FARE_RUPEES.find(text)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
 
     private fun fare(tree: ScreenTree): Int? =
-        ScreenQuery.byId(tree, "fare_amount")?.let { ScreenQuery.rupees(it.label) } ?: tree.nodes.filter { TOTAL.containsMatchIn(it.label) || PAY_AMOUNT.containsMatchIn(it.label) }
-            .mapNotNull { ScreenQuery.rupees(it.label) }.maxOrNull()
-            ?: tree.nodes.mapNotNull { ScreenQuery.rupees(it.label) }.maxOrNull()
+        ScreenQuery.byId(tree, "journey-info-pay-button")?.let { fareValue(it.label) }?.takeIf { it > 0 }
+            ?: ScreenQuery.byId(tree, "fare_amount")?.let { fareValue(it.label) }?.takeIf { it > 0 }
+            ?: tree.nodes
+                .filter { TOTAL.containsMatchIn(it.label) || PAY_AMOUNT.containsMatchIn(it.label) }
+                .mapNotNull { fareValue(it.label) }
+                .filter { it > 0 }
+                .minOrNull()
+            ?: tree.nodes.mapNotNull { ScreenQuery.payable(it.label) }.filter { it > 0 }.minOrNull()
 
     private fun dismissGpsSheet(tree: ScreenTree): Boolean {
         if (!ScreenQuery.has(tree, GPS_OFF) && ScreenQuery.byId(tree, LOCATION_PERMISSION_ID) == null) return false
@@ -144,17 +162,19 @@ internal class MetroFlow(private val r: TaskRunner, private val pkg: String) {
         val byId = ScreenQuery.byId(tree, METRO_TILE_ID)
             ?.takeIf { it.enabled && tileKey(it) !in triedTiles }
         if (byId != null) return byId
+        val inChennaiOne = tree.packageName == TaskApps.CHENNAI_ONE
         return tree.nodes
             .filter { node ->
                 if (!METRO_TILE.containsMatchIn(node.label) || !node.enabled || tileKey(node) in triedTiles) return@filter false
                 val target = tileTarget(tree, node)
+                if (inChennaiOne && target == null) return@filter false
                 target == null || tileKey(target) !in triedTiles
             }
             .minWithOrNull(compareBy<ScreenNode>({ tileTarget(tree, it) == null }, { it.bounds.area }))
     }
 
     private fun findProceed(tree: ScreenTree): ScreenNode? =
-        ScreenQuery.byId(tree, "proceed_to_pay", "journey-info-pay-button") ?: ScreenQuery.byLabel(tree, PROCEED, clickable = true)
+        ScreenQuery.byId(tree, "proceed_to_pay", "journey-info-pay-button", "book-ticket-button") ?: ScreenQuery.byLabel(tree, PROCEED, clickable = true)
 
     private fun isForm(tree: ScreenTree): Boolean =
         (ScreenQuery.byId(tree, "from_station") != null && ScreenQuery.byId(tree, "to_station") != null) ||
@@ -182,10 +202,13 @@ internal class MetroFlow(private val r: TaskRunner, private val pkg: String) {
         private val FROM_FIELD = Regex("(?i)^from\\b|from station|source station|select source|boarding")
         private val TO_FIELD = Regex("(?i)^to\\b|to station|destination station|select destination")
         private val RETURN = Regex("(?i)return journey|return trip|^return$")
-        private val PLUS = Regex("(?i)^(\\+|add|increase|add passengers?|increase passengers?)$")
+        private val PLUS = Regex("(?i)^(\\+|add|increase|add passengers?|increase passengers?)$|increment ticket count")
+        private val TICKETS_SELECTED = Regex("(?i)(\\d+)\\s+tickets?\\s+selected")
+        private val COUNT_DIGITS = Regex("0?[1-9]")
         private val PASSENGERS = Regex("(?i)passengers?|tickets?|travell?ers?")
-        private val PROCEED = Regex("(?i)proceed to pay|proceed|book ticket|continue to pay|pay now")
+        private val PROCEED = Regex("(?i)proceed to pay|proceed|book(?: metro)? ticket|continue to pay|pay now")
         private val TOTAL = Regex("(?i)total|fare|amount")
         private val PAY_AMOUNT = Regex("(?i)pay ₹")
+        private val FARE_RUPEES = Regex("(?i)\\bfare\\s+(\\d[\\d,]*)\\s*rupees?\\b")
     }
 }
