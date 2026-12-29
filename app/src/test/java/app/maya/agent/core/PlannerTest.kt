@@ -768,4 +768,27 @@ class PlannerPlainOpenTest {
         val nav = Planner.parse(navRaw, emptyList(), setOf(DeepLinks.MAPS), "navigate to CMBT metro")!!
         assertEquals(listOf(PlanStep.Navigate("CMBT metro")), nav.steps)
     }
+
+    @Test
+    fun routesSwiggyGroceryItemsToInstamartTabInsteadOfFoodSearch() {
+        val washingRaw = """{"steps":[{"tool":"app_search","app":"in.swiggy.android","query":"washing powder"}]}"""
+        val washingPlan = Planner.parse(washingRaw, emptyList(), setOf(DeepLinks.SWIGGY), "washing powder on Swiggy")!!
+        assertEquals(2, washingPlan.steps.size)
+        assertEquals(PlanStep.OpenApp(DeepLinks.SWIGGY), washingPlan.steps[0])
+        val washingTask = washingPlan.steps[1] as PlanStep.UiTask
+        assertTrue(washingTask.goal.contains("Instamart"))
+        assertTrue(washingTask.goal.contains("washing powder"))
+        assertTrue(washingTask.goal.contains("without placing the order"))
+        assertTrue(washingTask.hint.orEmpty().contains("never search in Swiggy Food"))
+
+        val soapRaw = """{"steps":[{"tool":"app_search","app":"in.swiggy.android","query":"10 soaps"}]}"""
+        val soapPlan = Planner.parse(soapRaw, emptyList(), setOf(DeepLinks.SWIGGY), "10 soaps on Swiggy")!!
+        assertEquals(2, soapPlan.steps.size)
+        assertEquals(PlanStep.OpenApp(DeepLinks.SWIGGY), soapPlan.steps[0])
+        val soapTask = soapPlan.steps[1] as PlanStep.UiTask
+        assertTrue(soapTask.goal.contains("Instamart"))
+        assertTrue(soapTask.goal.contains("10 soaps"))
+        assertTrue(soapTask.goal.contains("COD"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("For price/ETA questions on Swiggy or Instamart"))
+    }
 }

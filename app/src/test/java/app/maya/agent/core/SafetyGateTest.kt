@@ -606,4 +606,28 @@ class SafetyGateTest {
         assertTrue(spoken, spoken.startsWith("Allow tap on Google Help"))
         assertTrue(spoken, spoken.length <= 112)
     }
+
+    @Test
+    fun alwaysConfirmsPlaceOrderAndPayOnSwiggyBlinkitZomato() {
+        val packages = listOf("in.swiggy.android", "com.grofers.customerapp", "com.application.zomato")
+        val labels = listOf("Place Order", "Pay", "Slide to pay", "Proceed to Pay")
+        for (pkg in packages) {
+            for (label in labels) {
+                val target = TargetInfo(packageName = pkg, label = label, activeContact = "Amma")
+                assertTrue("$pkg/$label", SafetyGate.isCartPreviewConfirm(target))
+                assertFalse("$pkg/$label", SafetyGate.needsPrismScore(Action.Tap(1), target))
+                assertFalse("$pkg/$label", SafetyGate.isMessagingSend(Action.Tap(1), target))
+                assertFalse("$pkg/$label", SafetyGate.allowsAutoSendConfirm(Action.Tap(1), target, setOf("Amma")))
+                assertNotNull(
+                    "$pkg/$label",
+                    SafetyGate.reasonToConfirm(
+                        Action.Tap(1),
+                        target,
+                        trustedContacts = setOf("Amma"),
+                        prismRiskScore = 0.0,
+                    ),
+                )
+            }
+        }
+    }
 }

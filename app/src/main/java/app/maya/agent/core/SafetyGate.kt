@@ -211,10 +211,35 @@ object SafetyGate {
         return target.viewId == null && target.label.trim().equals("send", ignoreCase = true)
     }
 
+    private val CHECKOUT_PACKAGES = setOf(
+        "in.swiggy.android",
+        "com.grofers.customerapp",
+        "com.application.zomato",
+    )
+
+    private val CHECKOUT_PAY_WORDS = listOf(
+        "place order",
+        "slide to pay",
+        "proceed to pay",
+        "pay",
+    )
+
+    private val CHECKOUT_PAY_REGEX = CHECKOUT_PAY_WORDS.map {
+        Regex("(^|[^\\p{L}\\p{M}])${Regex.escape(it)}([^\\p{L}\\p{M}]|$)", RegexOption.IGNORE_CASE)
+    }
+
+    fun isCartPreviewConfirm(target: TargetInfo?): Boolean {
+        if (target == null || target.packageName !in CHECKOUT_PACKAGES) return false
+        val label = target.label.trim()
+        val viewIdText = viewIdShortName(target.viewId)
+        return matchesWord(CHECKOUT_PAY_REGEX, label, viewIdText)
+    }
+
     fun isMessagingSend(action: Action, target: TargetInfo?): Boolean {
         val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
         if (!acts || target == null) return false
         if (target.packageName in CALL_SCREEN_PACKAGES) return false
+        if (isCartPreviewConfirm(target)) return false
         val label = target.label.trim()
         val viewIdText = viewIdShortName(target.viewId)
         if (matchesWord(ALWAYS_REGEX, label, viewIdText)) return false
@@ -242,6 +267,7 @@ object SafetyGate {
         val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
         if (!acts || target == null) return false
         if (target.packageName in CALL_SCREEN_PACKAGES) return false
+        if (isCartPreviewConfirm(target)) return false
         val label = target.label.trim()
         if (label.isEmpty()) return false
         val viewIdText = viewIdShortName(target.viewId)
@@ -263,6 +289,7 @@ object SafetyGate {
         if (!acts) return null
         if (target == null) return formatPrompt(null)
         if (target.packageName in CALL_SCREEN_PACKAGES) return formatPrompt(target)
+        if (isCartPreviewConfirm(target)) return formatPrompt(target)
         val recipientError = verifyWhatsAppRecipient(target, expectedContact)
         if (recipientError == "MISSING_CHAT_HEADER") {
             return "Refused: WhatsApp chat header is missing"

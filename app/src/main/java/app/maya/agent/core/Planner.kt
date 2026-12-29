@@ -171,7 +171,7 @@ Rules:
 - Never send money (UPI, bank transfer, GPay/PhonePe/Paytm payments, bill payments, recharges): use "say" to explain that Maya does not do payments.
 - Searching inside an app ("Swiggy la biryani", "Amazon la phone cover", "Spotify la Ilaiyaraaja songs", "Netflix la Money Heist") = app_search, then a short ui_task for only what is left (e.g. "open the first result"). Never a ui_task that searches when app_search fits.
 - A named profile, channel or chat (Instagram user, Telegram username, YouTube channel handle), an email to an address = app_open, then a short ui_task for what is left.
-- Ordering food, groceries or shopping = app_search (or open_app when there is nothing to search), then ui_task in that app up to the final "Place order"/"Pay" button, which Maya asks the user about. Rides and metro tickets use book_ride and metro_ticket.
+- Ordering food, groceries or shopping = app_search (or open_app when there is nothing to search), then ui_task in that app up to the final "Place order"/"Pay" button, which Maya asks the user about. Rides and metro tickets use book_ride and metro_ticket. For price/ETA questions on Swiggy or Instamart, add to cart, check coupons and COD, read address/ETA/total, and never place the order.
 - If the command continues, answers or corrects the previous command ("continue", "again", "kaalai anju manikku", "illa, ..."), plan the full corrected request with the same action: a call stays a call, an alarm stays a set_alarm at the new time.
 - "say", "ask" and spoken answers: short, natural spoken Tamil in Tamil script with English nouns kept in English (e.g. "சரி, alarm வச்சிட்டேன்.", "என்ன பண்ணணும்?"), never formal/literary Tamil or Romanized Tanglish. Use plain English if the user spoke only English. Keep "say" under 6 words. Never invent travel times/ETAs, and never claim a ui_task is already done in "say" before it runs.
 - Tamil numbers: onnu 1, rendu 2, moonu 3, naalu 4, anju 5, aaru 6, ezhu 7, ettu 8, onbadhu 9, pathu 10; ara/arai = half (ara mani = 30 minutes), kaal = quarter, mukkal = three quarters; saayangalam/raathiri = pm.
@@ -512,8 +512,9 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 }
             }
         }
-        if (transcript != null && INSTAMART_WORD.containsMatchIn(transcript)) {
+        if (transcript != null && GROCERY_ITEM_WORD.containsMatchIn(transcript)) {
             val rewritten = ArrayList<PlanStep>(steps.size + 1)
+            var rewroteSwiggy = false
             for (s in steps) {
                 if (s is PlanStep.AppLink && s.packageName == DeepLinks.SWIGGY && s.action == LinkAction.SEARCH) {
                     if (rewritten.none { it is PlanStep.OpenApp && it.packageName == DeepLinks.SWIGGY }) {
@@ -521,11 +522,29 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                     }
                     rewritten.add(
                         PlanStep.UiTask(
-                            goal = "open the Instamart tab and search for ${s.query}",
+                            goal = "open the Instamart tab, check delivery address, search for ${s.query}, add item, open cart, apply best coupon, select COD if available, and read address, ETA, discount, and final total without placing the order",
                             app = null,
-                            hint = "tap the 'Instamart' tab, then search for '${s.query}'",
+                            hint = "tap the 'Instamart' tab first, never search in Swiggy Food",
                         ),
                     )
+                    rewroteSwiggy = true
+                } else if (
+                    !rewroteSwiggy &&
+                    s is PlanStep.UiTask &&
+                    (s.app == DeepLinks.SWIGGY || (s.app == null && rewritten.any { it is PlanStep.OpenApp && it.packageName == DeepLinks.SWIGGY })) &&
+                    !s.goal.contains("instamart", ignoreCase = true)
+                ) {
+                    if (rewritten.none { it is PlanStep.OpenApp && it.packageName == DeepLinks.SWIGGY }) {
+                        rewritten.add(PlanStep.OpenApp(DeepLinks.SWIGGY))
+                    }
+                    rewritten.add(
+                        PlanStep.UiTask(
+                            goal = "open the Instamart tab, check delivery address, search for ${s.goal}, add item, open cart, apply best coupon, select COD if available, and read address, ETA, discount, and final total without placing the order",
+                            app = null,
+                            hint = "tap the 'Instamart' tab first, never search in Swiggy Food",
+                        ),
+                    )
+                    rewroteSwiggy = true
                 } else {
                     rewritten.add(s)
                 }
@@ -766,7 +785,10 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         RegexOption.IGNORE_CASE,
     )
     private val REEL_WORD = Regex("\\breels?\\b|ரீல்ஸ்?", RegexOption.IGNORE_CASE)
-    private val INSTAMART_WORD = Regex("\\binstamart\\b|இன்ஸ்டாமார்ட்", RegexOption.IGNORE_CASE)
+    private val GROCERY_ITEM_WORD = Regex(
+        "\\b(instamart|washing powder|detergent|soap|soaps|toothpaste|shampoo|diaper|tissue|toilet paper|dishwash|handwash|floor cleaner|garbage bag)\\b|இன்ஸ்டாமார்ட்|சோப்பு|வாஷிங் பவுடர்",
+        RegexOption.IGNORE_CASE,
+    )
     private val MAPS_SEARCH_INTENT = Regex("\\b(search|find|nearest|nearby|near me|look for)\\b|பக்கத்துல|எங்க", RegexOption.IGNORE_CASE)
     private val MAPS_NAV_INTENT = Regex("\\b(navigate|directions?|route|take me|way to)\\b|வழி|ரூட்", RegexOption.IGNORE_CASE)
     private val MAPS_SEARCH_GOAL = Regex("\\b(search|find|show.*results|map)\\b", RegexOption.IGNORE_CASE)

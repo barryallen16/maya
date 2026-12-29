@@ -1,7 +1,11 @@
 title: Swiggy
 names: swiggy, instamart
 packages: in.swiggy.android
-- Use the search bar at the top, open the restaurant, and tap "ADD" on the requested item once.
-- Once the bottom bar shows "1 Item added in cart" or "items • ₹", NEVER tap "add button" again; tap that cart bar instead to open checkout.
-- If a customization sheet opens, pick the requested options and tap "Add item" or "Continue".
-- Stop at the cart or payment screen and confirm with the user before placing an order.
+- Grocery or household items (soap, washing powder, milk, eggs, vegetables, shampoo, detergent) belong in the Instamart tab, never Swiggy Food. Tap the "Instamart" tab first before searching.
+- Before quoting ETA or total, read the top delivery address label. If the user asked for Home or Office and it differs, switch the address first; otherwise note the current label.
+- Use the search bar inside the active tab (Instamart or Food), open the product or restaurant, and tap "ADD" once per requested item.
+- Once the bottom bar shows "1 Item added in cart" or "items • ₹", NEVER tap "add button" again; tap the cart bar to open checkout.
+- If a requested item is unavailable or out of stock, do NOT substitute silently; finish with "MISSING: <item name>" so Maya can offer another app.
+- On the cart screen, open "Apply Coupon" / "Offers", apply the highest savings coupon that succeeds, and select "Cash on Delivery" (COD) if available. Never select UPI, card, wallet, or auto-pay.
+- For price/ETA questions or before ordering, stop at the cart/payment preview and reply done with: delivery address label, ETA, item total, delivery fee, coupon discount, and final total.
+- Never tap "Place Order", "Pay", or "Slide to pay" without explicit spoken confirmation from the user.
