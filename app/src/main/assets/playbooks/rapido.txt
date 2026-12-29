@@ -7,5 +7,6 @@ packages: com.rapido.passenger
 - If a promo popup with "Close" (#dismissButton) ignores a tap, use point coordinates or back.
 - If pickup location is blank or generic, use the saved home label from Memory/User facts.
 - Tap "Where do you want to go?" or "Where are you going?", type at least 4 characters in #drop_text, wait for autocomplete, and pick only a matching suggestion.
+- On "Pickup and Drop Screen" (including when "Uh oh, we can't find you!" appears), tap the exact "Enter Pickup location Input Field" or "Enter Drop location Input Field" element id directly, and never guess hardcoded coordinates.
 - When reading fares, report each visible vehicle category and price (Bike, Auto, Cab).
 - Select Cash when digital payments are blocked, and always stop to confirm before tapping "Double tap to book" (#fe_book_now_btn).

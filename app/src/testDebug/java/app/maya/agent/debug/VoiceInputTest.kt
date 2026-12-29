@@ -32,7 +32,7 @@ class VoiceInputTest {
 
     @Test
     fun downmixesAndResamples48kStereo() {
-        val frames = 480 // 10 ms
+        val frames = 480
         val stereo = ShortArray(frames * 2) { if (it % 2 == 0) 1_000 else 3_000 }
         val out = samples(VoiceInput.readWavAs16kMono(wav(48_000, 2, stereo)))
         assertEquals(160, out.size)

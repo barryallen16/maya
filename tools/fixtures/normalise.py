@@ -34,7 +34,7 @@ _MAP = str.maketrans({
     "\u2010": "-",
     "\u2011": "-",
     "\ua789": ":",
-})  # fmt: skip
+})
 _STRIP = frozenset(
     ["\u200b", "\u200c", "\u200e", "\u200f", "\ufeff", "\u2064"]
     + [chr(cp) for cp in range(0xE0000, 0xE0080)]

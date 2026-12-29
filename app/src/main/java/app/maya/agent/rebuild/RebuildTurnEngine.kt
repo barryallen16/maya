@@ -33,25 +33,14 @@ import app.maya.resolve.DefaultEntityResolver
 import app.maya.speech.PhraseTable
 import app.maya.understand.rules.RuleTier
 
-/**
- * Debug-build turn engine of the rebuild bridge (base design §3.1 pipeline, allowlist slice).
- *
- * It composes the pure-Kotlin pipeline — RuleTier understander → DefaultDialogueManager →
- * DefaultEntityResolver → DefaultGroundingGate → DefaultPolicyEngine → ExecutorRouter (legacy-backed
- * no-UI legs) → TurnOrchestrator — and runs it in front of legacy `MayaService.runTurn` for a small
- * closed allowlist. It is pure Kotlin (no `android.*` imports) so its decisions can be unit-tested
- * with fakes; Android adapters live in [AndroidRebuildLegs].
- *
- * Safeguards:
- *  - [debug] must be true (`BuildConfig.DEBUG`); otherwise `handle` returns null without touching
- *    the pipeline, so release builds can never reach the rebuild path.
- *  - The registry gets debug `shipped=true` overrides ONLY for [allowlist] and ONLY when [debug].
- *  - A fresh utterance that the rule tier abstains on, or whose labelled intent is outside
- *    [allowlist], returns null (legacy fallback) after resetting stale state, with no speech or
- *    side effects. A pending question always sticks to the rebuild path.
- *  - Cancelled/silent turns get a silent stopped result; nothing falls back after a side effect or
- *    confirm card was shown.
- */
+private val REVIEW_MARKER_REGEX = Regex(
+    """\s*\((?:native review pending|अनुवाद समीक्षा बाकी|மொழிபெயர்ப்பு மதிப்பாய்வு நிலுவையில்)\)\s*""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun stripReviewMarker(text: String): String =
+    REVIEW_MARKER_REGEX.replace(text, " ").trim()
+
 class RebuildTurnEngine(
     private val debug: Boolean,
     private val baseRegistry: CapabilityRegistry,
@@ -78,18 +67,11 @@ class RebuildTurnEngine(
 
     private var orchestrator: TurnOrchestrator? = null
 
-    /** Current dialogue state; exposed for tests and for the pending-question gate of the hook. */
     val state: DialogueState
         get() = orchestrator?.state ?: freshState(Lang.EN, 0L)
 
-    /** True when a rebuild question is waiting for an answer; the hook then routes answers here first. */
     fun hasPending(): Boolean = orchestrator?.state?.pending != null
 
-    /**
-     * Runs one utterance through the rebuild pipeline. Returns null when legacy must handle the
-     * utterance (disabled debug, abstain, or a non-allowlisted intent) and the rebuild must stay
-     * silent with no side effect.
-     */
     fun handle(req: RebuildRequest): RebuildTurnResult? {
         if (!debug) return null
         val u = RebuildUtterance.build(req.text, req.lang, req.source)
@@ -100,7 +82,6 @@ class RebuildTurnEngine(
         val orch = orchestrator
         val pending = orch?.state?.pending
         if (pending == null) {
-            // Fresh utterance: only the offline rule tier may admit it, and only an allowlisted intent.
             val current = orch?.state ?: freshState(req.lang, req.epoch)
             if (orch == null || current.lang != req.lang) {
                 orchestrator = newOrchestrator(freshState(req.lang, req.epoch))
@@ -117,7 +98,6 @@ class RebuildTurnEngine(
         return runTurn(orch!!, u, ctx, req)
     }
 
-    /** Replaces the orchestrator with a fresh state; used on abstain/non-allowlist and language change. */
     private fun resetState(lang: Lang, epoch: Long) {
         orchestrator = newOrchestrator(freshState(lang, epoch))
     }
@@ -155,7 +135,7 @@ class RebuildTurnEngine(
 
     private val understander: Understander = RuleUnderstander()
 
-    private val renderer = LineRenderer { line, lang -> phraseTable.render(line, lang).tts }
+    private val renderer = LineRenderer { line, lang -> stripReviewMarker(phraseTable.render(line, lang).tts) }
 
     private fun runTurn(orch: TurnOrchestrator, u: Utterance, ctx: TurnCtx, req: RebuildRequest): RebuildTurnResult {
         val result = orch.run(u, ctx)
@@ -166,11 +146,13 @@ class RebuildTurnEngine(
             is TurnResult.Completed -> {
                 val outcome = result.outcome
                 val rendered = phraseTable.render(result.line, u.lang)
+                val tts = stripReviewMarker(rendered.tts)
+                val display = stripReviewMarker(rendered.display)
                 val status = statusOf(outcome)
-                val spoke = maybeSpeak(req, rendered.tts)
+                val spoke = maybeSpeak(req, tts)
                 RebuildTurnResult(
                     status = status,
-                    summary = rendered.display,
+                    summary = display,
                     steps = 1,
                     spoken = spoke,
                     followUp = outcome is Outcome.Verified,
@@ -180,11 +162,13 @@ class RebuildTurnEngine(
             }
             is TurnResult.Answered -> {
                 val rendered = phraseTable.render(result.line, u.lang)
+                val tts = stripReviewMarker(rendered.tts)
+                val display = stripReviewMarker(rendered.display)
                 val status = answeredStatus(result.line)
-                val spoke = maybeSpeak(req, rendered.tts)
+                val spoke = maybeSpeak(req, tts)
                 RebuildTurnResult(
                     status = status,
-                    summary = rendered.display,
+                    summary = display,
                     steps = 1,
                     spoken = spoke,
                     followUp = false,
@@ -210,7 +194,6 @@ class RebuildTurnEngine(
         trace = trace,
     )
 
-    /** Closed status string for a completed outcome, mirroring the legacy turn statuses. */
     private fun statusOf(o: Outcome): String = when (o) {
         is Outcome.Verified -> "done"
         is Outcome.Failed -> "execute_failed"
@@ -219,7 +202,6 @@ class RebuildTurnEngine(
         Outcome.Stopped -> "stopped"
     }
 
-    /** Ask/clarify lines are questions (`ask`); exact cancels and policy refusals are `denied`. */
     private fun answeredStatus(line: LineSpec): String = when (line.id) {
         PhraseId("POLICY_ASK_SLOT"),
         PhraseId("POLICY_ASK_HEARD_NOT_FOUND"),
@@ -230,7 +212,6 @@ class RebuildTurnEngine(
         else -> "denied"
     }
 
-    /** The intent that decided the turn: the partial label, or the resumed queue head. */
     private fun intentOf(state: DialogueState, result: TurnResult): IntentId? = when (result) {
         is TurnResult.Completed -> state.queue.firstOrNull()?.intent ?: state.partial?.intent
         is TurnResult.Answered -> state.queue.firstOrNull()?.intent ?: state.partial?.intent
@@ -238,14 +219,12 @@ class RebuildTurnEngine(
         is TurnResult.Silent -> state.partial?.intent
     }
 
-    /** Executor id for [intent] (closed id) or the intent name when the registry has no rule. */
     private fun executorIdFor(intent: IntentId?): String =
         intent?.let { id ->
             registry.capabilityOrNull(id)?.executors?.firstOrNull()?.id?.v ?: id.name
         } ?: "none"
 
     private companion object {
-        /** Base design §7 clarify budget shared by a dialogue state. */
         const val CLARIFY_BUDGET = 2
     }
 }

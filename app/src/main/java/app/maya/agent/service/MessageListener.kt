@@ -20,11 +20,6 @@ import app.maya.agent.core.MessageStore
 import app.maya.agent.core.ReplyActionInfo
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Keeps recent chat notifications in memory so the user can hear and answer them by voice, and
- * remembers the call notification's own buttons as a way to answer or end a call. Message text
- * never reaches the logs or the disk.
- */
 class MessageListener : NotificationListenerService() {
     enum class ReplyResult { SENT, NO_ACCESS, NOT_FOUND, NO_REPLY_ACTION, EXPIRED }
 
@@ -81,7 +76,6 @@ class MessageListener : NotificationListenerService() {
         RawLog.log("notif", "pkg=${sbn.packageName} messages=${messages.size} added=$added canReply=${replyAt != null} held=${store.size()}")
     }
 
-    /** MessagingStyle notifications carry each message with its sender; others only a title and text. */
     @Suppress("DEPRECATION")
     private fun extractMessages(sbn: StatusBarNotification, n: Notification): List<IncomingMessage> {
         val extras = n.extras ?: return emptyList()
@@ -93,7 +87,6 @@ class MessageListener : NotificationListenerService() {
             return bundles.mapNotNull { p ->
                 val b = p as? Bundle ?: return@mapNotNull null
                 val text = b.getCharSequence(KEY_TEXT)?.toString()?.trim().orEmpty()
-                // A message without a sender is the user's own reply in the thread.
                 val sender = (b.getCharSequence(KEY_SENDER) ?: b.getParcelable<Person>(KEY_SENDER_PERSON)?.name)
                     ?.toString()?.trim() ?: return@mapNotNull null
                 IncomingMessage(
@@ -136,7 +129,6 @@ class MessageListener : NotificationListenerService() {
         fun isGranted(context: Context): Boolean =
             context.getSystemService(NotificationManager::class.java)?.isNotificationListenerAccessGranted(component(context)) == true
 
-        /** Opens Maya's own row in notification access, so a caregiver only has to flip one switch. */
         fun openAccessSettings(context: Context) {
             val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
                 .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component(context).flattenToString())
@@ -150,7 +142,6 @@ class MessageListener : NotificationListenerService() {
             RawLog.log("notif", "open_access detail=$ok")
         }
 
-        /** Sends [text] through the newest reply action from [sender], without opening the app. */
         fun reply(context: Context, sender: String, text: String): ReplyResult {
             if (instance == null) return ReplyResult.NO_ACCESS
             val target = store.latestFrom(sender) { replyActions.containsKey(it) }
@@ -173,7 +164,6 @@ class MessageListener : NotificationListenerService() {
             }
         }
 
-        /** Presses the call notification's own Answer, Decline, Hang up or Speaker button. */
         fun pressCallAction(cmd: CallCommand): Boolean {
             val actions = callActions
             val at = CallControl.pickNotificationAction(cmd, actions.map { it.title?.toString().orEmpty() }) ?: return false

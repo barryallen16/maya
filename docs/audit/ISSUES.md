@@ -58,7 +58,7 @@ When the user is not looking at the phone screen, they have no way to know Maya 
 - **Slow wake cue (~2.0s):** `playWakeCue()` took `1935-2015 ms` on every wake (`19:25:43`, `19:27:22`, `19:27:57`, `19:28:36`, `19:28:47`), making startup feel sluggish (especially while gaming).
 - **Notifications read Rapido underneath (`19:28:52`):** `Global("notifications")` had zero settle delay before `ReadScreen`, so Maya read the Rapido screen for 19 seconds instead of the notification shade.
 - **Location Accuracy dialog tapped `"No, thanks"` (`19:27:33`, `19:28:07`):** Agent dismissed Google's Location Accuracy prompt on both Maps and Rapido (ignoring Rapido's playbook tip to tap `"Turn on"`), causing Maps ETA and Rapido pickup to fail (`status=stuck`).
-- **False contact matches in `Planner.kt`:** `"paaru"` matched contact `Paaru`, and `"வீட்ல"` -> `"house"` matched contact `Rani Viji New House` (causing Maps to navigate to that contact instead of the user's home).
+- **False contact matches in `Planner.kt`:** `"paaru"` matched contact `ContactA`, and `"வீட்ல"` -> `"house"` matched contact `ContactB` (causing Maps to navigate to that contact instead of the user's home).
 
 ## 8. Earphones-first audio routing (`OnePlus Nord Buds 3 Pro` / `bt_a2dp`)
 
@@ -90,7 +90,7 @@ When the user is not looking at the phone screen, they have no way to know Maya 
 - **YouTube Music mini-player trap:** Search results loaded only after submitting `#search_edit_text`, and step 4 tapped `#player_page` (paused `"Vibe"`) instead of `"Play Cinderella Gana"`.
 - **Calculator hallucination:** `"Playing center-ல பண்ணேன்."` matched gaming-center contacts and `Planner.parseStep()` converted invalid `app_open(com.oneplus.calculator, ...)` into a `UiTask`.
 - **Tasks 10s cutoff and past-tense mishear:** `maxDurationMs=10000` ended at `rawMs=9856` and `"add பண்ணேன்"` caused Planner to read existing tasks instead of tapping `#tasks_fab`.
-- **`home_label` fallback on dropped destination:** Dropping `"Forum Mall"` led Planner to call `navigate("prajwal vaigai")` without any home word.
+- **`home_label` fallback on dropped destination:** Dropping `"Forum Mall"` led Planner to call `navigate("HomePlace")` without any home word.
 - **`StreamingTts` stalls:** First audio took `10922 ms` (`"சரி, வழி காட்டுறேன்."`) and `4470 ms` (`"சரி, பாத்து சொல்றேன்."`) with no first-byte timeout or cache entries.
 
 ## 11. Assessment of live test run (`maya_raw_7.log`, `20:29 - 20:42`, 2026-12-27)
@@ -137,7 +137,7 @@ In `20:40:46`, Google Search received the YouTube Music playbook; in `20:31:11`,
 6. False wake triggers and accidental `Ask` loops (`20:41:12`, `20:42:16`): Background speech to the coding assistant passed wake scoring (`20:42:16` triggered with `vad=0.08` on `streak=2`), and `Ask` responses auto-reopened the mic into another 15s capture.
 7. STT, translation, and contact-candidate noise: Sarvam turned `"raw log"` into `"Rapido"` and `"log-க்குள்ள"` into `"law-க்குள்ள"`.
 Translation distorted Tamil idioms.
-`Planner.contactCandidates` matched `"2 side back"` to `Sid` and `"Okay-வா?"` to 6 unrelated contacts (`Sir`, `Ahmed Sir`, `Anthony Sir Dr Mgr Clg`, `Arun Sir`, `Don't Know`, `Cnp Whatsapp`).
+`Planner.contactCandidates` matched `"2 side back"` to `Sid` and `"Okay-வா?"` to 6 unrelated contacts (`Sir`, `ContactC`, `ContactD`, `ContactE`, `Don't Know`, `Cnp Whatsapp`).
 8. Follow-up skipped after failed play (`MayaService.kt:798`, `20:39:56`): `isMusicActive == true` suppressed the follow-up window right after Maya stopped on YouTube search results without playing the requested song.
 9. LLM pipe-chain outputs (`20:40:19-21`, `20:40:53`, `20:40:56`): `Action.parse()` already strips everything from `|` onward, so pipe tails did not break parsing.
 The model still emitted `open youtube music | done ...` from Google Search and repeated `tap 26 | done ...` after blocked taps.

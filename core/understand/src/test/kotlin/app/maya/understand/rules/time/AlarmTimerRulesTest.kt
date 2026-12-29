@@ -14,7 +14,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** U1–U4 alarm/timer acceptance of base design §11.2. */
 class AlarmTimerRulesTest {
     private fun labels(text: String, lang: Lang = Lang.EN): List<LabelledIntent> =
         RuleTestSupport.labels(text, lang)
@@ -70,7 +69,6 @@ class AlarmTimerRulesTest {
 
     @Test
     fun araManiTimerIsThirtyMinutesFromCoreText() {
-        // §4.2: "ara mani" = 30 min via :core:text NumberWords.
         val label = labels("ara mani timer", Lang.TA).single()
         assertEquals(IntentId.TIMER_SET, label.intent)
         assertTrue(Slot.DURATION in label.spans)
@@ -111,7 +109,6 @@ class AlarmTimerRulesTest {
 
     @Test
     fun dismissIsDecidedByRingingState() {
-        // Dismiss of a ringing alarm only: a non-ringing "stop" is not ALARM_DISMISS.
         val ringing = RuleTestSupport.labelsWith("stop it", RuleTestSupport.ringingState())
         assertEquals(IntentId.ALARM_DISMISS, ringing.single().intent)
         val idle = RuleTestSupport.labelsWith("stop it", RuleTestSupport.state())

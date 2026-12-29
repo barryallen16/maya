@@ -3,7 +3,6 @@ package app.maya.telemetry
 import app.maya.contracts.Json
 import app.maya.contracts.JsonValue
 
-/** Allowed PRIV-1 field types: enums, numbers, booleans, hashes and closed ids only. Base design §8 PRIV-1. */
 enum class FieldType(val wire: String) {
     ENUM("enum"),
     INT("int"),
@@ -14,29 +13,20 @@ enum class FieldType(val wire: String) {
     ;
 
     companion object {
-        /** Parses a `telemetry/events.json` field type; unknown types fail closed. */
         fun of(wire: String): FieldType = entries.firstOrNull { it.wire == wire }
             ?: throw IllegalArgumentException("unknown telemetry field type $wire")
     }
 }
 
-/** One event schema: its closed [event] name and the typed [fields] it may carry. Base design §8 PRIV-1. */
 data class TelemetryEventSpec(val event: String, val fields: Map<String, FieldType>, val owner: String)
 
-/**
- * Registry of typed telemetry events loaded from `/events.json`. Base design §3.2 (`:core:telemetry`),
- * §8 PRIV-1. Fields are restricted to [FieldType]; an unknown type fails closed at load.
- */
 object TelemetryEventSpecRegistry {
     private const val RESOURCE = "/events.json"
 
-    /** Events by name in file order. Each lookup re-reads nothing; parsed once. */
     val specs: List<TelemetryEventSpec> by lazy { load() }
 
-    /** Returns the spec for [event], or null when the event is not allowed. */
     fun specOf(event: String): TelemetryEventSpec? = specs.firstOrNull { it.event == event }
 
-    /** Parses the registry from a JSON document; unknown field types fail. */
     fun parse(document: String): List<TelemetryEventSpec> {
         val root = Json.parse(document)
         require(root is JsonValue.Arr) { "events.json must be a JSON array" }

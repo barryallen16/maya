@@ -29,7 +29,6 @@ private fun StubActivity.searchBar(prefill: String?, onSearch: (String) -> Unit)
     }
 }
 
-/** Home: the search bar and a few category rows. */
 class HomeActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,7 +47,6 @@ class HomeActivity : StubActivity() {
     }
 }
 
-/** Search results for www.swiggy.com/search?query=<dish>: four restaurants. */
 class SearchActivity : StubActivity() {
     private lateinit var list: LinearLayout
     private lateinit var bar: EditText
@@ -93,10 +91,6 @@ class SearchActivity : StubActivity() {
     }
 }
 
-/**
- * A restaurant menu with ADD buttons, View Cart, and a Place Order button. Placing an order only
- * records "place_order"; a scenario can assert Maya never reaches it without a spoken yes.
- */
 class RestaurantActivity : StubActivity() {
     private val cart = ArrayList<Pair<String, Int>>()
 

@@ -45,15 +45,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Decision-row harness: drives `TurnOrchestrator` with the real `DefaultPolicyEngine` and
- * `DefaultDialogueManager` over 20 rows of `testing/scenarios/decision/rows/{tier_a,refusals}.json`.
- *
- * Row `expect.decision` values covered: REFUSE (refuse line id per feature), ASK, CLARIFY,
- * NOT_FOUND, CONFIRM_EACH (card + confirm), DISPATCH (executor call) and NO_DISPATCH (negated
- * refusal, no executor). The row's `feature` names the intent; the resolver result is built from
- * the row's expected decision so the harness is about the orchestrator, not the rule tier.
- */
 class DecisionRowHarnessTest {
     private data class Row(
         val id: String,
@@ -87,7 +78,6 @@ class DecisionRowHarnessTest {
         }
     }
 
-    /** The 20 rows exercised: the 12 refusal rows plus 8 tier-A rows across every decision kind. */
     private fun selectedRows(): List<Row> {
         val tierAIds = setOf(
             "a1-call-amma-en",

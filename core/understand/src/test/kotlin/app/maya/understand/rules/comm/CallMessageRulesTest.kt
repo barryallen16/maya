@@ -11,13 +11,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * U1–U4 call/message acceptance of base design §11.2.
- *
- * The ≥ 119/129 comm-row acceptance bullet is `blocked:K0.7` (no experiment set in the repo yet),
- * so the rows below cover the bullets that are not blocked: Tamil-script verb endings, raw phone
- * numbers as spans, "call me after 6" yielding no number, and the "saapadu ready" span.
- */
 class CallMessageRulesTest {
     private fun labels(text: String, lang: Lang = Lang.EN): List<LabelledIntent> =
         RuleTestSupport.labels(text, lang)
@@ -57,7 +50,6 @@ class CallMessageRulesTest {
 
     @Test
     fun callMeAfterSixYieldsNoNumber() {
-        // SPAN-4: digits come only from a NUMBER span; "call me after 6" has none.
         val result = labels("call me after 6")
         assertTrue(result.isEmpty())
         val digits = result.flatMap { it.spans.filterKeys { k -> k == Slot.NUMBER }.values }
@@ -75,7 +67,6 @@ class CallMessageRulesTest {
 
     @Test
     fun quotedContentSpanTrimsEdgeQuoteMarker() {
-        // SPAN-2: VERBATIM is text.substring(span) trimmed only of edge quote markers.
         val text = "Ravi-kku WhatsApp-la 'saapadu ready' nu anuppu"
         val label = labels(text, Lang.TA).single()
         assertEquals(IntentId.MESSAGE_SEND, label.intent)

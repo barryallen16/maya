@@ -3,10 +3,6 @@ package app.maya.agent.core
 import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * Reminders that are still to come, kept in an app-private file so they can be scheduled again
- * after a restart (Android clears alarms on reboot). Past reminders are dropped.
- */
 class ReminderStore(entries: List<Reminder> = emptyList()) {
     private val items = entries.sortedBy { it.triggerAtMillis }.toMutableList()
 
@@ -21,7 +17,6 @@ class ReminderStore(entries: List<Reminder> = emptyList()) {
 
     fun remove(text: String, triggerAtMillis: Long): Boolean = items.removeAll { it.text == text && it.triggerAtMillis == triggerAtMillis }
 
-    /** Forgets reminders whose time has passed; returns the ones still to come. */
     fun upcoming(nowMillis: Long): List<Reminder> {
         items.removeAll { it.triggerAtMillis <= nowMillis }
         return items.toList()

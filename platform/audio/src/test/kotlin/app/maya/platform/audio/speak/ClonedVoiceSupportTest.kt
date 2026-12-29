@@ -54,7 +54,7 @@ class ClonedVoiceSupportTest {
 
     @Test
     fun emojiSurrogatePairsAreNeverSplit() {
-        val text = "😀".repeat(200) // each emoji is 2 UTF-16 chars
+        val text = "😀".repeat(200)
         val chunks = ClonedVoiceSupport.chunk(text, 7)
         chunks.forEach { c ->
             assertTrue(c.length <= 7)
@@ -104,9 +104,7 @@ class ClonedVoiceSupportTest {
 
     @Test
     fun noBoundaryWithinMaxCharsWithSurrogatePairAtLimitNeverSplitsPair() {
-        // No sentence end and no whitespace, and the split limit lands on the low surrogate of 😀:
-        // the only legal cut is before the pair, so the first chunk is shorter than maxChars.
-        val text = "abcd😀efg" // UTF-16: a b c d H L e f g, so index 5 is the low surrogate
+        val text = "abcd😀efg"
         val chunks = ClonedVoiceSupport.chunk(text, 5)
         chunks.forEach { c ->
             assertTrue(c.length <= 5)
@@ -120,7 +118,6 @@ class ClonedVoiceSupportTest {
 
     @Test
     fun surrogatePairThatEndsExactlyAtTheLimitIsNeverSplit() {
-        // maxChars = 2 and the pair occupies indices 0-1, so the raw limit falls right after it.
         val text = "😀ab"
         val chunks = ClonedVoiceSupport.chunk(text, 2)
         chunks.forEach { c ->

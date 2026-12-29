@@ -21,7 +21,6 @@ class TimePlaceResolverTest {
     fun englishClockTimeResolves() {
         val m = resolver.resolveTime("six thirty", epochOf(1))
         assertEquals(TimeSpec.AtClock(6, 30, 0, emptySet()), (m as TimeMatch.AtClock).spec)
-        // No AM/PM word: the hour is ambiguous and marked spoken.
         assertTrue(m.spoken)
     }
 
@@ -47,11 +46,9 @@ class TimePlaceResolverTest {
 
     @Test
     fun ambiguousHourResolvesToNextOccurrenceAndIsMarkedSpoken() {
-        // Now is 10:00: "6" is 18:00 today, the next occurrence.
         val afternoon = resolver.resolveTime("6", epochOf(10)) as TimeMatch.AtClock
         assertEquals(TimeSpec.AtClock(18, 0, 0, emptySet()), afternoon.spec)
         assertTrue(afternoon.spoken)
-        // Now is 20:00: 18:00 today has passed, so "6" is 06:00 tomorrow.
         val evening = resolver.resolveTime("6", epochOf(20)) as TimeMatch.AtClock
         assertEquals(TimeSpec.AtClock(6, 0, 1, emptySet()), evening.spec)
         assertTrue(evening.spoken)

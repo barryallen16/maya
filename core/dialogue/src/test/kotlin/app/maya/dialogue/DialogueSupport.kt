@@ -22,7 +22,6 @@ import app.maya.contracts.Utterance
 import app.maya.contracts.UttSource
 import app.maya.contracts.Value
 
-/** Deterministic clock for dialogue tests; [advance] moves time forward. */
 class TestClock(private val startMs: Long = 0L) : Clock {
     var currentMs: Long = startMs
         private set
@@ -36,7 +35,6 @@ class TestClock(private val startMs: Long = 0L) : Clock {
     }
 }
 
-/** Builders shared by the dialogue tests. */
 object DialogueSupport {
     fun utterance(text: String, lang: Lang = Lang.EN): Utterance = Utterance(
         text = text,

@@ -8,29 +8,17 @@ import app.maya.text.PhoneticFold
 import java.time.Instant
 import java.time.ZoneId
 
-/** Result of resolving a TIME span. Base design §4.4. */
 sealed interface TimeMatch {
-    /** A clock time. [spoken] marks an hour that had no AM/PM and resolved to the next occurrence. */
     data class AtClock(val spec: TimeSpec.AtClock, val spoken: Boolean) : TimeMatch
 
-    /** A relative duration in milliseconds. */
     data class Duration(val ms: Long) : TimeMatch
 
-    /** The span could not be parsed. */
     data object NotFound : TimeMatch
 }
 
-/** Result of resolving a PLACE span. Base design §4.4. */
 data class PlaceMatch(val place: PlaceRef, val needsGps: Boolean)
 
-/**
- * Time and place resolution. Base design §4.4: ta/hi/en number words through [NumberWords], day
- * parts "kaalai/saayangaalam/raathiri", AM/PM words, an ambiguous hour resolves to the next occurrence
- * and is marked spoken; veedu/home/ghar → SavedHome, office/work → SavedWork, here/inga/my location →
- * CurrentLocation (`needsGps`), else Named(span). Places are never matched against contacts.
- */
 class TimePlaceResolver(private val prefs: () -> AccountPrefsData) {
-    /** Resolves a TIME span text; [nowMs] is the turn clock epoch for "next occurrence". */
     fun resolveTime(spanText: String, nowMs: Long): TimeMatch {
         val parsed = NumberWords.parseTime(spanText) ?: return TimeMatch.NotFound
         val now = Instant.ofEpochMilli(nowMs).atZone(ZoneId.systemDefault())
@@ -56,11 +44,9 @@ class TimePlaceResolver(private val prefs: () -> AccountPrefsData) {
         return TimeMatch.AtClock(TimeSpec.AtClock(hour, minute, dayOffset, emptySet()), false)
     }
 
-    /** Resolves a DURATION span text to an InDuration, or null. */
     fun resolveDuration(spanText: String): TimeSpec.InDuration? =
         NumberWords.parseDuration(spanText)?.let { TimeSpec.InDuration(it.ms) }
 
-    /** Resolves a PLACE span text; [needsGps] is true only for [PlaceRef.CurrentLocation]. */
     fun resolvePlace(spanText: String, slotIsFrom: Boolean): PlaceMatch {
         val text = spanText.trim()
         val tokens = PhoneticFold.words(text)

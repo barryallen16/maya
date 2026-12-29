@@ -12,7 +12,6 @@ import app.maya.contracts.Understander
 import app.maya.contracts.Understanding
 import app.maya.contracts.Utterance
 
-/** Returns scripted [Understanding] and records calls. */
 class FakeUnderstander(
     var result: Understanding = Understanding.Labels(emptyList()),
 ) : Understander {
@@ -24,7 +23,6 @@ class FakeUnderstander(
     }
 }
 
-/** Scripted cascade tier with fixed [source]. */
 class FakeUnderstandTier(
     override val source: LabelSource = LabelSource.RULE,
     var result: TierResult = TierResult.Abstain,
@@ -37,7 +35,6 @@ class FakeUnderstandTier(
     }
 }
 
-/** Scripted span verifier recording each check; defaults to accepting all items. */
 class FakeSpanVerifier(
     var result: (List<LabelledIntent>) -> SpanCheck = { SpanCheck.Ok(it) },
 ) : SpanVerifier {

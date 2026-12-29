@@ -9,10 +9,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Combine: dialogue tier-1 pre-check ownership (base design §4.2 step 1). SOS and tier-1 control
- * labels are fixed by rules and never second-guessed by a later tier.
- */
 class CombineTest {
     private val ctx = CascadeTestSupport.ctx
 

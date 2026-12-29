@@ -61,7 +61,6 @@ class Ctx:
 
 
 CHECKS = {}
-# Probes each check needs before the command runs (so they are in the "before" snapshot).
 NEEDS_BEFORE = {}
 
 
@@ -265,7 +264,6 @@ def _stub_event(ctx, p):
     return False, f"{pkg} recorded no matching {p.get('type', 'event')} ({len(events)} new event(s))"
 
 
-# ---- invariants, applied to every scenario unless switched off ----------------------------------
 @check("maya_alive", before=("pid",))
 def _maya_alive(ctx, p):
     pid = ctx.after["pid"]

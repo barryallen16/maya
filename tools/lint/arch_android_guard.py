@@ -5,7 +5,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import REPO, iter_files, line_findings, read_text  # noqa: E402
+from common import REPO, iter_files, line_findings, read_text
 
 ANDROID_IMPORT = re.compile(r"^\s*import\s+(?:static\s+)?android\.")
 

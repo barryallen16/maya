@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
-from maya_e2e import setup  # noqa: E402
+from maya_e2e import setup
 
 FIXTURE = os.path.join(HERE, "fixtures", "contacts.json")
 

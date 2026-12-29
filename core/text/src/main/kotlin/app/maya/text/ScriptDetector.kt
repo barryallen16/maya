@@ -2,20 +2,12 @@ package app.maya.text
 
 import app.maya.contracts.Script
 
-/**
- * Script class of an utterance. Base design §3.2 (`:core:text`), §3.3 (`Script`), §4.2 noise guard.
- *
- * The count is per code point: any Tamil letter (U+0B80–U+0BFF) or Devanagari letter (U+0900–U+097F)
- * makes the utterance that script even when the STT tag says something else, so Tamil script is always
- * accepted when tagged `ml-IN`. Both present together is MIXED; letters in another script are OTHER.
- */
 object ScriptDetector {
     private const val TAMIL_START = 0x0B80
     private const val TAMIL_END = 0x0BFF
     private const val DEVANAGARI_START = 0x0900
     private const val DEVANAGARI_END = 0x097F
 
-    /** Returns the [Script] of [text]; an utterance with no letters is [Script.OTHER]. */
     fun detect(text: String): Script {
         var tamil = false
         var devanagari = false

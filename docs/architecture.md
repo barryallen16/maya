@@ -1,5 +1,9 @@
 # Maya architecture
 
+> Status note (2026-12-30): this diagram describes the legacy `app/src/main/java/app/maya/agent/` pipeline that still runs in release builds and for all non-allowlisted debug turns (including 11-language replies, `RideFlow`, `MetroFlow`, `TaskRunner`, WhatsApp group polls, Google Tasks, and Bluetooth SCO).
+> Debug builds also check `app/src/main/java/app/maya/agent/rebuild/AndroidRebuildBridge.kt` (`BuildConfig.DEBUG`) for 5 offline intents before falling back to this pipeline.
+> Code comments are banned across `.kt`, `.kts`, `.java`, and `.py` files (`tools/lint/comments_guard.py`).
+
 Maya is a voice agent for people who cannot use their hands. It runs entirely inside one Android
 `AccessibilityService` and uses Sarvam AI for speech and language. The design goal is
 assistant-level understanding with as little waiting as possible, so most commands never reach a

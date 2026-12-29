@@ -6,7 +6,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The config broadcast's parsing rules and the emulator check. */
 class StubConfigTest {
     private val promo = Switch("promo", listOf("off", "on", "sticky"))
     private val surge = Switch("surge")

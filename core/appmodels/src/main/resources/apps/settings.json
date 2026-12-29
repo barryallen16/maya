@@ -46,7 +46,7 @@
     "developer_options_row": "id:title text:\"Developer options\"",
     "developer_master_switch": "id:switch_widget",
     "accessibility_row": "id:title text:\"Accessibility\"",
-    "accessibility_service_rows": "id:title text:\"Maya accessibility service\"",
+    "accessibility_service_rows": "id:title text:\"Maya\"",
     "wifi_page_title": "id:title text:\"Wi-Fi\"",
     "wifi_network_row": "id:title",
     "wifi_scan": "id:scan_entry",
@@ -100,14 +100,7 @@
       ]
     }
   ],
-  "traps": [
-    {
-      "id": "dismiss_promo_card",
-      "whenState": "home",
-      "match": { "selector": "@promo_card" },
-      "action": "back"
-    }
-  ],
+  "traps": [],
   "noUiHandlers": [
     {
       "id": "settings_a11y_service_link",

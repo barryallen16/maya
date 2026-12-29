@@ -126,6 +126,8 @@ class MainActivity : Activity() {
     private var chimeToggleBtn: Button? = null
     private var wakeToggleBtn: Button? = null
     private var borderToggleBtn: Button? = null
+    private var mascotSideToggleBtn: Button? = null
+    private var savedMemoryText: TextView? = null
     private var localMemoryStore: app.maya.agent.memory.MayaMemoryStore? = null
 
     private fun memoryStoreForUi(): app.maya.agent.memory.MayaMemoryStore {
@@ -137,12 +139,6 @@ class MainActivity : Activity() {
     private var isTaskRunning = false
     private var lastSetupSignature: String? = null
 
-    /**
-     * Setup status can change without this activity resuming: the user turns Maya on with the
-     * Accessibility button while Maya stays in front, and nothing redraws. Poll the eight
-     * setup states once a second and refresh only when one actually flips, so the card
-     * advances on its own but never flickers or loses scroll position while nothing changed.
-     */
     private val setupPoll = object : Runnable {
         override fun run() {
             if (currentSetupStates().toString() != lastSetupSignature) {
@@ -174,7 +170,6 @@ class MainActivity : Activity() {
     )
     private var pendingWakeEnable = false
     private var forceSetupOpen = false
-    // -1 means "auto": expand the first unfinished setup step. Tapping a step row sets this.
     private var expandedStep = -1
     private var activeMood: MascotMood = MascotMood.IDLE
     private var idleCycleIdx = 0
@@ -313,8 +308,6 @@ class MainActivity : Activity() {
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            // Solid background: the middle column scrolls under this bar, and content showing
-            // through behind the brand and gear button reads as a rendering bug.
             setBackgroundColor(colorBg)
             setPadding(0, 0, 0, dp(MayaTokens.SPACE_2))
             layoutParams = LinearLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -462,8 +455,6 @@ class MainActivity : Activity() {
         }
         setupTimelineCard.addView(setupMetaText)
         setupTimelineCard.addView(setupSegRow)
-        // Shown only after the three required steps are done. Tapping it settles the optional
-        // steps without granting them, so they stay available in Settings.
         setupSkipBtn = styledPillButton("Skip optional steps", colorSurfaceHi, colorMuted, colorAccent, MayaTokens.SPACE_1) {
             getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_SETUP_SKIPPED, true).apply()
             refreshStatus()
@@ -641,13 +632,61 @@ class MainActivity : Activity() {
         setupCard.addView(labeledStateRow("Custom voice ID (optional)", voiceChip, colorCream, MayaTokens.SPACE_4, voiceLabelId))
         val voiceInput = styledInput("Paste voice ID from your Sarvam account", SecretStore.readVoiceId(this), password = true, labelId = voiceLabelId)
         setupCard.addView(voiceInput)
-        setupCard.addView(styledPillButton("Save voice ID", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
-            val saved = SecretStore.saveVoiceId(this@MainActivity, voiceInput.text.toString())
-            val hasCustom = SecretStore.hasVoiceId(this@MainActivity)
-            voiceChip.text = if (hasCustom) "Custom" else "Default"
-            voiceChip.setTextColor(if (hasCustom) colorAccent else colorMuted)
-            Toast.makeText(this@MainActivity, if (saved) (if (hasCustom) "Custom voice saved" else "Using default voice") else "Could not save voice ID", Toast.LENGTH_SHORT).show()
-        })
+        val saveVoiceBtn = styledPillButton("Save voice ID", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {}
+        saveVoiceBtn.setOnClickListener {
+            val raw = voiceInput.text.toString().trim()
+            fun refreshChip() {
+                val hasCustom = SecretStore.hasVoiceId(this@MainActivity)
+                voiceChip.text = if (hasCustom) "Custom" else "Default"
+                voiceChip.setTextColor(if (hasCustom) colorAccent else colorMuted)
+            }
+            if (raw.isEmpty()) {
+                val saved = SecretStore.saveVoiceId(this@MainActivity, "")
+                refreshChip()
+                Toast.makeText(this@MainActivity, if (saved) "Using default voice" else "Could not clear voice ID", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            if (!SecretStore.isValidVoiceIdFormat(raw)) {
+                Toast.makeText(this@MainActivity, "Invalid voice ID format", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val apiKey = SecretStore.readApiKey(this@MainActivity)
+            if (apiKey.isEmpty()) {
+                val saved = SecretStore.saveVoiceId(this@MainActivity, raw)
+                refreshChip()
+                Toast.makeText(this@MainActivity, if (saved) "Custom voice saved" else "Could not save voice ID", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            saveVoiceBtn.isEnabled = false
+            Thread({
+                val check = app.maya.agent.sarvam.SarvamClient(apiKey = apiKey).validateVoiceId(raw)
+                runOnUiThread {
+                    saveVoiceBtn.isEnabled = true
+                    when (check) {
+                        app.maya.agent.sarvam.VoiceValidationResult.OK -> {
+                            val saved = SecretStore.saveVoiceId(this@MainActivity, raw)
+                            refreshChip()
+                            Toast.makeText(this@MainActivity, if (saved) "Custom voice saved" else "Could not save voice ID", Toast.LENGTH_SHORT).show()
+                        }
+                        app.maya.agent.sarvam.VoiceValidationResult.NETWORK_ERROR -> {
+                            val saved = SecretStore.saveVoiceId(this@MainActivity, raw)
+                            refreshChip()
+                            Toast.makeText(this@MainActivity, if (saved) "Voice ID saved (could not verify online)" else "Could not save voice ID", Toast.LENGTH_SHORT).show()
+                        }
+                        app.maya.agent.sarvam.VoiceValidationResult.UNAUTHORIZED -> {
+                            Toast.makeText(this@MainActivity, "API key rejected - check your Sarvam key", Toast.LENGTH_SHORT).show()
+                        }
+                        app.maya.agent.sarvam.VoiceValidationResult.INACCESSIBLE -> {
+                            Toast.makeText(this@MainActivity, "Voice ID not accessible for this API key", Toast.LENGTH_SHORT).show()
+                        }
+                        app.maya.agent.sarvam.VoiceValidationResult.INVALID_FORMAT -> {
+                            Toast.makeText(this@MainActivity, "Invalid voice ID format", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }, "maya-voice-validate").start()
+        }
+        setupCard.addView(saveVoiceBtn)
         setupCard.addView(captionText(
             "Optional. Create a voice on your own Sarvam account and paste its ID here. Only clone a voice with the person's permission. Leave blank and tap Save voice ID to use the default voice.",
             colorMuted,
@@ -750,6 +789,26 @@ class MainActivity : Activity() {
         applyToggleAppearance(borderToggleBtn!!, "Mascot white border", !borderlessNow)
         borderRow.addView(borderToggleBtn)
         voiceCard.addView(borderRow)
+
+        val sideRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(MayaTokens.SPACE_2), 0, dp(MayaTokens.SPACE_3))
+        }
+        sideRow.addView(bodyText("Mascot starting side", colorCream, true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(MayaTokens.SPACE_3)
+            }
+        })
+        val onLeftNow = prefs.getBoolean(KEY_MASCOT_LEFT, true)
+        mascotSideToggleBtn = styledPillButton(if (onLeftNow) "Left" else "Right", colorSurfaceHi, colorCream, colorAccent, 0, fullWidth = false, minWidthDp = 80) {
+            val nextLeft = !prefs.getBoolean(KEY_MASCOT_LEFT, true)
+            prefs.edit().putBoolean(KEY_MASCOT_LEFT, nextLeft).apply()
+            MayaService.instance?.setMascotSide(nextLeft)
+            refreshStatus()
+        }
+        sideRow.addView(mascotSideToggleBtn)
+        voiceCard.addView(sideRow)
 
         settingsLangButton = styledPillButton(
             "Reply language: " + languageLabel(prefs.getString(KEY_REPLY_LANGUAGE, ReplyLanguages.AUTO).orEmpty()),
@@ -882,14 +941,46 @@ class MainActivity : Activity() {
                 store.setTripCompanions(friends)
             }
             Toast.makeText(this@MainActivity, "Memory saved", Toast.LENGTH_SHORT).show()
+            refreshSavedMemoryCard()
         })
         memoryCard.addView(styledPillButton("Clear memory", colorSurfaceHi, colorPink, colorPink, MayaTokens.SPACE_1) {
-            memoryStoreForUi().clearAll()
-            homeInput.setText("")
-            companionsInput.setText("")
-            Toast.makeText(this@MainActivity, "Memory cleared", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Clear saved memory?")
+                .setMessage("This removes all saved preferences, facts, and learned shortcuts.")
+                .setPositiveButton("Clear") { _, _ ->
+                    memoryStoreForUi().clearAll()
+                    homeInput.setText("")
+                    companionsInput.setText("")
+                    refreshSavedMemoryCard()
+                    Toast.makeText(this@MainActivity, "Memory cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         })
         col.addView(memoryCard)
+
+        val savedMemoryCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
+        savedMemoryCard.addView(sectionHeading("Saved memory", colorCream))
+        savedMemoryText = captionText("No saved facts or skills yet.", colorMuted).apply {
+            setPadding(0, dp(MayaTokens.SPACE_1), 0, dp(MayaTokens.SPACE_2))
+        }
+        savedMemoryCard.addView(savedMemoryText)
+        savedMemoryCard.addView(styledPillButton("Clear memory", colorSurfaceHi, colorPink, colorPink, MayaTokens.SPACE_1) {
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Clear saved memory?")
+                .setMessage("This removes all saved preferences, facts, and learned shortcuts.")
+                .setPositiveButton("Clear") { _, _ ->
+                    memoryStoreForUi().clearAll()
+                    homeInput.setText("")
+                    companionsInput.setText("")
+                    refreshSavedMemoryCard()
+                    Toast.makeText(this@MainActivity, "Memory cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        })
+        col.addView(savedMemoryCard)
+        refreshSavedMemoryCard()
 
         val logsCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
         logsCard.addView(sectionHeading("Troubleshooting", colorCream))
@@ -907,6 +998,22 @@ class MainActivity : Activity() {
         frame.addView(col)
         scroll.addView(frame)
         return scroll
+    }
+
+    private fun refreshSavedMemoryCard() {
+        val target = savedMemoryText ?: return
+        val store = runCatching { memoryStoreForUi() }.getOrNull() ?: return
+        val facts = runCatching { store.listFacts(limit = 10) }.getOrDefault(emptyList())
+        val skills = runCatching { store.listSkills() }.getOrDefault(emptyList())
+        if (facts.isEmpty() && skills.isEmpty()) {
+            target.text = "Facts: 0  ·  Skills: 0\nNo saved preferences or shortcuts yet."
+            return
+        }
+        val lines = ArrayList<String>()
+        lines.add("Facts: ${facts.size}  ·  Skills: ${skills.size}")
+        facts.take(6).forEach { lines.add("- ${it.key}: ${it.value}") }
+        skills.take(4).forEach { lines.add("- skill (${it.appPkg}): ${it.goalPattern}") }
+        target.text = lines.joinToString("\n")
     }
 
     private fun setSettingsVisible(show: Boolean) {
@@ -1012,6 +1119,7 @@ class MainActivity : Activity() {
         val wakeOn = prefs.getBoolean(KEY_WAKE_WORD, false)
         val useVoiceCue = prefs.getBoolean(KEY_VOICE_WAKE_CUE, false)
         val borderless = prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
+        val mascotOnLeft = prefs.getBoolean(KEY_MASCOT_LEFT, true)
         val langPref = prefs.getString(KEY_REPLY_LANGUAGE, ReplyLanguages.AUTO).orEmpty()
 
         val doneCount = listOf(hasKey, hasA11y, hasMic).count { it }
@@ -1079,8 +1187,13 @@ class MainActivity : Activity() {
         wakeToggleBtn?.let { applyToggleAppearance(it, "Hey Maya wake word", wakeOn) }
         chimeToggleBtn?.let { applyToggleAppearance(it, "Fast wake chime", !useVoiceCue) }
         borderToggleBtn?.let { applyToggleAppearance(it, "Mascot white border", !borderless) }
+        mascotSideToggleBtn?.let { btn ->
+            btn.text = if (mascotOnLeft) "Left" else "Right"
+            btn.contentDescription = "Mascot starting side: ${btn.text}"
+        }
         settingsLangButton.text = "Reply language: " + languageLabel(langPref)
         stylePermButton(settingsAssistantBtn, hasAssistantDefault, "Maya is default assistant", "Make Maya my assistant")
+        refreshSavedMemoryCard()
 
         wakePillText.text = if (wakeOn) "Wake on" else "Wake off"
         langPillText.text = ReplyLanguages.pinned(langPref)?.englishName ?: "Auto lang"
@@ -1109,8 +1222,6 @@ class MainActivity : Activity() {
         setupTimelineCard.visibility = if (showTimeline) View.VISIBLE else View.GONE
         readySummaryRow.visibility = if (allReady && optionalSettled) View.VISIBLE else View.GONE
         setupSkipBtn.visibility = if (allReady && !optionalSettled) View.VISIBLE else View.GONE
-        // While setup is showing, the mascot at full size pushes the first step's Save button
-        // below the fold. Shrink it until setup is done.
         val targetMascot = dp(if (showTimeline) 96 else 164)
         if (mascotWrap.layoutParams.width != targetMascot) {
             mascotWrap.layoutParams = LinearLayout.LayoutParams(targetMascot, targetMascot).apply {
@@ -1125,12 +1236,6 @@ class MainActivity : Activity() {
         applyMascotDrawable()
     }
 
-    /**
-     * Shows Android's prompt for every permission in [perms] that is still missing. If the user
-     * already said no and ticked "don't ask again" (Android stops showing the prompt and
-     * rationale flips to false), the prompt would silently fail, so route to App info instead,
-     * where the same switches can be turned on by hand.
-     */
     private fun requestRuntimeOrAppSettings(perms: List<String>, code: Int, askedKey: String, label: String) {
         val missing = SetupPermissions.missing(perms) {
             checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
@@ -1166,10 +1271,6 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Maya is already your default assistant", Toast.LENGTH_SHORT).show()
             return
         }
-        // The RoleManager request dialog looks right, but OxygenOS dismisses it instantly with
-        // "Role is not requestable" (verified in logcat on OnePlus). The voice input settings
-        // page is where this build lets the user pick the assistant app, and it works on stock
-        // Android too, so go straight there. Status updates through the poll on return.
         val opened = runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }.isSuccess
         if (!opened) {
             Toast.makeText(this, "Open Android Settings, Apps, Default apps, Assistant, and choose Maya.", Toast.LENGTH_LONG).show()
@@ -1215,14 +1316,6 @@ class MainActivity : Activity() {
         }
     }
 
-    /**
-     * Full-screen photo viewer for the setup screenshots. The old modal squeezed each tall
-     * screenshot into half the screen height, which made the text inside it unreadable.
-     * Here the photo takes all of the middle space, swipe and buttons both move, and the
-     * caption plus position dots stay anchored at the bottom. Pattern: open-ui carousel
-     * onboarding (entry 1641945550) - one item centered, prev/next controls, copy changes
-     * together with the item.
-     */
     private fun showSetupGuide(startIndex: Int) {
         val steps = SetupGuide.STEPS
         var idx = startIndex.coerceIn(steps.indices)
@@ -1281,10 +1374,8 @@ class MainActivity : Activity() {
             }
         }
         val backBtn = styledPillButton("Back", colorSurfaceHi, colorCream, colorCream, 0, fullWidth = false) {
-            // Replaced by setOnClickListener below, once renderGuidePhoto exists.
         }
         val nextBtn = styledPillButton("Next photo", colorAccent, colorInk, colorBg, 0, fullWidth = false) {
-            // Replaced by setOnClickListener below, once renderGuidePhoto exists.
         }
         backBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(MayaTokens.SPACE_2) }
         nextBtn.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -1359,7 +1450,6 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Why this step exists, in one strong line, then the taps in numbered rows. */
     private fun addWhyHow(host: LinearLayout, why: String, how: List<String>) {
         host.addView(bodyText(why, colorCream, true).apply {
             setPadding(0, 0, 0, dp(MayaTokens.SPACE_2))
@@ -1391,10 +1481,6 @@ class MainActivity : Activity() {
         }
     }
 
-    /**
-     * Inline strip of setup photos at the point of use, so the user never leaves the step to
-     * read instructions. Tapping a photo opens it full screen in the viewer above.
-     */
     private fun addPhotoStrip(host: LinearLayout, startIndex: Int, count: Int, caption: String) {
         val steps = SetupGuide.STEPS
         host.addView(captionText(caption, colorCream).apply {
@@ -1464,10 +1550,6 @@ class MainActivity : Activity() {
         hasExact: Boolean,
         hasBattery: Boolean,
     ) {
-        // Every permission Maya can ask for, in the order a new user should meet them.
-        // The first three are required for Maya to work at all. The rest are optional, but
-        // each one unlocks a named feature, so the walkthrough offers them all up front
-        // instead of hiding them in Settings.
         val stepBodies = mutableListOf<LinearLayout.() -> Unit>()
         val stepTitles = mutableListOf<String>()
         val stepDone = mutableListOf<Boolean>()
@@ -1734,9 +1816,6 @@ class MainActivity : Activity() {
 
         val total = stepDone.size
         val firstMissing = stepDone.indexOfFirst { !it }
-        // Count the three required steps first. Counting all steps up front shows "1 complete"
-        // on a brand new install wherever Android pre-grants an optional permission (exact
-        // alarms on Android 12), which reads as progress the user never made.
         setupMetaText.text = when {
             firstMissing < 0 -> "All $total steps done"
             firstMissing < 3 -> "Required step ${firstMissing + 1} of 3"
@@ -1747,8 +1826,6 @@ class MainActivity : Activity() {
         stepDone.forEachIndexed { idx, done ->
             val seg = View(this).apply {
                 background = GradientDrawable().apply {
-                    // Done, current, and upcoming need three different colors. Before, the
-                    // current step looked the same as every step after it.
                     setColor(when {
                         done -> colorAccent
                         idx == firstMissing -> colorPink
@@ -2315,6 +2392,7 @@ class MainActivity : Activity() {
         const val KEY_API = "sarvam_api_key"
         const val KEY_TRUSTED_CONTACTS = "trusted_contacts"
         const val KEY_MASCOT_BORDERLESS = "mascot_borderless"
+        const val KEY_MASCOT_LEFT = "mascot_left"
         const val KEY_WAKE_WORD = "wake_word_enabled"
         const val KEY_VOICE_WAKE_CUE = "voice_wake_cue"
         const val KEY_EXTRA_SENSITIVE_APPS = "extra_sensitive_apps"

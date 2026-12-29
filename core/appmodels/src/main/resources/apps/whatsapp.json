@@ -2,7 +2,8 @@
   "id": "whatsapp",
   "displayName": "WhatsApp",
   "packages": [
-    "com.whatsapp"
+    "com.whatsapp",
+    "com.whatsapp.w4b"
   ],
   "aliases": [
     "whatsapp",
@@ -324,7 +325,8 @@
       "id:send_media_btn",
       "id:poll_create_button",
       "id~:/^quick_reaction_/",
-      "@send_button"
+      "@send_button",
+      "@action_call"
     ],
     "irreversible": [],
     "neverDismiss": [],

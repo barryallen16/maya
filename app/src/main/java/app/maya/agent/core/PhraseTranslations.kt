@@ -4,11 +4,6 @@ import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 
-/**
- * Mayura translations of Maya's own lines, by language. Fixed phrases are kept in a small
- * app-private file so each is translated once per language; lines that carry a name or place stay
- * in memory only. The key is derived from the line, its source language and the target language.
- */
 class PhraseTranslations(private val file: File?, private val maxEntries: Int = MAX_ENTRIES) {
     private val saved = LinkedHashMap<String, String>()
     private val session = LinkedHashMap<String, String>()
@@ -19,7 +14,6 @@ class PhraseTranslations(private val file: File?, private val maxEntries: Int = 
         return saved[key] ?: session[key]
     }
 
-    /** Remembers a translation; [persist] only for lines without the user's names or places. */
     @Synchronized
     fun put(part: SpokenPart.Translate, lang: ReplyLanguage, translated: String, persist: Boolean) {
         val clean = translated.trim()

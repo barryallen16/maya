@@ -49,8 +49,6 @@ class OcclusionTest {
     @Test
     fun nodeWithAtLeast24DpOnScreenIsVisible() {
         val screen = SnapshotFixtures.screenNode()
-        // density 2: 24 dp = 48 px, so 48x48 px on-screen. A node 60 px tall overlaps the safe
-        // area by 40 px over 300 px of width -> visible.
         val node = SnapshotFixtures.node(key = 1, drawOrder = 1, bounds = Rect(100, 60, 400, 140))
         assertTrue(Occlusion.visible(SnapshotFixtures.snapshot(listOf(screen, node)), node, insets))
     }

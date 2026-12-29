@@ -1,9 +1,5 @@
 package app.maya.probe
 
-/**
- * Mirror of policy/sensitive_packages.json (base design §5.2, PRIV-4): snapshots of these
- * packages set `masked = true` and carry no nodes.
- */
 internal object SensitivePackages {
     val ALL: Set<String> = setOf(
         "com.sbi.lotusintouch",

@@ -1,10 +1,5 @@
 package app.maya.stubs.core
 
-/**
- * A minimal JSON writer for event records, free of Android classes so it can be unit tested.
- * Maps become objects (insertion order kept), collections and arrays become arrays, numbers and
- * booleans stay literal, and anything else is written as its string form.
- */
 object Json {
     fun write(value: Any?): String = StringBuilder().also { append(it, value) }.toString()
 
@@ -61,7 +56,6 @@ object Json {
                 '\t' -> sb.append("\\t")
                 '\b' -> sb.append("\\b")
                 '\u000C' -> sb.append("\\f")
-                // U+2028 and U+2029 are valid JSON but break line-based readers and JavaScript.
                 '\u2028', '\u2029' -> sb.append(String.format("\\u%04x", c.code))
                 else -> if (c < ' ') sb.append(String.format("\\u%04x", c.code)) else sb.append(c)
             }

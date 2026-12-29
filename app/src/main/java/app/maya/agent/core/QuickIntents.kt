@@ -3,18 +3,13 @@ package app.maya.agent.core
 sealed class QuickCommand {
     data class SetTimer(val seconds: Int, val label: String = "Maya timer") : QuickCommand()
     data class SetAlarm(val hour: Int, val minute: Int, val label: String = "Maya alarm") : QuickCommand()
-    /** Alarm relative to now ("alarm in 10 minutes"); the clock time is worked out when it runs. */
     data class SetAlarmIn(val seconds: Int, val label: String = "Maya alarm") : QuickCommand()
     data class OpenSettings(val action: String, val summary: String) : QuickCommand()
-    /** "what time is it" / "date enna": answered from the phone clock, no model call. */
     data class TellTime(val date: Boolean) : QuickCommand()
-    /** play, pause, next, previous, stop for whatever is playing. */
     data class Media(val action: String) : QuickCommand()
-    /** up, down, mute, unmute, max. */
-    data class Volume(val direction: String) : QuickCommand()
+    data class Volume(val direction: String, val percent: Int? = null) : QuickCommand()
     data class Torch(val on: Boolean) : QuickCommand()
     data class Navigate(val place: String) : QuickCommand()
-    /** Simple arithmetic answered on the phone ("2 plus 2 evlo"). */
     data class Answer(val text: String) : QuickCommand()
 }
 
@@ -23,14 +18,10 @@ object QuickIntents {
         "\\b(cancel|delete|remove|stop|snooze|dismiss|change|edit|move|turn off|off|message|msg|text|whatsapp|tell|ask|search|play|watch|video|youtube|read|reply|and|then|also|after that|connect|turn|toggle|enable|disable|tap|scroll|type)\\b",
         RegexOption.IGNORE_CASE,
     )
-    // "10 minutes", "10min" and the hyphenated "10-minute" that speech-to-text writes.
     private val DURATION_PART_REGEX = Regex("(\\d+(?:\\.\\d+)?)(?:-|\\s*)(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)\\b", RegexOption.IGNORE_CASE)
-    // "7", "7:30", "7.30" or "7 30", with an optional am/pm.
     private val ALARM_REGEX = Regex("^(?:set|put|add|make|create|wake me up with)?\\s*(?:an?|me an?)?\\s*alarm\\s+(?:for|at)\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$|^alarm\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$", RegexOption.IGNORE_CASE)
     private val WAKE_AT_REGEX = Regex("^wake me(?: up)?\\s+at\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$()()()", RegexOption.IGNORE_CASE)
-    // "alarm in 10 minutes", "set an alarm for 2 hours", "wake me up in 30 minutes".
     private val RELATIVE_ALARM_REGEX = Regex("^(?:(?:set|put|add|make|create)\\s+)?(?:an?\\s+|me\\s+an?\\s+)?alarm\\s+(?:in|after|for)\\s+(.+)$|^wake me(?: up)?\\s+(?:in|after)\\s+(.+)$", RegexOption.IGNORE_CASE)
-    // English, Tanglish and Hinglish ways of asking the time or the date.
     private val TIME_QUESTION = Regex(
         "^(?:(?:what(?:'s| is) the |what )?time(?: is it| now| please| enna| ennachu| evlo| aachu| kya (?:hai|hua))?" +
             "|(?:can you )?(?:tell me |say )(?:the )?(?:time|current time)(?: now)?|(?:the )?current time" +
@@ -42,7 +33,6 @@ object QuickIntents {
             "|(?:can you )?tell me (?:the |today's )?date|(?:today |innaikku |inniki |inaiku |indha )?(?:date|thethi|kizhamai) (?:enna|ennachu)" +
             "|(?:innaikku|inniki|inaiku) enna (?:date|kizhamai|naal|thethi)|aaj (?:kya date hai|kaunsa din hai|kya din hai))$",
     )
-    // Device controls. All anchored, so "play anirudh songs" or "stop the alarm" never match.
     private val MEDIA_PATTERNS = listOf(
         "next" to Regex("^(?:play )?(?:the )?(?:next|adutha|aduththa)(?: song| track| paatu| video)?(?: podu| play pannu| pannu| please)?$|^skip(?: this)?(?: song| track)?$"),
         "previous" to Regex("^(?:play )?(?:the )?(?:previous|prev|munthaiya|mundhina|pazhaya)(?: song| track| paatu| video)(?: podu| play pannu| pannu)?$|^previous$|^go back to (?:the )?previous song$"),
@@ -54,12 +44,12 @@ object QuickIntents {
     private val VOLUME_MUTE = Regex("^(?:mute|mute (?:the )?(?:phone|sound|volume)|(?:volume|sound) mute pannu|mute pannu)$")
     private val VOLUME_UNMUTE = Regex("^(?:unmute|unmute (?:the )?(?:phone|sound|volume)|unmute pannu)$")
     private val VOLUME_MAX = Regex("^(?:full volume(?: vai| podu)?|max(?:imum)? volume|volume (?:full|max)(?: pannu| vai)?)$")
+    private val VOLUME_PERCENT = Regex("^(?:set |turn |put |reduce |lower |decrease |increase |raise |bring |make )?(?:my |the )?(?:media )?(?:volume|sound)(?: (?:up|down|level))?(?: (?:to|at))? (\\d{1,3})\\s*(?:%|percent|per cent)?(?: vai| pannu| podu)?$|^(\\d{1,3})\\s*(?:%|percent|per cent) (?:media )?(?:volume|sound)(?: vai| pannu| podu)?$")
+    private val VOLUME_HALF = Regex("^(?:set |turn |put |reduce |lower )?(?:my |the )?(?:media )?(?:volume|sound)(?: (?:up|down))?(?: to)? half(?: vai| pannu)?$|^half (?:media )?(?:volume|sound)$")
     private val TORCH = Regex("^(?:turn |switch )?(?:the )?(torch|flash ?light|flash|light)(?:-?a)? (on|off)(?: pannu| panni vidu| please)?$|^(?:turn |switch )(on|off) (?:the )?(torch|flash ?light|flash)$")
     private val NAVIGATE = Regex("^(?:navigate|directions?|route|show (?:me )?the way|take me|show route) to (.+)$|^(.+?)\\s*-?\\s*(?:ku|kku|ukku|ikku) (?:vazhi|route|direction|way|map)(?: kaattu| kaatu| sollu| podu| kaami)?$")
     private val ARITHMETIC = Regex("^(?:what is |what's |how much is |calculate )?(-?\\d+(?:\\.\\d+)?) ?(plus|\\+|minus|-|into|times|x|\\*|multiplied by|divided by|by|/) ?(-?\\d+(?:\\.\\d+)?)(?: evlo| enna| how much| equals| =)?$")
-    // "7 pm", "7 p.m." and "7p.m.": the letters may follow the digits directly.
     private val MERIDIEM_REGEX = Regex("(?:(?<=\\d)|\\b)([ap])\\.?\\s?m\\b\\.?", RegexOption.IGNORE_CASE)
-    // "wifi settings", "open bluetooth settings", Tanglish "bluetooth settings open pannu".
     private const val SETTINGS_OPEN_TAIL = "(?:\\s+(?:open|kaattu|kaatu|show)(?:\\s+(?:pannu|panni|pannunga|karo|kar do|பண்ணு|பண்ணுங்க))?)?"
     private val WIFI_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?wi-?fi(?:\\s+settings)?$SETTINGS_OPEN_TAIL$", RegexOption.IGNORE_CASE)
     private val BT_REGEX = Regex("^(?:open|show|go to)?\\s*(?:the\\s+)?bluetooth(?:\\s+settings)?$SETTINGS_OPEN_TAIL$", RegexOption.IGNORE_CASE)
@@ -75,13 +65,11 @@ object QuickIntents {
             else -> if (b == 0.0) return null else "divided by" to a / b
         }
         val shown = if (value == Math.rint(value) && kotlin.math.abs(value) < 1e12) value.toLong().toString()
-        // Locale.US: a phone set to a comma-decimal locale must still say "2.5", not "2,5".
         else "%.2f".format(java.util.Locale.US, value).trimEnd('0').trimEnd('.')
         fun n(x: Double) = if (x == Math.rint(x)) x.toLong().toString() else x.toString()
         return QuickCommand.Answer("${n(a)} $word ${n(b)}, விடை $shown.")
     }
 
-    /** Sum of every "<number> <unit>" in [text] ("1 hour 30 minutes", "1.5 hours"), or null if none. */
     private fun durationSeconds(text: String): Int? {
         val parts = DURATION_PART_REGEX.findAll(text).toList()
         if (parts.isEmpty()) return null
@@ -112,7 +100,6 @@ object QuickIntents {
             .replace(Regex("\\s+"), " ")
             .trim()
         if (text.isEmpty()) return null
-        // Checked before the block list: these patterns are anchored and cannot hide another request.
         val question = text.removeSuffix(" maya").trim()
         if (TIME_QUESTION.matches(question)) return QuickCommand.TellTime(date = false)
         if (DATE_QUESTION.matches(question)) return QuickCommand.TellTime(date = true)
@@ -123,6 +110,11 @@ object QuickIntents {
             VOLUME_MUTE.matches(question) -> return QuickCommand.Volume("mute")
             VOLUME_UNMUTE.matches(question) -> return QuickCommand.Volume("unmute")
             VOLUME_MAX.matches(question) -> return QuickCommand.Volume("max")
+            VOLUME_HALF.matches(question) -> return QuickCommand.Volume("set", 50)
+        }
+        VOLUME_PERCENT.matchEntire(question)?.let { m ->
+            val pct = (m.groupValues[1].ifEmpty { m.groupValues[2] }).toIntOrNull()
+            if (pct != null && pct in 0..100) return QuickCommand.Volume("set", pct)
         }
         TORCH.matchEntire(question)?.let { m ->
             val state = m.groupValues[2].ifEmpty { m.groupValues[3] }

@@ -41,12 +41,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
-/**
- * Android `ScreenPort` over an `AccessibilityService`. Base design §5.1: fresh all-window snapshots
- * with SCR7 helpers applied, fresh-node actions through the tap chain, verified text input and a
- * declared-state screenshot. Unverified platform work: device probes for the tap chain, masking
- * list and screenshot path are still needed.
- */
 class AndroidScreenPort(
     private val context: Context,
     private val serviceProvider: () -> AccessibilityService?,
@@ -56,8 +50,6 @@ class AndroidScreenPort(
         Thread(runnable, "maya-screen-screenshot").apply { isDaemon = true }
     }
 
-    // shortcut: there is no window-change listener yet, so eventSeq mirrors seq and waits poll;
-    // upgrade when the AccessibilityService event hooks are wired.
     override fun snapshot(ctx: TurnCtx): ScreenSnapshot = capture(ctx).snapshot
 
     override fun act(a: UiAction, basis: ScreenSnapshot, ctx: TurnCtx): ActResult {
@@ -138,8 +130,6 @@ class AndroidScreenPort(
                 val focusFirst = strategy == InputStrategy.FOCUS_SET_TEXT
                 if (setText(capture, target, text, focusFirst)) return TypeResult.Typed(strategy)
             }
-            // shortcut: A11Y_IME (33+ editor), PASTE, IME_WINDOW_KEYS and MAYA_IME stay unimplemented
-            // until their device probes pass; upgrade when PR-2 reports the mechanisms.
         }
         return TypeResult.Failed(tried)
     }
@@ -180,7 +170,6 @@ class AndroidScreenPort(
             is ActionPlan.NodeAction -> {
                 val live = capture.live[plan.key] ?: return ActResult.NotPerformed(ActFailure.STALE_NODE)
                 if (live.performAction(actionId(plan.action))) return ActResult.Done
-                // The node refused a press action (e.g. PR-1 clickable=false rows); fall back to a gesture.
                 if (plan.action != A11yAction.CLICK && plan.action != A11yAction.LONG_CLICK) {
                     return ActResult.NotPerformed(ActFailure.NO_ACTION)
                 }
@@ -282,8 +271,6 @@ class AndroidScreenPort(
 
     private fun insets(): ScreenInsets {
         val res = context.resources
-        // shortcut: system-bar insets come from the framework dimen resources until a real
-        // WindowInsets source is available; upgrade when the window-insets probe lands.
         return ScreenInsets(
             left = 0,
             top = dimenPx(res, "status_bar_height"),

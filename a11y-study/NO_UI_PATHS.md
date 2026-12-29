@@ -107,6 +107,19 @@ No Quick Settings tile service exists.
 Cart and checkout are WebView-driven, so hierarchy dumps expose almost nothing there.
 An agent must stop at the cart and confirm before ordering.
 
+## Namma Yatri (`in.juspay.nammayatri`)
+
+See `nammayatri/REQUIREMENTS.md` for the full findings.
+Two dynamic launcher shortcuts exist after login: `reportBugs` (opens `MainActivity` with `shortcut_type=reportBugs`) and `giveUsAnotherTry` (plain `MainActivity` launch).
+Neither shortcut jumps straight into ride booking or saved places.
+Schemes include `geo`, `http`, `https`, `com.mobility.movingtech`, `juspay`, `genericidp`, `recaptcha`, `fbconnect`, and `fb923945098916169`.
+`query-activities` resolves `geo:13.0827,80.2707` to `in.juspay.nammayatri`, but firing that intent opened `Confirm pick up location` with the previous pickup address instead of applying the passed coordinates.
+No Quick Settings tile service exists.
+No home-screen widget provider exists.
+An agent can paste a Google Maps link into the ride search field (`search-maps-link-tip`), though that still runs through the in-app UI.
+The open-source backend (`nammayatri/nammayatri`) documents a Beckn/ONDC API lifecycle (`search`, `select`, `init`, `confirm`, `cancel`, `feedback`) that could serve as a no-UI adapter in `NY-5` if authorized credentials are available.
+Booking, payment, and cancellation stay behind explicit spoken confirmation, and Metro checkout hands off to an external UPI app after `btn_pay`.
+
 ## System actions without opening any app
 
 Checked on the study device on 2026-12-28.
@@ -197,3 +210,23 @@ Shell-only paths, not available to an installed agent app.
 An agent app cannot run them directly.
 They are useful study evidence that the capability exists in the system.
 Replacement agent APIs are listed per action above.
+
+## Additional Android no-UI actions
+
+A `VoiceInteractionService` can invoke app shortcuts directly with `LauncherApps.startShortcut()`, using `shortcuts.xml` bindings declared under `actions.intent.*`.
+This triggers supported app actions without navigating through the app's launcher UI.
+
+Calendar events and contacts support headless inserts through `ContentResolver` with `CalendarContract` and `ContactsContract`.
+Both need their matching runtime write permissions granted once by the user.
+
+An enabled `NotificationListenerService` can send quick replies in place by filling a notification action's `RemoteInput` bundle and firing its `PendingIntent`.
+This replies inside the notification channel without opening the messaging app.
+
+`AlarmClock.ACTION_SET_ALARM` supports `AlarmClock.EXTRA_SKIP_UI = true` for non-repeating alarms when explicit `EXTRA_HOUR` and `EXTRA_MINUTES` values are provided.
+Maya already sets `EXTRA_SKIP_UI = true` in both `MayaPlannerRunner.kt` (for `QuickCommand.SetAlarm` and `QuickCommand.SetAlarmIn`, skipping it only on the `"android"` disambiguation chooser) and `ClockExecutor.kt`.
+
+## Newer Android API roadmap
+
+Android 16 (API 36) adds `AppFunctions` backed by `AppSearch` so apps can expose typed actions for system assistants to discover and invoke without UI.
+Android 15 and 16 add accessibility global actions for `GLOBAL_ACTION_MEDIA_PLAY_PAUSE` and `GLOBAL_ACTION_MENU`, which `SystemNoUiActions.kt` gates behind `sdkInt >= 35`.
+On Android 15 (API 35) and newer, Do Not Disturb changes require an `AutomaticZenRule` instead of direct global zen-mode writes.

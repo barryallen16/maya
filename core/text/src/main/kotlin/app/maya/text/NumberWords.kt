@@ -2,27 +2,14 @@ package app.maya.text
 
 import app.maya.contracts.TimeSpec
 
-/**
- * Number and time words for ta/hi/en. Base design §4.2 (""ara mani" = 30 min") and §4.4
- * ("ta/hi number words, kaalai/saayangaalam/raathiri").
- *
- * Recognised, in order: a duration phrase with a unit ([parseDuration]: "ara mani" = 30 min, "half
- * hour", "aadha ghanta"), a clock time ([parseTime]: "six thirty", "7 30", "7.30 pm", "athu mani"),
- * the day word ([timeWord]: "kaalai", "saayangaalam", "raathiri") and a bare number ([parseNumber]:
- * "seven", "30", "six thirty" = 0h30). Input is normalised (NFC, whitespace collapsed, lower-case).
- * Unknown input returns null — never a default.
- */
 object NumberWords {
     private val ONES = mapOf(
-        // ta
         "onnu" to 1, "ondru" to 1, "rendu" to 2, "irandu" to 2, "moonu" to 3, "muunru" to 3,
         "naalu" to 4, "anju" to 5, "aaru" to 6, "ezhu" to 7, "ettu" to 8, "onbadhu" to 9,
         "pathu" to 10, "paththu" to 10,
-        // hi
         "ek" to 1, "do" to 2, "teen" to 3, "tin" to 3, "char" to 4, "chaar" to 4, "paanch" to 5,
         "panch" to 5, "chhe" to 6, "chhah" to 6, "saat" to 7, "saath" to 7, "aath" to 8,
         "nau" to 9, "das" to 10, "dus" to 10, "gyarah" to 11, "barah" to 12,
-        // en
         "one" to 1, "two" to 2, "three" to 3, "four" to 4, "five" to 5, "six" to 6, "seven" to 7,
         "eight" to 8, "nine" to 9, "ten" to 10, "eleven" to 11, "twelve" to 12, "thirteen" to 13,
         "fourteen" to 14, "fifteen" to 15, "sixteen" to 16, "seventeen" to 17, "eighteen" to 18,
@@ -58,13 +45,10 @@ object NumberWords {
 
     private val HOUR_MARKERS = setOf("mani", "baje", "o'clock", "oclock")
 
-    /** A day part carried by a time word. Base design §4.4 (kaalai, saayangaalam, raathiri). */
     enum class TimeWord { MORNING, EVENING, NIGHT }
 
-    /** AM/PM implied by a meridiem word. */
     enum class DayPart { AM, PM }
 
-    /** Parses a duration phrase with a unit into [ParsedDuration], or null when unknown. */
     fun parseDuration(text: String): ParsedDuration? {
         val tokens = words(text)
         if (tokens.isEmpty()) return null
@@ -84,10 +68,8 @@ object NumberWords {
         return ParsedDuration(amount, unitEntry.value, ms)
     }
 
-    /** The time word in [text] ("kaalai", "saayangaalam", "raathiri"), or null when absent. */
     fun timeWord(text: String): TimeWord? = words(text).firstNotNullOfOrNull { TIME_WORDS[it] }
 
-    /** Parses a clock time such as "six thirty", "7 30", "7.30 pm" or "athu mani" into [TimeSpec.AtClock]. */
     fun parseTime(text: String): TimeSpec.AtClock? {
         val tokens = words(text).map { it.trimEnd(',', '.', '?', '!') }
         val dayWord = tokens.filter { it in MERIDIEM }.lastOrNull()?.let { MERIDIEM[it] }
@@ -118,7 +100,6 @@ object NumberWords {
         return TimeSpec.AtClock(hour, minute, 0, emptySet())
     }
 
-    /** Parses a bare number ("seven", "30", "six thirty" = 0h30) into an Int, or null when unknown. */
     fun parseNumber(text: String): Int? {
         val tokens = words(text).map { it.trimEnd(',', '.', '?', '!') }
         if (tokens.isEmpty()) return null
@@ -127,7 +108,6 @@ object NumberWords {
             return if (value in 0..99_999) value else null
         }
         if (tokens.size == 2 && tokens[0] in ONES) {
-            // "<hour> <minute>" ("six thirty") is a clock reading, so the bare number is the minute.
             return parseTime(tokens.joinToString(" "))?.minute ?: return null
         }
         var total = 0
@@ -138,7 +118,6 @@ object NumberWords {
         return total
     }
 
-    /** The AM/PM implied by a meridiem word in [text], or null when absent. */
     fun dayPartOf(text: String): DayPart? =
         words(text).firstNotNullOfOrNull { MERIDIEM[it] ?: TIME_WORDS[it]?.dayPart() }
 
@@ -147,7 +126,6 @@ object NumberWords {
         TimeWord.EVENING, TimeWord.NIGHT -> DayPart.PM
     }
 
-    /** Normalised words of [text]; empty when [text] is blank. */
     private fun words(text: String): List<String> {
         val normalized = OffsetTokenizer.normalise(text).lowercase()
         return if (normalized.isEmpty()) emptyList() else normalized.split(' ')

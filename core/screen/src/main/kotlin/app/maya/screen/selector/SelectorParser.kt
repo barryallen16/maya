@@ -2,13 +2,6 @@ package app.maya.screen.selector
 
 import app.maya.contracts.WindowType
 
-/**
- * Parses the §2 selector grammar plus the §5.2 amendments.
- *
- * Syntax errors throw [IllegalArgumentException] carrying the full selector text and the reason.
- * Regex values are always compiled with [RegexOption.IGNORE_CASE]; see `TextAtom` and `IdAtom`
- * for comparison rules. Quoted values support `\"` and `\\`.
- */
 object SelectorParser {
     fun parse(raw: String): Selector = Parser(raw).parse()
 }

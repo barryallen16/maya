@@ -1,6 +1,5 @@
 package app.maya.platform.sarvam
 
-/** Wiring for one Sarvam endpoint. The key is read per call so onboarding can change it without a rebuild. */
 data class SarvamConfig(
     val baseUrl: String,
     val apiKey: () -> String?,

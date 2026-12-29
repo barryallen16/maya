@@ -10,15 +10,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-/**
- * Append-only event records, one JSON object per line in `files/stub-events.jsonl`. The runner
- * reads them with `adb shell content query --uri content://<package>.stub.events/events` (see
- * [EventProvider]) or `adb shell run-as <package> cat files/stub-events.jsonl`, never from logcat.
- *
- * Every record has `seq` (1, 2, ... per app until cleared), `time` (epoch ms), `iso` (UTC),
- * `pkg` and `type`, plus the fields of that type. Records hold test data in plain text, so the
- * stubs belong on test devices only.
- */
 object EventLog {
     const val FILE_NAME = "stub-events.jsonl"
     private const val TAG = "StubEvents"
@@ -27,11 +18,6 @@ object EventLog {
 
     fun file(context: Context): File = File(context.applicationContext.filesDir, FILE_NAME)
 
-    /**
-     * Appends one record and returns it as JSON. A field named like a common one (`seq`, `time`,
-     * `iso`, `pkg`, `type`) is dropped, so name record fields after what they hold ("vehicle",
-     * "ticket_type"), never "type".
-     */
     fun record(context: Context, type: String, fields: Map<String, Any?> = emptyMap()): String = synchronized(lock) {
         val f = file(context)
         if (nextSeq < 0) nextSeq = countLines(f) + 1
@@ -50,7 +36,6 @@ object EventLog {
         line
     }
 
-    /** Records an intent an activity received: action, data, type, categories, extras, flags, caller. */
     fun recordIntent(context: Context, activity: String, intent: Intent?, delivery: String, referrer: String?): String {
         val fields = LinkedHashMap<String, Any?>()
         fields["activity"] = activity
@@ -65,13 +50,11 @@ object EventLog {
         return record(context, "intent", fields)
     }
 
-    /** Every record, oldest first. */
     fun readAll(context: Context): List<String> = synchronized(lock) {
         val f = file(context)
         if (!f.exists()) emptyList() else f.readLines(Charsets.UTF_8).filter { it.isNotBlank() }
     }
 
-    /** Deletes every record and returns how many there were; numbering restarts at 1. */
     fun clear(context: Context): Int = synchronized(lock) {
         val f = file(context)
         val n = if (f.exists()) countLines(f).toInt() else 0

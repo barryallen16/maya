@@ -22,6 +22,13 @@ internal fun isMayaAccessibilityEnabled(context: Context): Boolean {
 }
 
 private fun invokeServiceListen(service: MayaService, source: String) {
+    if ((source == "voice_command" || source == "assist") &&
+        (service.running.get() || service.transcribing.get() || service.audioIO.isPlaying() || service.activeStreamTts != null || service.overlay?.isConfirmPending() == true)
+    ) {
+        RawLog.log("interrupt", "source=assist_toggle")
+        service.stopTask()
+        return
+    }
     val started = service.listenIfIdle()
     if (started && (source == "voice_command" || source == "assist") && service.recording.get()) {
         service.audioIO.warmBtMic(
@@ -33,7 +40,7 @@ private fun invokeServiceListen(service: MayaService, source: String) {
 
 internal fun triggerMayaFromAssistant(context: Context, source: String, detail: String = "") {
     val appCtx = context.applicationContext ?: context
-    RawLog.init(appCtx)
+    RawLog.init(appCtx, app.maya.agent.BuildConfig.DEBUG)
     val service = MayaService.instance
     val a11yEnabled = isMayaAccessibilityEnabled(appCtx)
     RawLog.log("assist", "source=$source active=${service != null} a11yEnabled=$a11yEnabled detail=$detail")

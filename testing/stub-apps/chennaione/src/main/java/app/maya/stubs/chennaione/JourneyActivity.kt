@@ -30,18 +30,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** The places the Favorites chips stand for. */
 object JourneyPlannerPlaces {
     const val CURRENT = "Current location"
     const val HOME = "Mylapore"
     const val WORK = "Tidel Park"
 }
 
-/**
- * "Plan your journey": From (the current location unless changed) and To, each with place
- * suggestions from three characters on. Choosing the To place opens the Route Options. With the
- * `location_prompt` switch it first asks for the real location permission if it is not granted.
- */
 class JourneySearchActivity : StubActivity() {
     private lateinit var fromField: EditText
     private lateinit var toField: EditText
@@ -150,12 +144,6 @@ class JourneySearchActivity : StubActivity() {
     }
 }
 
-/**
- * Route Options, as in the listing: the from/to card, sort chips (Best route, Fewer transfers,
- * Less walking: the preferences The Hindu describes), "Choose modes" filters, then route rows
- * ("15.1km Trip", EARLIEST, "Starting in 5 mins", ₹57, leg chips). A route opens its details with
- * "Proceed to Pay", which shows the "Pay ₹N" sheet.
- */
 class RouteOptionsActivity : StubActivity() {
     private var from = ""
     private var to = ""
@@ -230,7 +218,6 @@ class RouteOptionsActivity : StubActivity() {
         super.onDestroy()
     }
 
-    /** The text the planner resolves: the stub's current location stands near Vadapalani. */
     private fun planText(place: String): String = if (place == JourneyPlannerPlaces.CURRENT) "Kodambakkam" else place
 
     private fun sortChip(label: String, id: Int): TextView = Ui.text(this, label, 13f, bold = true, id = id).apply {
@@ -282,7 +269,6 @@ class RouteOptionsActivity : StubActivity() {
         list.setRows(shown.map { r -> { routeRow(r) } })
     }
 
-    /** One route: a clickable container with separate texts and leg chips, as in the listing. */
     private fun routeRow(r: JourneyRoute): View = Ui.column(this).apply {
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         id = R.id.route_option
@@ -361,7 +347,6 @@ class RouteOptionsActivity : StubActivity() {
         d.show()
     }
 
-    /** The route's legs step by step, the fare for one passenger and "Proceed to Pay". */
     private fun select(r: JourneyRoute) {
         record("route_selected", "summary" to r.summary, "tag" to r.tag, "fare" to r.fare, "km" to r.km, "minutes" to r.minutes, "legs" to r.legs.map { it.text })
         val d = android.app.Dialog(this).apply { requestWindowFeature(android.view.Window.FEATURE_NO_TITLE) }
@@ -393,7 +378,6 @@ class RouteOptionsActivity : StubActivity() {
     }
 }
 
-/** The QR ticket, laid out like the listing's "UNIFIED TICKET" screenshot. */
 class TicketActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -443,7 +427,6 @@ class TicketActivity : StubActivity() {
     }
 }
 
-/** The Tickets tab: tickets issued in this process, newest first. */
 class MyTicketsActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

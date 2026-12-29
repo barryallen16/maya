@@ -6,9 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** FR-10/11 hazard gate honours the OEM variant's selector overrides. */
 class FlowHazardsTest {
-    /** Model whose confirm-before hazard selector exists only through the `oneplus` variant's override. */
     private fun model(): AppModel = Models.build(
         variants = """[{
           "key": "oneplus",
@@ -37,7 +35,6 @@ class FlowHazardsTest {
     @Test
     fun oemVariantOverrideDrivesHazardVerdict() {
         assertEquals(HazardVerdict.CONFIRM, verdict(VariantEnvironment(oem = "OnePlus")))
-        // A non-matching device falls back to the base selector, which matches nothing here.
         assertEquals(HazardVerdict.SAFE, verdict(VariantEnvironment(oem = "Pixel")))
     }
 

@@ -17,8 +17,6 @@ PERMISSIONS = [
     "android.permission.POST_NOTIFICATIONS",
 ]
 PREFS = "shared_prefs/maya_prefs.xml"
-# The app moves a plain key into the Android Keystore on its first read (SecretStore) and keeps
-# only the encrypted copy, so a key is present when either entry is.
 KEY_NAME = "sarvam_api_key"
 KEY_ENC_NAME = "sarvam_api_key_enc"
 
@@ -91,8 +89,6 @@ def grant(dev):
     dev.sh(f"cmd notification allow_listener {LISTENER}")
     dev.sh(f"cmd deviceidle whitelist +{PKG}")
     dev.sh(f"appops set {PKG} SYSTEM_ALERT_WINDOW allow")
-    # Apps the scenarios open: pre-answer their first-run notification prompt so the foreground
-    # check sees the app, not the permission controller.
     for pkg in ("com.google.android.youtube", "com.android.chrome", "com.google.android.calendar",
                 "com.google.android.apps.maps", "com.whatsapp", "com.google.android.deskclock"):
         dev.sh(f"pm grant {pkg} android.permission.POST_NOTIFICATIONS")
@@ -151,8 +147,6 @@ def read_key(path=None):
 
 
 def provision_key(dev, key):
-    # Both entries are replaced: an encrypted key left by an earlier live run must not survive
-    # into a keyless run, where it would still reach the real API.
     if key:
         write_prefs(dev, strings={KEY_NAME: key, KEY_ENC_NAME: None})
         log("Sarvam key written to maya_prefs (value not shown)")
@@ -179,7 +173,6 @@ def enable_service(dev, timeout=40):
     others = [s for s in current.split(":") if s and s != "null" and not s.startswith(PKG + "/")]
     if dev.a11y_enabled() and dev.a11y_bound() and dev.pid():
         return True
-    # Toggle off then on: after a force-stop the setting may still list Maya while it is unbound.
     dev.sh("settings put secure enabled_accessibility_services " + (":".join(others) if others else "null"))
     time.sleep(1.0)
     dev.sh("settings put secure enabled_accessibility_services " + ":".join(others + [SERVICE]))
@@ -233,8 +226,6 @@ def _data_rows_for(dev, rid):
 def _insert_raw_contact(dev, name, number, has_whatsapp):
     esc = name.replace("'", "'\\''")
     num_q = number.replace("'", "''")
-    # Remove only the (name, number) twin: a name-only delete wipes same-name contacts (e.g. two
-    # "Synthetic Twin" rows), while this subquery hits just the raw_contact owning that phone row.
     name_q = name.replace("'", "''")
     where = (f"_id IN (SELECT raw_contact_id FROM data WHERE display_name='{name_q}' AND "
              f"mimetype='vnd.android.cursor.item/phone_v2' AND data1='{num_q}')")
@@ -292,7 +283,6 @@ def seed_contacts(dev, fixture_path):
         if rid is None:
             seeded += 1
             rid = _insert_raw_contact(dev, c["name"], c["number"], bool(c.get("hasWhatsApp", False)))
-            # Fresh insert: all aliases/relations still need adding; account set by the insert itself.
             _add_missing_rows(dev, rid, c, "com.whatsapp" if c.get("hasWhatsApp") else "", set(), set())
             continue
         account_type, nicks, rels = _data_rows_for(dev, rid)

@@ -8,14 +8,6 @@ import app.maya.understand.rules.RuleFamily
 import app.maya.understand.rules.RuleLabel
 import app.maya.understand.rules.RuleTokens
 
-/**
- * Read-vs-write frame of base design §4.2 tier 2 (`ReadVsWrite`): "what did I send", "who did I call",
- * "read my new messages", "my call log" become MESSAGE_READ and never a write.
- *
- * A past-tense phrasing ("what did I send", "who did I call") is a read only when it is a question;
- * a write verb with no question never becomes a read. The family runs before the send/call frames so
- * the rules tier can never turn a past-tense read into a send.
- */
 internal object ReadVsWriteRules : RuleFamily {
     private val READ_VERBS = setOf("read", "show", "tell", "padu", "padikka", "padichi", "padichu", "batao")
     private val WRITE_VERBS = setOf(

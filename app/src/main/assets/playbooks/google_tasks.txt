@@ -1,9 +1,15 @@
 title: Google Tasks
-names: google tasks, tasks, packing list, checklist
+names: google tasks, tasks, gtasks, packing list, checklist
 words: tasks, checklist, packing, todo, to do
 packages: com.google.android.apps.tasks
 - Read visible task items clearly aloud in at most two short sentences.
 - If a list tab like "new list, X active tasks" gives NO_CHANGE when tapped, it is already selected - stop tapping it and read the screen or reply done.
+- For read-only goals (read, check, or list tasks), never tap "New list", "+ New list", "Create new list", or #list_creation_tab. Check the horizontal list tabs (#tabs) at the top (such as "My Tasks" or "Trips"), tap the matching tab or scroll horizontally to find it, and press back if the screen shows "Create new list".
+- For recurring or daily reminders, tap #tasks_fab, type the title, tap "Set date/time" (or the clock icon), pick "Repeat" then "Daily", and tap #add_task_done (Save) once.
+- To read or edit a task's details, notes, deadline, reminder, repeat schedule, or subtasks, tap the task title row (NEVER the circular checkbox).
+- Inside task details, tap "Add details" for notes, "Add date/time" for due date, time, or Repeat (e.g. Daily / Weekly), and "Add subtasks" for subtasks.
 - Never check off an item until the user confirms they have it or finished it.
 - Tap the circular checkbox (#tasks_item_completed_check) next to the confirmed item only.
-- When creating a new task, once the new title appears in the task list, immediately reply done. Never tap #tasks_fab a second time.
+- When creating a new task, once the new task title appears in the list after Save, reply done immediately without tapping #tasks_fab or opening existing tasks.
+- On "Discard current task?", tap "Discard" (#button1), never "Cancel" (#button2); if a read goal opens on #add_task_title, press back and Discard.
+- If #tasks_fab is missing when creating a task, wait or go back - never tap list tabs, #more_options_button, or Delete list.

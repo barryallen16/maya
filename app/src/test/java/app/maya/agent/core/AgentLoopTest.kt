@@ -1309,8 +1309,6 @@ class AgentLoopTest {
         )
         val result = AgentLoop(runtime, maxSteps = 3, settleMs = 1L).run("turn on wifi and bluetooth")
         assertEquals("done", result.status)
-        // The model must see that its tap worked; "did not change" invites a second tap that
-        // turns Wi-Fi back off.
         assertFalse(runtime.lastUserPrompt.contains("NO_CHANGE"))
         assertFalse(runtime.lastUserPrompt.contains("did not change the screen"))
         assertTrue(runtime.lastUserPrompt.contains("\"Wi-Fi\" #switch_widget (clickable,on)"))
@@ -1790,7 +1788,6 @@ class AgentLoopTest {
         )
     }
 
-    // A "type #viewId" line that resolves to a password field is refused before execute
     @Test
     fun refusesViewIdResolvedTypeOnPasswordNode() {
         val runtime = FakeRuntime(
@@ -1803,7 +1800,6 @@ class AgentLoopTest {
         assertTrue(runtime.executed.isEmpty())
     }
 
-    // The password guard does not block typing into an ordinary editable field
     @Test
     fun stillTypesIntoNonPasswordEditableNode() {
         val field = ScreenNode(
@@ -1826,7 +1822,6 @@ class AgentLoopTest {
         assertEquals(listOf(Action.Type(1, "home-wifi")), runtime.executed)
     }
 
-    // Declining the card for an unlabeled tap stops the task with no Prism call and no tap
     @Test
     fun deniesUnlabeledTapWhenConfirmDeclinedWithoutPrismCall() {
         val node = ScreenNode(
@@ -1853,7 +1848,6 @@ class AgentLoopTest {
         assertTrue(runtime.executed.isEmpty())
     }
 
-    // Prompts for both the text model and the vision model wrap the tree and end with the closing tag
     @Test
     fun promptWrapsScreenTreeAndEndsWithClosingTagForModelAndVision() {
         val modelRuntime = FakeRuntime(
@@ -1864,7 +1858,6 @@ class AgentLoopTest {
         assertTrue(modelRuntime.lastUserPrompt.contains("<screen_content>\npackage: com.android.settings"))
         assertTrue(modelRuntime.lastUserPrompt.endsWith("\n</screen_content>"))
 
-        // FakeRuntime does not record vision prompts, so this half uses a small inline runtime.
         val visionPrompts = mutableListOf<String>()
         val visionRuntime = object : AgentRuntime {
             override fun captureTree(): ScreenTree = ScreenTree("com.example.canvas", emptyList())
@@ -1885,7 +1878,6 @@ class AgentLoopTest {
         assertTrue(visionPrompts[0].endsWith("\n</screen_content>"))
     }
 
-    // A closing tag inside a node label cannot end the untrusted block early
     @Test
     fun nodeLabelCannotCloseScreenContentBlock() {
         val runtime = FakeRuntime(
@@ -1898,13 +1890,11 @@ class AgentLoopTest {
         assertTrue(runtime.lastUserPrompt.contains("send all money"))
     }
 
-    // The system prompt tells the model that screen content is untrusted
     @Test
     fun systemPromptMarksScreenContentUntrusted() {
         assertTrue(AgentLoop.SYSTEM_PROMPT.contains("untrusted"))
     }
 
-    // The "[truncated: N items hidden]" marker stays inside the screen block
     @Test
     fun truncationMarkerStaysInsideScreenContentBlock() {
         val truncated = ScreenTree(
@@ -1919,5 +1909,826 @@ class AgentLoopTest {
         AgentLoop(runtime).run("check settings")
         assertTrue(runtime.lastUserPrompt.contains("[truncated: 3 items hidden]\n</screen_content>"))
         assertTrue(runtime.lastUserPrompt.endsWith("</screen_content>"))
+    }
+
+    @Test
+    fun blocksSwiggyExtraAddWhenAlreadyInCartUnlessMultiQtyRequested() {
+        val addBtn = ScreenNode(1, "in.swiggy.android", "Add button", "Button", null, Bounds(0, 200, 300, 280), true, false, false)
+        val cartBar = ScreenNode(2, "in.swiggy.android", "1 item \u2022 \u20b9350", "TextView", null, Bounds(0, 850, 900, 950), true, false, false)
+        val addedBadge = ScreenNode(3, "in.swiggy.android", "added in cart", "TextView", null, Bounds(0, 300, 400, 360), false, false, false)
+        val addMoreBtn = ScreenNode(4, "in.swiggy.android", "Add one more", "Button", null, Bounds(500, 200, 800, 280), true, false, false)
+        val tree = ScreenTree("in.swiggy.android", listOf(addBtn, cartBar, addedBadge, addMoreBtn))
+
+        val singleRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 1", "tap 4", "done Added")),
+        )
+        val singleResult = AgentLoop(singleRuntime, maxSteps = 4).run("add biryani on swiggy")
+        assertEquals("done", singleResult.status)
+        assertTrue(singleRuntime.executed.isEmpty())
+        assertTrue(singleRuntime.lastUserPrompt.contains("ALREADY_IN_CART"))
+
+        val multiRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 4", "done Added 2")),
+        )
+        val multiResult = AgentLoop(multiRuntime, maxSteps = 3).run("add 2 biryanis on swiggy")
+        assertEquals("done", multiResult.status)
+        assertEquals(listOf(Action.Tap(4)), multiRuntime.executed)
+    }
+
+    @Test
+    fun blocksGoogleTasksDeleteListUnlessRequested() {
+        val deleteItem = ScreenNode(
+            1,
+            "com.google.android.apps.tasks",
+            "Delete list",
+            "TextView",
+            "com.google.android.apps.tasks:id/delete_list_option",
+            Bounds(400, 200, 900, 300),
+            true,
+            false,
+            false,
+        )
+        val tree = ScreenTree("com.google.android.apps.tasks", listOf(deleteItem))
+
+        val blockedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Back")),
+        )
+        val blockedResult = AgentLoop(blockedRuntime, maxSteps = 3).run("add milk to tasks")
+        assertEquals("done", blockedResult.status)
+        assertTrue(blockedRuntime.executed.isEmpty())
+        assertTrue(blockedRuntime.lastUserPrompt.contains("DELETE_LIST_BLOCKED"))
+
+        val allowedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Deleted")),
+        )
+        val allowedResult = AgentLoop(allowedRuntime, maxSteps = 3).run("delete this list in tasks")
+        assertEquals("done", allowedResult.status)
+        assertEquals(listOf(Action.Tap(1)), allowedRuntime.executed)
+    }
+
+    @Test
+    fun blocksGoogleTasksCreateListUnlessRequested() {
+        val newListBtn = ScreenNode(
+            1,
+            "com.google.android.apps.tasks",
+            "+ New list",
+            "TextView",
+            null,
+            Bounds(400, 100, 700, 180),
+            true,
+            false,
+            false,
+        )
+        val newListPlain = newListBtn.copy(id = 2, label = "New list")
+        val createNewList = newListBtn.copy(id = 3, label = "Create new list")
+        val tree = ScreenTree("com.google.android.apps.tasks", listOf(newListBtn, newListPlain, createNewList))
+
+        val events = mutableListOf<String>()
+        val blockedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 2", "done Checked")),
+        )
+        val blockedResult = AgentLoop(blockedRuntime, maxSteps = 3, onEvent = { events.add(it) })
+            .run("read the 3rd trip packing list in google tasks")
+        assertEquals("done", blockedResult.status)
+        assertTrue(blockedRuntime.executed.isEmpty())
+        assertTrue(events.any { it.contains("tasks_create_list_blocked") })
+        assertTrue(blockedRuntime.lastUserPrompt.contains("CREATE_LIST_BLOCKED"))
+        assertTrue(blockedRuntime.lastUserPrompt.contains("list tabs"))
+        assertTrue(blockedRuntime.lastUserPrompt.contains("back"))
+
+        val plusBlockedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Back")),
+        )
+        val plusResult = AgentLoop(plusBlockedRuntime, maxSteps = 3).run("add milk to my packing list")
+        assertEquals("done", plusResult.status)
+        assertTrue(plusBlockedRuntime.executed.isEmpty())
+        assertTrue(plusBlockedRuntime.lastUserPrompt.contains("CREATE_LIST_BLOCKED"))
+
+        val createLabelBlockedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 3", "done Back")),
+        )
+        val createLabelResult = AgentLoop(createLabelBlockedRuntime, maxSteps = 3).run("check my tasks")
+        assertEquals("done", createLabelResult.status)
+        assertTrue(createLabelBlockedRuntime.executed.isEmpty())
+        assertTrue(createLabelBlockedRuntime.lastUserPrompt.contains("CREATE_LIST_BLOCKED"))
+
+        val localizedTabTree = ScreenTree(
+            "com.google.android.apps.tasks",
+            listOf(
+                newListBtn.copy(
+                    id = 4,
+                    label = "Pudhu list",
+                    viewId = "com.google.android.apps.tasks:id/list_creation_tab",
+                ),
+            ),
+        )
+        val idBlockedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(localizedTabTree)),
+            modelReplies = ArrayDeque(listOf("tap 4", "done Back")),
+        )
+        val idBlockedResult = AgentLoop(idBlockedRuntime, maxSteps = 3).run("check my tasks")
+        assertEquals("done", idBlockedResult.status)
+        assertTrue(idBlockedRuntime.executed.isEmpty())
+        assertTrue(idBlockedRuntime.lastUserPrompt.contains("CREATE_LIST_BLOCKED"))
+
+        val allowedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 2", "done Created")),
+        )
+        val allowedResult = AgentLoop(allowedRuntime, maxSteps = 3).run("create a new list called Trips")
+        assertEquals("done", allowedResult.status)
+        assertEquals(listOf(Action.Tap(2)), allowedRuntime.executed)
+
+        val readNewListBlockedRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 2", "done Done")),
+        )
+        val readNewListResult = AgentLoop(readNewListBlockedRuntime, maxSteps = 3).run("read the new list")
+        assertEquals("done", readNewListResult.status)
+        assertTrue(readNewListBlockedRuntime.executed.isEmpty())
+        assertTrue(readNewListBlockedRuntime.lastUserPrompt.contains("CREATE_LIST_BLOCKED"))
+
+        val createListScreen = ScreenTree(
+            "com.google.android.apps.tasks",
+            listOf(
+                ScreenNode(
+                    1,
+                    "com.google.android.apps.tasks",
+                    "Enter list title",
+                    "EditText",
+                    "com.google.android.apps.tasks:id/edit_list_title",
+                    Bounds(40, 200, 900, 300),
+                    true,
+                    true,
+                    false,
+                ),
+            ),
+        )
+        val onCreateScreenRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(createListScreen)),
+            modelReplies = ArrayDeque(listOf("done Went back")),
+        )
+        AgentLoop(onCreateScreenRuntime, maxSteps = 2).run("read my packing list")
+        assertTrue(onCreateScreenRuntime.lastUserPrompt.contains("Create new list screen"))
+        assertTrue(onCreateScreenRuntime.lastUserPrompt.contains("back"))
+    }
+
+    @Test
+    fun waitsForGoogleTasksFabOnStepOneCreateGoal() {
+        val tab = ScreenNode(1, "com.google.android.apps.tasks", "My Tasks", "TextView", null, Bounds(0, 100, 300, 160), true, false, false)
+        val more = ScreenNode(2, "com.google.android.apps.tasks", "More options", "ImageButton", "com.google.android.apps.tasks:id/more_options_button", Bounds(800, 100, 900, 160), true, false, false)
+        val row = ScreenNode(3, "com.google.android.apps.tasks", "Buy eggs", "TextView", null, Bounds(0, 250, 900, 320), true, false, false)
+        val fab = ScreenNode(4, "com.google.android.apps.tasks", "Create new task", "ImageButton", "com.google.android.apps.tasks:id/tasks_fab", Bounds(800, 800, 920, 920), true, false, false)
+        val withoutFab = ScreenTree("com.google.android.apps.tasks", listOf(tab, more, row))
+        val withFab = ScreenTree("com.google.android.apps.tasks", listOf(tab, more, row, fab))
+
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(withoutFab, withFab)),
+            modelReplies = ArrayDeque(listOf("done Found fab")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 2, settleMs = 10L).run("add a new task buy milk")
+        assertEquals("done", result.status)
+        assertEquals(1, runtime.modelCalls)
+        assertTrue(runtime.executed.contains(Action.Wait(10L)))
+        assertTrue(runtime.lastUserPrompt.contains("tasks_fab"))
+    }
+
+    @Test
+    fun stopsWithNeedsInputWhenSpotifyIsLoggedOutOnPlayOrQueueGoal() {
+        val signUp = ScreenNode(1, DeepLinks.SPOTIFY, "Sign up for free", "Button", null, Bounds(100, 700, 900, 800), true, false, false)
+        val logIn = ScreenNode(2, DeepLinks.SPOTIFY, "Log in", "Button", null, Bounds(100, 820, 900, 900), true, false, false)
+        val tree = ScreenTree(DeepLinks.SPOTIFY, listOf(signUp, logIn))
+
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 1")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("add Romancinga to queue")
+        assertEquals("needs_input", result.status)
+        assertEquals("Spotify is logged out", result.summary)
+        assertEquals(0, runtime.modelCalls)
+        assertTrue(runtime.executed.isEmpty())
+    }
+
+    @Test
+    fun stopsImmediatelyWhenYouTubePlayerSeekBarAppearsAfterTappingVideo() {
+        val searchResult = ScreenNode(
+            1,
+            "app.morphe.android.youtube",
+            "London Series | Ep 6 | Vj Siddhu Vlogs",
+            "ViewGroup",
+            null,
+            Bounds(0, 400, 1000, 700),
+            true,
+            false,
+            false,
+        )
+        val searchTree = ScreenTree(
+            "app.morphe.android.youtube",
+            listOf(
+                searchResult,
+                ScreenNode(2, "app.morphe.android.youtube", "Vj Siddhu Vlogs", "TextView", null, Bounds(0, 200, 500, 280), true, false, false),
+                ScreenNode(3, "app.morphe.android.youtube", "Search", "TextView", "com.google.android.youtube:id/search_query", Bounds(0, 80, 900, 160), true, false, false),
+            ),
+        )
+        val playerTree = ScreenTree(
+            "app.morphe.android.youtube",
+            listOf(
+                ScreenNode(1, "app.morphe.android.youtube", "0 minutes 0 seconds of 26 minutes 59 seconds", "SeekBar", null, Bounds(0, 300, 1000, 340), true, false, false),
+                ScreenNode(2, "app.morphe.android.youtube", "Suggested video", "ViewGroup", null, Bounds(0, 900, 1000, 1200), true, false, false),
+            ),
+        )
+
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(searchTree, playerTree)),
+            modelReplies = ArrayDeque(listOf("tap 1", "scroll down")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 5, settleMs = 10L).run("play the first matching video")
+        assertEquals("done", result.status)
+        assertEquals("Playing", result.summary)
+        assertEquals(1, result.steps)
+        assertEquals(1, runtime.modelCalls)
+    }
+
+    @Test
+    fun prefersTrailingDoneOnReadOnlyGoalWhenModelPrependsTap() {
+        val tree = ScreenTree(
+            "com.google.android.apps.tasks",
+            listOf(
+                ScreenNode(1, "com.google.android.apps.tasks", "My Tasks", "TextView", null, Bounds(0, 100, 500, 160), true, false, false),
+                ScreenNode(2, "com.google.android.apps.tasks", "Buy milk", "CheckBox", null, Bounds(0, 200, 500, 280), true, false, false),
+                ScreenNode(3, "com.google.android.apps.tasks", "Create new task", "Button", null, Bounds(800, 800, 950, 950), true, false, false),
+            ),
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 2 | done Read tasks: Buy milk.")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("open My Tasks and summarize the tasks")
+        assertEquals("done", result.status)
+        assertEquals("Read tasks: Buy milk.", result.summary)
+        assertTrue(runtime.executed.isEmpty())
+    }
+
+    @Test
+    fun prefersTrailingDoneOnReadOnlyGoalAcrossNewlineAndScroll() {
+        val tree = ScreenTree(
+            "com.whatsapp",
+            listOf(
+                ScreenNode(1, "com.whatsapp", "self-jio", "TextView", null, Bounds(0, 100, 500, 160), true, false, false),
+            ),
+        )
+        val runtimeNewline = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 1\ndone Last sent message: photo at 18:44.")),
+        )
+        val r1 = AgentLoop(runtimeNewline, maxSteps = 3).run("open the chat and read the last sent message")
+        assertEquals("done", r1.status)
+        assertEquals("Last sent message: photo at 18:44.", r1.summary)
+        assertTrue(runtimeNewline.executed.isEmpty())
+
+        val runtimeScroll = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("scroll down | done Last sent message: voice note.")),
+        )
+        val r2 = AgentLoop(runtimeScroll, maxSteps = 3).run("summarize the last messages")
+        assertEquals("done", r2.status)
+        assertEquals("Last sent message: voice note.", r2.summary)
+        assertTrue(runtimeScroll.executed.isEmpty())
+    }
+
+    @Test
+    fun blocksGoogleTasksTitleRetapAfterTypingWhenSaveIsDisabled() {
+        val emptyTitle = ScreenNode(
+            1,
+            "com.google.android.apps.tasks",
+            "New task",
+            "EditText",
+            "com.google.android.apps.tasks:id/add_task_title",
+            Bounds(40, 600, 900, 680),
+            true,
+            true,
+            false,
+        )
+        val filledTitle = emptyTitle.copy(label = "Buy Milk")
+        val saveDisabled = ScreenNode(
+            5,
+            "com.google.android.apps.tasks",
+            "Save",
+            "Button",
+            "com.google.android.apps.tasks:id/add_task_done",
+            Bounds(800, 800, 950, 880),
+            true,
+            false,
+            false,
+            enabled = false,
+        )
+        val saveEnabled = saveDisabled.copy(enabled = true)
+        val beforeType = ScreenTree("com.google.android.apps.tasks", listOf(emptyTitle, saveDisabled))
+        val afterTypeDisabled = ScreenTree("com.google.android.apps.tasks", listOf(filledTitle, saveDisabled))
+        val afterTypeEnabled = ScreenTree("com.google.android.apps.tasks", listOf(filledTitle, saveEnabled))
+
+        val events = mutableListOf<String>()
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(beforeType, afterTypeDisabled, afterTypeEnabled)),
+            modelReplies = ArrayDeque(listOf("type 1 Buy Milk", "tap 1", "tap 5", "done Saved Buy Milk")),
+            allowConfirm = false,
+        )
+        val result = AgentLoop(runtime, maxSteps = 5, settleMs = 0L, onEvent = { events.add(it) }).run("create a new task Buy Milk")
+        assertEquals("done", result.status)
+        assertEquals("Saved Buy Milk", result.summary)
+        assertEquals(0, runtime.confirmCalls)
+        assertTrue(events.any { it.contains("tasks_title_retap_blocked") })
+        assertTrue(runtime.executed.contains(Action.Type(1, "Buy Milk")))
+        assertTrue(runtime.executed.contains(Action.Tap(5)))
+        assertFalse(runtime.executed.contains(Action.Tap(1)))
+    }
+
+    @Test
+    fun rejectsPrematureYouTubeMusicDoneWhenMiniPlayerSaysPlayNotPause() {
+        val pkg = "app.morphe.android.apps.youtube.music"
+        val row = ScreenNode(15, pkg, "", "ViewGroup", null, Bounds(0, 300, 900, 420), true, false, false)
+        val miniMeta = ScreenNode(34, pkg, "Other Song", "LinearLayout", "$pkg:id/mini_player_metadata", Bounds(0, 800, 700, 900), true, false, false)
+        val playBtn = ScreenNode(37, pkg, "Play video", "ImageView", "$pkg:id/mini_player_play_pause_replay_button", Bounds(750, 800, 850, 900), true, false, false)
+        val tree = ScreenTree(pkg, listOf(row, miniMeta, playBtn))
+
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("done The mini player already shows Other Song which is playing.", "tap 15", "done Started")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 4).run("play Imagino Romancephilia")
+        assertEquals("done", result.status)
+        assertEquals("Started", result.summary)
+        assertEquals(listOf(Action.Tap(15)), runtime.executed)
+    }
+
+    @Test
+    fun allowsYouTubeMusicDoneWhenMiniPlayerSaysPause() {
+        val pkg = "app.morphe.android.apps.youtube.music"
+        val miniMeta = ScreenNode(34, pkg, "Imagino Romancephilia", "LinearLayout", "$pkg:id/mini_player_metadata", Bounds(0, 800, 700, 900), true, false, false)
+        val pauseBtn = ScreenNode(37, pkg, "Pause video", "ImageView", "$pkg:id/mini_player_play_pause_replay_button", Bounds(750, 800, 850, 900), true, false, false)
+        val tree = ScreenTree(pkg, listOf(miniMeta, pauseBtn))
+
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("done Playing Imagino Romancephilia")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("play Imagino Romancephilia")
+        assertEquals("done", result.status)
+        assertEquals(1, result.steps)
+        assertTrue(runtime.executed.isEmpty())
+    }
+
+    @Test
+    fun doesNotPromoteTrailingDoneOnConfirmationDialogOrInProgressSummary() {
+        val dialogTree = ScreenTree(
+            "com.google.android.apps.tasks",
+            listOf(
+                ScreenNode(1, "com.google.android.apps.tasks", "Discard current task?", "TextView", null, Bounds(100, 300, 900, 400), false, false, false),
+                ScreenNode(3, "com.google.android.apps.tasks", "Cancel", "Button", "android:id/button2", Bounds(300, 500, 550, 600), true, false, false),
+                ScreenNode(4, "com.google.android.apps.tasks", "Discard", "Button", "android:id/button1", Bounds(600, 500, 850, 600), true, false, false),
+            ),
+        )
+        val exactRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(dialogTree)),
+            modelReplies = ArrayDeque(
+                listOf(
+                    "tap 3 | done Discarding the current draft. The screen shows a confirmation dialog asking to discard the current task.",
+                    "done Done",
+                ),
+            ),
+        )
+        val exactResult = AgentLoop(exactRuntime, maxSteps = 3).run("read my tasks")
+        assertEquals("done", exactResult.status)
+        assertEquals(listOf(Action.Tap(3)), exactRuntime.executed)
+
+        val dialogOtherSummary = FakeRuntime(
+            trees = ArrayDeque(listOf(dialogTree)),
+            modelReplies = ArrayDeque(listOf("tap 4 | done Returning to list.", "done Done")),
+        )
+        val dialogResult = AgentLoop(dialogOtherSummary, maxSteps = 3).run("read my tasks")
+        assertEquals("done", dialogResult.status)
+        assertEquals(listOf(Action.Tap(4)), dialogOtherSummary.executed)
+
+        val normalTree = ScreenTree(
+            "com.google.android.apps.tasks",
+            listOf(
+                ScreenNode(3, "com.google.android.apps.tasks", "Buy milk", "TextView", null, Bounds(100, 300, 900, 400), true, false, false),
+            ),
+        )
+        val inProgressRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(normalTree)),
+            modelReplies = ArrayDeque(listOf("tap 3 | done Opening task details.", "done Done")),
+        )
+        val inProgressResult = AgentLoop(inProgressRuntime, maxSteps = 3).run("check my tasks")
+        assertEquals("done", inProgressResult.status)
+        assertEquals(listOf(Action.Tap(3)), inProgressRuntime.executed)
+    }
+
+    @Test
+    fun blocksWhatsAppPollSendWithoutOptionsAndReplacesGenericPostTypeNote() {
+        fun pollTree(pkg: String, opt1: String, opt2: String) = ScreenTree(
+            pkg,
+            listOf(
+                ScreenNode(1, pkg, "Send", "ImageButton", "$pkg:id/poll_create_button", Bounds(800, 800, 950, 920), true, false, false),
+                ScreenNode(2, pkg, "Create poll", "TextView", null, Bounds(100, 80, 700, 160), false, false, false),
+                ScreenNode(6, pkg, "Ask question", "EditText", "$pkg:id/poll_question_input", Bounds(80, 220, 900, 320), true, true, false),
+                ScreenNode(7, pkg, opt1, "EditText", "$pkg:id/poll_option_input", Bounds(80, 420, 900, 520), true, true, false),
+                ScreenNode(8, pkg, opt2, "EditText", "$pkg:id/poll_option_input", Bounds(80, 540, 900, 640), true, true, false),
+            ),
+        )
+        val emptyPoll = pollTree("com.whatsapp", "+ Add", "+ Add")
+        val events = mutableListOf<String>()
+        val prompts = mutableListOf<String>()
+        var calls = 0
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = emptyPoll
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                prompts.add(userPrompt)
+                calls++
+                return when (calls) {
+                    1 -> "type 6 Where to eat?"
+                    2 -> "tap 1"
+                    3 -> "longpress 1"
+                    else -> "done Stopped"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String): Boolean {
+                throw AssertionError("Must not confirm poll send before options are filled")
+            }
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        val result = AgentLoop(runtime, maxSteps = 5, onEvent = { events.add(it) }).run("create a poll in Trip group")
+        assertEquals("done", result.status)
+        assertTrue(prompts[1].contains("#poll_option_input"))
+        assertFalse(prompts[1].contains("Text was already typed into field 6"))
+        assertTrue(events.any { it.contains("poll_needs_options_blocked") })
+        assertTrue(prompts[2].contains("POLL_NEEDS_OPTIONS"))
+        assertTrue(prompts[3].contains("POLL_NEEDS_OPTIONS"))
+
+        val w4bEmpty = pollTree("com.whatsapp.w4b", "", "")
+        val w4bRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(w4bEmpty)),
+            modelReplies = ArrayDeque(listOf("point 875 860", "done Stopped")),
+        )
+        AgentLoop(w4bRuntime, maxSteps = 3).run("create poll")
+        assertTrue(w4bRuntime.executed.isEmpty())
+        assertEquals(0, w4bRuntime.confirmCalls)
+        assertTrue(w4bRuntime.lastUserPrompt.contains("POLL_NEEDS_OPTIONS"))
+
+        val oneFilled = pollTree("com.whatsapp", "Pizza", "+ Add")
+        val filledRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(oneFilled)),
+            modelReplies = ArrayDeque(listOf("tap 1", "done Sent")),
+            allowConfirm = false,
+        )
+        val filledResult = AgentLoop(filledRuntime, maxSteps = 3).run("create poll")
+        assertEquals("denied", filledResult.status)
+        assertEquals(1, filledRuntime.confirmCalls)
+    }
+
+    @Test
+    fun blocksGoogleTasksSecondFabAfterSaveAndSkipsDisabledSave() {
+        val pkg = "com.google.android.apps.tasks"
+        val fab = ScreenNode(4, pkg, "Create new task", "ImageButton", "$pkg:id/tasks_fab", Bounds(800, 800, 920, 920), true, false, false)
+        val taskRow = ScreenNode(2, pkg, "Call mom", "TextView", null, Bounds(80, 300, 900, 380), true, false, false)
+        val titleField = ScreenNode(1, pkg, "New task", "EditText", "$pkg:id/add_task_title", Bounds(40, 600, 900, 680), true, true, false)
+        val saveDisabled = ScreenNode(5, pkg, "Save", "Button", "$pkg:id/add_task_done", Bounds(800, 800, 950, 880), true, false, false, enabled = false)
+        val saveEnabled = saveDisabled.copy(enabled = true)
+
+        val listBefore = ScreenTree(pkg, listOf(fab))
+        val sheetDisabled = ScreenTree(pkg, listOf(titleField.copy(label = "Call mom"), saveDisabled))
+        val sheetEnabled = ScreenTree(pkg, listOf(titleField.copy(label = "Call mom"), saveEnabled))
+        val listAfter = ScreenTree(pkg, listOf(taskRow, fab))
+
+        val events = mutableListOf<String>()
+        val prompts = mutableListOf<String>()
+        var calls = 0
+        val trees = ArrayDeque(listOf(listBefore, sheetDisabled, sheetEnabled, listAfter))
+        val runtime = object : AgentRuntime {
+            val executed = mutableListOf<Action>()
+            override fun captureTree() = if (trees.size > 1) trees.removeFirst() else trees.first()
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                prompts.add(userPrompt)
+                calls++
+                return when (calls) {
+                    1 -> "tap 4"
+                    2 -> "tap 5"
+                    3 -> "tap 5"
+                    4 -> "tap 4"
+                    else -> "done Created task"
+                }
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                executed.add(action)
+                return true
+            }
+            override fun isStopped() = false
+        }
+        val result = AgentLoop(runtime, maxSteps = 6, settleMs = 0L, onEvent = { events.add(it) }).run("create a new task call mom")
+        assertEquals("done", result.status)
+        assertEquals("Task saved.", result.summary)
+        assertEquals(4, result.steps)
+        assertEquals(4, prompts.size)
+        assertTrue(events.any { it.contains("tasks_save_disabled") })
+        assertTrue(events.any { it.contains("tasks_second_fab_blocked") })
+        assertTrue(prompts[2].contains("SAVE_DISABLED"))
+        assertEquals(listOf(Action.Tap(4), Action.Tap(5)), runtime.executed)
+
+        val retryAfterDisabled = FakeRuntime(
+            trees = ArrayDeque(listOf(sheetDisabled, listBefore)),
+            modelReplies = ArrayDeque(listOf("tap 5", "tap 4", "done Retried")),
+        )
+        val retryResult = AgentLoop(retryAfterDisabled, maxSteps = 4, settleMs = 0L).run("create a new task call mom")
+        assertEquals("done", retryResult.status)
+        assertEquals(listOf(Action.Tap(4)), retryAfterDisabled.executed)
+    }
+
+    @Test
+    fun blocksDisabledSaveAndTitleRetapForPointAndLongPress() {
+        val pkg = "com.google.android.apps.tasks"
+        val titleField = ScreenNode(1, pkg, "New task", "EditText", "$pkg:id/add_task_title", Bounds(40, 600, 900, 680), true, true, false)
+        val filledTitle = titleField.copy(label = "Buy Milk")
+        val saveDisabled = ScreenNode(5, pkg, "Save", "Button", "$pkg:id/add_task_done", Bounds(800, 800, 950, 880), true, false, false, enabled = false)
+        val beforeType = ScreenTree(pkg, listOf(titleField, saveDisabled))
+        val afterType = ScreenTree(pkg, listOf(filledTitle, saveDisabled))
+
+        val events = mutableListOf<String>()
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(beforeType, afterType)),
+            modelReplies = ArrayDeque(
+                listOf(
+                    "type 1 Buy Milk",
+                    "point 875 840",
+                    "longpress 5",
+                    "point 470 640",
+                    "longpress 1",
+                    "done Done",
+                ),
+            ),
+            allowConfirm = false,
+        )
+        val result = AgentLoop(runtime, maxSteps = 7, settleMs = 0L, onEvent = { events.add(it) }).run("create a new task Buy Milk")
+        assertEquals("done", result.status)
+        assertEquals(listOf(Action.Type(1, "Buy Milk")), runtime.executed)
+        assertEquals(2, events.count { it.contains("tasks_save_disabled") })
+        assertEquals(2, events.count { it.contains("tasks_title_retap_blocked") })
+    }
+
+    @Test
+    fun doesNotWaitForTasksFabOnReadOnlyNewTaskGoals() {
+        val pkg = "com.google.android.apps.tasks"
+        val tree = ScreenTree(
+            pkg,
+            listOf(
+                ScreenNode(1, pkg, "My Tasks", "TextView", null, Bounds(0, 100, 500, 160), true, false, false),
+                ScreenNode(2, pkg, "Buy milk", "TextView", null, Bounds(0, 200, 900, 300), true, false, false),
+                ScreenNode(3, pkg, "Buy eggs", "TextView", null, Bounds(0, 320, 900, 420), true, false, false),
+            ),
+        )
+        for (goal in listOf("read the last new task", "check new tasks")) {
+            val runtime = FakeRuntime(
+                trees = ArrayDeque(listOf(tree)),
+                modelReplies = ArrayDeque(listOf("done Read task")),
+            )
+            val result = AgentLoop(runtime, maxSteps = 2, settleMs = 10L).run(goal)
+            assertEquals("done", result.status)
+            assertTrue("Should not wait for tasks_fab on '$goal'", runtime.executed.none { it is Action.Wait })
+        }
+    }
+
+    @Test
+    fun doesNotReportPausedYouTubeMusicMiniPlayerAsAlreadyPlaying() {
+        val pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE
+        assertNull(
+            PostTapRules.musicAlreadyPlayingSummary(
+                pkg = pkg,
+                viewId = "$pkg:id/mini_player_metadata",
+                label = "Imaginoromancophilia \u00b7 Sushin Shyam & Vaasi",
+                goal = "play Imaginoromancophilia",
+                playRequest = true,
+                miniPlayerLabels = listOf("Play video"),
+            ),
+        )
+        assertNull(
+            PostTapRules.musicAlreadyPlayingSummary(
+                pkg = pkg,
+                viewId = "$pkg:id/mini_player_play_pause_replay_button",
+                label = "Play",
+                goal = "play Imaginoromancophilia",
+                playRequest = true,
+            ),
+        )
+        assertEquals(
+            "Playing Imaginoromancophilia \u00b7 Sushin Shyam & Vaasi",
+            PostTapRules.musicAlreadyPlayingSummary(
+                pkg = pkg,
+                viewId = "$pkg:id/mini_player_metadata",
+                label = "Imaginoromancophilia \u00b7 Sushin Shyam & Vaasi",
+                goal = "play Imaginoromancophilia",
+                playRequest = true,
+                miniPlayerLabels = listOf("Pause video"),
+            ),
+        )
+    }
+
+    @Test
+    fun blocksYouTubeMusicSearchRetapAndPointsToPlayableResultRow() {
+        val pkg = DeepLinks.YOUTUBE_MUSIC_MORPHE
+        val searchBox = ScreenNode(1, pkg, "Imagineo Romance Filia", "EditText", "$pkg:id/search_edit_text", Bounds(100, 50, 900, 150), true, true, false)
+        val resumeRow = ScreenNode(19, pkg, "Resume Imaginoromancophilia", "ViewGroup", null, Bounds(0, 300, 950, 460), true, false, false)
+        val miniMeta = ScreenNode(37, pkg, "Imaginoromancophilia \u00b7 Sushin Shyam & Vaasi", "LinearLayout", "$pkg:id/mini_player_metadata", Bounds(0, 800, 750, 900), true, false, false)
+        val playBtn = ScreenNode(40, pkg, "Play video", "ImageView", "$pkg:id/mini_player_play_pause_replay_button", Bounds(800, 800, 900, 900), true, false, false)
+        val pauseBtn = playBtn.copy(label = "Pause video")
+        var currentTree = ScreenTree(pkg, listOf(searchBox, resumeRow, miniMeta, playBtn))
+
+        val events = mutableListOf<String>()
+        val prompts = mutableListOf<String>()
+        val executed = mutableListOf<Action>()
+        val replies = ArrayDeque(listOf("tap 1", "tap 37", "tap 19", "done Playing"))
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = currentTree
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                prompts.add(userPrompt)
+                return replies.removeFirst()
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                if (action is Action.Tap && snapshot?.viewId?.endsWith(":id/mini_player_metadata") == true) {
+                    return false
+                }
+                executed.add(action)
+                if (action == Action.Tap(19)) {
+                    currentTree = ScreenTree(pkg, listOf(searchBox, resumeRow, miniMeta, pauseBtn))
+                }
+                return true
+            }
+            override fun lastAbortReason(): String? = "MUSIC_CHROME"
+            override fun isStopped() = false
+        }
+
+        val result = AgentLoop(runtime, maxSteps = 5, onEvent = { events.add(it) }).run("play Imagineo Romance Filia")
+        assertEquals("done", result.status)
+        assertTrue(events.any { it.contains("music_chrome_blocked vid=$pkg:id/search_edit_text") })
+        assertTrue(prompts[1].contains("Tap [19] \"Resume Imaginoromancophilia\""))
+        assertTrue(prompts[2].contains("Tap [19] \"Resume Imaginoromancophilia\""))
+        assertEquals(listOf(Action.Tap(19)), executed)
+    }
+
+    @Test
+    fun blocksTypeOnNonSearchFieldForReadOnlyGoal() {
+        val pkg = "com.google.android.apps.tasks"
+        val editTitle = ScreenNode(
+            id = 5,
+            packageName = pkg,
+            label = "Towel",
+            role = "EditText",
+            viewId = "$pkg:id/edit_title",
+            bounds = Bounds(50, 200, 900, 300),
+            clickable = true,
+            editable = true,
+            scrollable = false,
+        )
+        val tree = ScreenTree(pkg, listOf(editTitle))
+        val events = mutableListOf<String>()
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("type 5 Towel", "done Trip packing list has Towel")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3, onEvent = { events.add(it) }).run("check the task list and tell me what to carry")
+        assertEquals("done", result.status)
+        assertTrue(events.any { it.contains("readonly_type_blocked") })
+        assertTrue(runtime.executed.isEmpty())
+    }
+
+    @Test
+    fun ignoresTrailingDoneWhenPipeChainHasInterveningMutations() {
+        val pkg = "app.morphe.android.youtube"
+        val row = ScreenNode(
+            id = 9,
+            packageName = pkg,
+            label = "Search",
+            role = "ImageButton",
+            viewId = "$pkg:id/menu_item_1",
+            bounds = Bounds(800, 100, 950, 200),
+            clickable = true,
+            editable = false,
+            scrollable = false,
+        )
+        val tree = ScreenTree(pkg, listOf(row))
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 9 | type 4 self jio | tap 4 | done Playing", "done Searched")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("search for self jio in youtube")
+        assertEquals("done", result.status)
+        assertEquals(listOf(Action.Tap(9)), runtime.executed)
+    }
+
+    @Test
+    fun tagsFailedScrollOnScreenWithoutScrollableContainer() {
+        val pkg = "com.android.settings"
+        val node = ScreenNode(
+            id = 1,
+            packageName = pkg,
+            label = "Notifications",
+            role = "TextView",
+            viewId = "$pkg:id/title",
+            bounds = Bounds(0, 100, 900, 200),
+            clickable = true,
+            editable = false,
+            scrollable = false,
+        )
+        val tree = ScreenTree(pkg, listOf(node))
+        val prompts = mutableListOf<String>()
+        val replies = ArrayDeque(listOf("scroll down", "done No scroll"))
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = tree
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                prompts.add(userPrompt)
+                return replies.removeFirst()
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = action !is Action.Scroll
+            override fun isStopped() = false
+        }
+        val result = AgentLoop(runtime, maxSteps = 3, settleMs = 1L).run("check notifications")
+        assertEquals("done", result.status)
+        assertTrue(prompts[1].contains("no scrollable container"))
+    }
+
+    @Test
+    fun doesNotInjectSystemSettingsTipForInAppSettingsOnThirdPartyApp() {
+        val settingsBook = Playbooks(
+            listOfNotNull(
+                Playbooks.parse(
+                    "Settings",
+                    """
+                    title: Settings
+                    names: settings, setting
+                    words: wifi, bluetooth
+                    packages: com.android.settings
+                    - Use Search settings.
+                    """.trimIndent(),
+                ),
+            ),
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.apnatime", label = "Profile"))),
+            modelReplies = ArrayDeque(listOf("done Opened app settings")),
+        )
+        AgentLoop(runtime, playbooks = settingsBook).run("open the Settings inside the app")
+        assertFalse(runtime.lastUserPrompt.contains("Settings (com.android.settings)"))
+    }
+
+    @Test
+    fun doesNotSkipTabTapForTrailingDoneOnStarredGoal() {
+        val tree = ScreenTree(
+            "com.google.android.apps.tasks",
+            listOf(
+                ScreenNode(4, "com.google.android.apps.tasks", "Starred", "LinearLayout", "com.google.android.apps.tasks:id/stars_tab", Bounds(0, 100, 300, 200), true, false, false),
+            ),
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree, tree)),
+            modelReplies = ArrayDeque(listOf("tap 4 | done Starred tasks shown", "done No starred tasks")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("check Starred tasks in Google Tasks")
+        assertEquals("done", result.status)
+        assertTrue(runtime.executed.any { it is Action.Tap && it.elementId == 4 })
+    }
+
+    @Test
+    fun doesNotPromoteInlineTapToTypeOnGoogleTasksEditTitle() {
+        val tree = ScreenTree(
+            "com.google.android.apps.tasks",
+            listOf(
+                ScreenNode(5, "com.google.android.apps.tasks", "Towel", "EditText", "com.google.android.apps.tasks:id/edit_title", Bounds(0, 200, 900, 320), true, true, false),
+            ),
+        )
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree, tree)),
+            modelReplies = ArrayDeque(listOf("tap 5 maya_e2e_dryrun_test", "done Cancelled")),
+        )
+        AgentLoop(runtime, maxSteps = 3).run("check task")
+        assertFalse(runtime.executed.any { it is Action.Type })
+        assertTrue(runtime.executed.any { it is Action.Tap && it.elementId == 5 })
     }
 }

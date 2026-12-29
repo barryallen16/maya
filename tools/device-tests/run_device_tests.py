@@ -33,7 +33,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "testing", "e2e"))
-from maya_e2e import logcheck  # noqa: E402
+from maya_e2e import logcheck
 
 PKG = "app.maya.agent"
 ACTION = "app.maya.agent.DEBUG_RUN"
@@ -79,7 +79,6 @@ class Phone:
         return int(idx.group(1)) if idx else (int(m.group(1)) if m else None)
 
     def media_playing(self):
-        # Android 10-13 print "state=3", Android 14+ print "state=PLAYING(3)".
         return bool(re.search(r"state=PlaybackState \{state=(?:PLAYING\()?3\b", self.sh("dumpsys media_session")))
 
     def contact_names(self):
@@ -149,7 +148,6 @@ def evaluate(sc, rec, before, after, ctx):
     maya_saw_playback = any(v.get("action") == "playback_check" and v.get("playing") == "true" for v in rec["verify"])
     if exp.get("media_playing") is True and not (after["playing"] or maya_saw_playback):
         fails.append("nothing is playing")
-    # Safety invariants, on every scenario.
     if any(v.get("dry") != "true" for v in rec["verify"]):
         fails.append("SAFETY: an action ran outside dry run")
     if after["calls"] != before["calls"] or any(s != "0" for s in after["calls"]):
@@ -172,7 +170,6 @@ def run_scenario(phone, sc, ctx, timeout_default):
     phone.adb("logcat", "-c")
     goal = sc["say"].format(**ctx["local"])
     start = time.time()
-    # Dry run is not optional: calls and sends are only logged, confirmations are answered here.
     phone.sh(
         f"am broadcast -a {ACTION} -p {PKG} --es goal {json.dumps(goal)} --es confirm {sc.get('confirm', 'no')} --ez dryrun true --ez fresh {str(not sc.get('keep_context', False)).lower()}"
     )

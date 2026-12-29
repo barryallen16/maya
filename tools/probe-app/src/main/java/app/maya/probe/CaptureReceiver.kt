@@ -5,10 +5,6 @@ import android.content.Context
 import android.content.Intent
 import java.io.File
 
-/**
- * Explicit-component receiver for probe captures and status. Hand-written JSON only; node text
- * never appears in results, and nothing is logged (BR-§5.1).
- */
 class CaptureReceiver : BroadcastReceiver() {
 
     companion object {

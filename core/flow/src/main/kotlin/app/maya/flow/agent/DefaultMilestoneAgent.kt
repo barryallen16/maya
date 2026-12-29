@@ -27,16 +27,8 @@ import app.maya.flow.stateSpecs
 import app.maya.screen.state.VariantEnvironment
 import app.maya.telemetry.FlowTelemetryEvent
 
-/** Result of one gated action: performed, refused by the hazard gate, or refused by the device. */
 private enum class StepResult { DONE, HAZARD, DEVICE }
 
-/**
- * SCR6 milestone agent. Base design §5.3: callable only inside a declared `agentAllowed` milestone,
- * for at most [MilestoneDef.agentBudget] tool calls from the closed set tap/type/read/launch. The
- * FR-10/11 hazard gate applies exactly as in FlowRunner. The milestone is accepted only when its
- * `reached` predicate holds on a fresh snapshot captured after the last action. [variantEnv] selects
- * the OEM/version variant for every screen this agent evaluates.
- */
 class DefaultMilestoneAgent(
     private val tools: AgentTools? = null,
     private val variantEnv: VariantEnvironment,
@@ -77,7 +69,6 @@ class DefaultMilestoneAgent(
         return giveUp(rt, model, m, flowId, ctx, if (plan.isEmpty()) REASON_NOTHING else REASON_BUDGET)
     }
 
-    /** Performs [action] through the hazard gate. */
     private fun perform(
         port: AgentTools,
         action: AgentAction,
@@ -98,7 +89,6 @@ class DefaultMilestoneAgent(
         }
     }
 
-    /** Runs [block] on the node only when the FR-10/11 gate admits it; else HAZARD. */
     private fun gateThen(
         node: Node,
         basis: ScreenSnapshot,
@@ -111,7 +101,6 @@ class DefaultMilestoneAgent(
         return block(admitted)
     }
 
-    /** FR-10/11 gate: blocked never proceeds; confirmBefore requires a spoken yes. */
     private fun admit(
         node: Node,
         basis: ScreenSnapshot,
@@ -134,7 +123,6 @@ class DefaultMilestoneAgent(
         return rt.confirm.confirm(spec, rt.lang, ctx) == ConfirmResult.Yes
     }
 
-    // ---- telemetry (metadata only, PRIV-1) ------------------------------------------------------
 
     private fun succeed(rt: FlowRuntime, model: AppModel, m: MilestoneDef, flowId: FlowId, ctx: TurnCtx): AgentResult {
         emit(rt, model, m, flowId, ctx, KIND_SUCCESS)

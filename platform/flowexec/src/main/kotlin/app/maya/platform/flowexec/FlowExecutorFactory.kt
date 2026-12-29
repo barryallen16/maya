@@ -20,22 +20,21 @@ import app.maya.orchestrator.router.FlowPhraseIds
 import app.maya.policy.registry.CapabilityRegistry
 import app.maya.screen.state.VariantEnvironment
 
-/** Root rule-id prefix for UI flow executors (`flow.<modelId>.<flowId>`). */
 private const val FLOW_PREFIX = "flow."
 
-/**
- * Parses a `flow.<modelId>.<flowId>` rule id into its model/flow pair; null when the id is not a
- * flow id, has an empty side or carries a trailing `.` (the flow leg, not the capability row).
- */
+private val MODEL_ALIASES: Map<String, String> = mapOf(
+    "tasks" to "google_tasks",
+)
+
 fun parseFlowRuleId(id: ExecutorId): Pair<String, String>? {
     val rest = id.v.removePrefix(FLOW_PREFIX)
     if (rest == id.v || rest.isEmpty()) return null
     val dot = rest.indexOf('.')
     if (dot <= 0 || dot >= rest.length - 1) return null
-    return rest.substring(0, dot) to rest.substring(dot + 1)
+    val rawModel = rest.substring(0, dot)
+    return (MODEL_ALIASES[rawModel] ?: rawModel) to rest.substring(dot + 1)
 }
 
-/** Every `flow.*` executor id named by [capabilities], in capability order and deduplicated. */
 fun capabilityFlowIds(capabilities: CapabilityRegistry): List<ExecutorId> =
     capabilities.capabilities.asSequence()
         .flatMap { it.executors.asSequence() }
@@ -45,7 +44,6 @@ fun capabilityFlowIds(capabilities: CapabilityRegistry): List<ExecutorId> =
         .map { ExecutorId(it) }
         .toList()
 
-/** Ports the flow executor legs are wired with; [agent] is optional so the default agent is built. */
 data class FlowExecutorDeps(
     val registry: AppModelRegistry,
     val capabilities: CapabilityRegistry,
@@ -60,20 +58,11 @@ data class FlowExecutorDeps(
     val currentEpoch: (TurnCtx) -> Long,
 )
 
-/**
- * Result of wiring capability `flow.*` ids to flow legs. [executors] holds only ids whose model and
- * flow exist in [FlowExecutorDeps.registry]; [unresolved] lists capability ids with no matching
- * draft model/flow and is never turned into an invented leg.
- */
 data class FlowExecutors(
     val executors: Map<ExecutorId, FlowExecutor>,
     val unresolved: List<ExecutorId>,
 )
 
-/**
- * Builds the `flow.<model>.<flow>` legs named by [FlowExecutorDeps.capabilities]. Each leg is a
- * [DefaultFlowExecutor] over a shared [DefaultFlowRunner]; no outcome is claimed here.
- */
 fun flowExecutors(deps: FlowExecutorDeps): FlowExecutors {
     val runner = DefaultFlowRunner(deps.currentEpoch, deps.variantEnv)
     val mapped = LinkedHashMap<ExecutorId, FlowExecutor>()
@@ -102,6 +91,5 @@ fun flowExecutors(deps: FlowExecutorDeps): FlowExecutors {
     return FlowExecutors(mapped, unresolved)
 }
 
-/** Convenience lookup over [flowExecutors]; null when [id] has no draft model/flow. */
 fun flowExecutorFor(id: ExecutorId, deps: FlowExecutorDeps): FlowExecutor? =
     flowExecutors(deps).executors[id]

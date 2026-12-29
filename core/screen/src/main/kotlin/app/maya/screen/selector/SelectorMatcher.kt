@@ -6,19 +6,6 @@ import app.maya.contracts.Rect
 import app.maya.contracts.ScreenSnapshot
 import app.maya.contracts.WindowInfo
 
-/**
- * Evaluates parsed selectors against a [ScreenSnapshot].
- *
- * - `@name` references and `within:@name` resolve through `resolve`; unresolved references match nothing.
- * - `nth:<k>` is zero-based and `last` is the final match in document order (`drawOrder`, ties keep
- *   snapshot order).
- * - After matching, a parent/child pair carrying the same id or normalised label collapses to the
- *   clickable one (deepest clickable when both are clickable, deepest node when neither is), so the
- *   row counts once for `findUnique` and for `findAll`.
- * - All parent walks use a visited set capped at 64 hops.
- * - `visible` requires non-empty bounds, no zero-bounds ancestor, no higher-layer window covering the
- *   node centre, and no later-drawn unrelated node in the same window covering the centre.
- */
 object SelectorMatcher {
     fun findAll(
         snapshot: ScreenSnapshot,
@@ -220,7 +207,6 @@ private fun isVisible(ctx: MatchContext, node: Node): Boolean {
 
 private fun coversScreen(ctx: MatchContext, node: Node): Double {
     if (!node.bounds.isVisible) return 0.0
-    // Screen rect is (0,0) to the max right/bottom extent across snapshot nodes.
     val screenR = ctx.snapshot.nodes.maxOfOrNull { it.bounds.r } ?: 0
     val screenB = ctx.snapshot.nodes.maxOfOrNull { it.bounds.b } ?: 0
     val screenArea = screenR.toLong() * screenB.toLong()

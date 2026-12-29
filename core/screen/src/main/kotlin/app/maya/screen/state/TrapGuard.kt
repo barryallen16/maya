@@ -5,7 +5,6 @@ import app.maya.screen.selector.SelectorMatcher
 import app.maya.screen.selector.SelectorParser
 import app.maya.screen.snapshot.SnapshotNormaliser
 
-/** Trap marker: a popup or dialog that is dismissed before a step runs. Base design §5.2. */
 data class TrapSpec(
     val id: String,
     val match: String,
@@ -16,28 +15,17 @@ data class TrapSpec(
     val onlyWhenSlot: Map<String, String> = emptyMap(),
 )
 
-/** Outcome of evaluating one trap against a snapshot. Base design §5.3 FR-5. */
 sealed interface TrapDecision {
-    /** The trap fires: dismiss with its [target] tap or BACK. */
     data object Fire : TrapDecision
 
-    /** The trap is skipped for the named reason, e.g. `forbidWhen`, a slot guard or `maxFires`. */
     data class Skip(val reason: String) : TrapDecision
 
-    /** The trap marker is a payment sheet: never dismissed, ask the user instead. */
     data class NeverDismiss(val byPaymentSheet: Boolean = true) : TrapDecision
 }
 
-/**
- * Evaluates trap guards per FR-5: traps never fire when `forbidWhen` matches (as a selector, or
- * when the snapshot's state id equals it), or an `onlyWhenSlot` requirement fails, and the built-in
- * `isPaymentSheet` ("Pay ₹N" plus ≥ 2 UPI labels) is always [TrapDecision.NeverDismiss].
- */
 object TrapGuard {
-    /** Maximum trap fires per flow. Base design §5.3 FR-5. */
     const val MAX_FIRES = 3
 
-    /** Sum of lenient `Pay ₹N` mentions across a node's text, desc and label. */
     fun evaluate(
         snapshot: ScreenSnapshot,
         trap: TrapSpec,
@@ -56,7 +44,6 @@ object TrapGuard {
         return TrapDecision.Fire
     }
 
-    /** `forbidWhen` is a state id or a selector (`@name` or raw); a state id never parses as a selector. */
     private fun forbids(snapshot: ScreenSnapshot, trap: TrapSpec, stateId: String?, resolve: (String) -> String?): Boolean {
         val raw = trap.forbidWhen ?: return false
         if (raw.trim() == stateId) return true
@@ -70,7 +57,6 @@ object TrapGuard {
             null
         }
 
-    /** True when the snapshot shows a payment sheet: one "Pay ₹N" amount plus ≥ 2 UPI labels. */
     fun isPaymentSheet(snapshot: ScreenSnapshot): Boolean {
         var payLabel = false
         var upiLabels = 0

@@ -71,7 +71,6 @@ class RawLogReplayTest {
         )
         assertEquals(FlowAction.CancelAndReset, cancelInAsk)
 
-        // The planner hands a message with no person to the flow as a draft waiting for its recipient.
         val missingRecipient = ConversationFlow.reduce(
             FlowState.DraftingMessage(contact = null, draft = "Veettukku vandhuttana?", app = "whatsapp"),
             "Veettukku vandhuttanaannu kelu.",

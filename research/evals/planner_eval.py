@@ -108,7 +108,7 @@ def parse(raw, ncontacts, cmd=""):
                 return j, f"bad contact {st.get('contact')}"
             st["contact"] = c
         if t == "global" and st.get("action") in ("home", "back") and any(x["tool"] in OPENS for x in steps):
-            continue  # app drops a stray home/back after a step that opened a screen
+            continue
         if t == "whatsapp_message" and whole(st.get("text", ""), CMD[0]):
             st = {"tool": "ask", "question": "(repaired) message text?"}
             t = "ask"
@@ -130,7 +130,6 @@ def fmt(st):
     return t + (json.dumps(rest, ensure_ascii=False) if rest else "")
 
 
-# (command, expectation(fn over steps list) -> bool, note, kwargs)
 def first(tool, **kv):
     def f(steps):
         if not steps or steps[0]["tool"] != tool:
@@ -198,7 +197,6 @@ CASES = [
 ]
 
 
-# ---------- generated breadth: hundreds of everyday commands ----------
 IDX = {n: i + 1 for i, n in enumerate(CONTACTS)}
 PKG = {l.lower(): p for l, p in APPS}
 
@@ -295,7 +293,7 @@ CASES = CASES + GEN
 
 
 def run(case):
-    time.sleep(0.8)  # stay well under the key's rate limit
+    time.sleep(0.8)
     cmd, check, kw = case
     contacts = kw.get("contacts")
     up = user_prompt(cmd, previous=kw.get("previous"), contacts=contacts)

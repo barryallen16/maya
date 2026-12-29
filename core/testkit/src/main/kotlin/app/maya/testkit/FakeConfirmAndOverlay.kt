@@ -9,7 +9,6 @@ import app.maya.contracts.Lang
 import app.maya.contracts.OverlayPort
 import app.maya.contracts.TurnCtx
 
-/** Records confirm calls and returns scripted results in order, else [defaultResult]. */
 class FakeConfirmPort(vararg results: ConfirmResult) : ConfirmPort {
     private val queue = ArrayDeque(results.toList())
     var defaultResult: ConfirmResult = ConfirmResult.Yes
@@ -23,7 +22,6 @@ class FakeConfirmPort(vararg results: ConfirmResult) : ConfirmPort {
     }
 }
 
-/** Records overlay calls: shown cards, pill states, hide events and action hide durations. */
 class FakeOverlayPort : OverlayPort {
     val shownCards = mutableListOf<ConfirmCard>()
     var hideCardCount = 0

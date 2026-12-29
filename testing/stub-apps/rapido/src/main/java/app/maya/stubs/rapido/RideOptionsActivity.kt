@@ -27,14 +27,6 @@ import app.maya.stubs.core.Vehicle
 import app.maya.stubs.core.struck
 import com.rapido.passenger.R
 
-/**
- * Ride options, laid out like the Play Store listing's ride-selection screenshot: a map with the
- * pickup and drop chips, then Bike, Bike Lite, Auto, Cab Economy and Cab Premium. Each row is a
- * clickable container with separate texts (name, seats, badge, "2 min away • Drop 6:42 pm", fare
- * and a struck-through fare); the list shows about three and a half rows, so the last ones need a
- * scroll. Below it are the payment picker ("Cash ›") and "Offers ›", and the book button
- * (#fe_book_now_btn, described "Double tap to book", text "Book Bike" / "Book Cab").
- */
 class RideOptionsActivity : StubActivity() {
     private lateinit var pickup: RidePlace
     private lateinit var drop: RidePlace
@@ -103,10 +95,8 @@ class RideOptionsActivity : StubActivity() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { setMargins(0, Ui.dp(this@RideOptionsActivity, 16), Ui.dp(this@RideOptionsActivity, 12), 0) })
         map.addView(chip(drop.name, RED_DOT, R.id.trip_drop) { editTrip("drop") },
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { setMargins(Ui.dp(this@RideOptionsActivity, 24), 0, 0, 0) })
-        // The recentre button carries no label, as in the real app's map.
         map.addView(Ui.iconButton(this, android.R.drawable.ic_menu_mylocation, null, R.id.my_location) { record("recenter") },
             FrameLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44), Gravity.BOTTOM or Gravity.END))
-        // The map takes the spare height, as in the app; the sheet below keeps a fixed size.
         root.addView(map, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         if (surge) {
@@ -128,7 +118,6 @@ class RideOptionsActivity : StubActivity() {
             id = R.id.ride_options
             visibility = View.GONE
         }
-        // About three and a half rows, like the sheet in the screenshot: the last rows need a scroll.
         root.addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 270)))
         note = pad(Ui.text(this, "Cash is not accepted for Cab rides. Pay with UPI or Rapido Wallet.", 13f, color = Color.rgb(190, 90, 0), id = R.id.payment_note), this).apply {
             visibility = View.GONE
@@ -153,7 +142,6 @@ class RideOptionsActivity : StubActivity() {
         setContentView(root)
     }
 
-    /** A map chip: a dot and the place name, cut to one line, as "Centro Mall, Hu… ›" in the screenshot. */
     private fun chip(name: String, color: Int, id: Int, onClick: () -> Unit): LinearLayout = Ui.rowLayout(this).apply {
         this.id = id
         isClickable = true
@@ -201,7 +189,6 @@ class RideOptionsActivity : StubActivity() {
         updateBottom()
     }
 
-    /** One option: a clickable container whose texts are separate children, as in the real app. */
     private fun rideRow(q: RideQuote): View {
         val v = q.vehicle
         val sel = v == selected
@@ -256,7 +243,6 @@ class RideOptionsActivity : StubActivity() {
         updateBottom()
     }
 
-    /** With cash blocked for cabs, choosing a cab while paying cash switches the payment to UPI. */
     private fun applyCashRule() {
         val blocked = cabCashBlocked && selected.isCab
         if (blocked && Rides.payment(this) == Payment.CASH) {
@@ -272,7 +258,6 @@ class RideOptionsActivity : StubActivity() {
         offersText.text = Rides.coupon?.let { "$it applied" } ?: "Offers"
     }
 
-    // ---- payment --------------------------------------------------------------------------
 
     private fun openPayment() {
         val current = Rides.payment(this)
@@ -302,7 +287,6 @@ class RideOptionsActivity : StubActivity() {
                     if (m != Payment.WALLET) addView(Ui.text(this@RideOptionsActivity, if (blocked) "Cash is not accepted for Cab rides" else m.subtitle, 13f, color = Color.DKGRAY))
                 })
                 if (m == Payment.WALLET) addView(Ui.text(this@RideOptionsActivity, m.subtitle, 15f, bold = true))
-                // The selection mark is a plain image with no label, so only its look tells which is chosen.
                 addView(ImageView(this@RideOptionsActivity).apply {
                     setImageResource(if (m == current) android.R.drawable.radiobutton_on_background else android.R.drawable.radiobutton_off_background)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -320,7 +304,6 @@ class RideOptionsActivity : StubActivity() {
         d.show()
     }
 
-    // ---- offers ---------------------------------------------------------------------------
 
     private fun openOffers() {
         record("offers_opened", "applied" to Rides.coupon)
@@ -386,7 +369,6 @@ class RideOptionsActivity : StubActivity() {
         updateBottom()
     }
 
-    // ---- booking --------------------------------------------------------------------------
 
     private fun editTrip(focus: String) {
         startActivity(

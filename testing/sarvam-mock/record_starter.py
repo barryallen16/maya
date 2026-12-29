@@ -27,8 +27,6 @@ _spec = importlib.util.spec_from_file_location("sarvam_mock", os.path.join(HERE,
 mock = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mock)
 
-# Request shapes copied from the app: SarvamClient.synthesize/transcribe/chat, StreamingTts.buildPayload,
-# StreamingStt.realtimeUrl and MayaService (FIXED_PHRASES, WAKE_CUE_TEXT, CONFIRM_TTS_PACE, PLAN_MAX_TOKENS).
 TTS_MODEL, SPEAKER, TTS_LANGUAGE = "bulbul:v4-flash", "gokul_ta_narration", "ta-IN"
 FIXED_PHRASES = [
     ("no_audio", "கேக்கல, திரும்ப சொல்லுங்க."), ("no_hear", "புரியல, திரும்ப சொல்லுங்க."),
@@ -56,7 +54,7 @@ class Client:
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=120)
         headers = {"Content-Type": content_type} if body else {}
         if key:
-            headers["api-subscription-key"] = "sarvam-mock"  # the mock adds the real key upstream
+            headers["api-subscription-key"] = "sarvam-mock"
         if label:
             headers["X-Mock-Label"] = label
         conn.request(method, path, body=body or None, headers=headers)
@@ -228,7 +226,7 @@ def main():
                         "reasoning_effort": "none", "response_format": {"type": "json_object"},
                         "messages": [{"role": "system", "content": r["system"]}, {"role": "user", "content": r["user"]}]}
                 status, data = client.post_json("/v2/chat/completions", body, "plan " + r["id"])
-                if status == 400:  # SarvamClient.chat retries JSON mode without response_format
+                if status == 400:
                     body.pop("response_format")
                     status, data = client.post_json("/v2/chat/completions", body, "plan " + r["id"] + " plain")
                 print("    tools=%s" % (plan_tools(data) if status == 200 else "-"))

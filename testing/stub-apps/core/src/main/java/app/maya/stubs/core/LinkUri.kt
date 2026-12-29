@@ -2,30 +2,18 @@ package app.maya.stubs.core
 
 import java.io.ByteArrayOutputStream
 
-/**
- * A lenient URI split into the parts the stubs need. android.net.Uri is unavailable in JVM unit
- * tests and java.net.URI rejects the unencoded text other callers may send, so this parser never
- * throws. It handles hierarchical links (`https://host/path?query`) and opaque ones
- * (`google.navigation:q=...`, `geo:0,0?q=...`, `spotify:search:...`).
- */
 class LinkUri private constructor(
     val raw: String,
-    /** Lower case, or "" when the text has no scheme. */
     val scheme: String,
-    /** Lower case host without port or user info; "" for opaque links. */
     val host: String,
-    /** The path still percent-encoded ("" when absent). For opaque links, the part before '?'. */
     val rawPath: String,
-    /** The query string without '?', still encoded, or null. */
     val rawQuery: String?,
 ) {
     val isOpaque: Boolean get() = host.isEmpty() && !raw.substringAfter(':', "").startsWith("//")
 
-    /** Decoded path segments, empty ones dropped. */
     val pathSegments: List<String>
         get() = rawPath.split('/').filter { it.isNotEmpty() }.map { decode(it, plusAsSpace = false) }
 
-    /** The first value of [name] in the query, decoded ('+' as space, as android.net.Uri does). */
     fun query(name: String): String? = queryPairs().firstOrNull { it.first == name }?.second
 
     fun queryPairs(): List<Pair<String, String>> = parseQuery(rawQuery)
@@ -47,7 +35,6 @@ class LinkUri private constructor(
                 val pathAndQuery = afterSlashes.substring(authorityEnd)
                 return LinkUri(raw, scheme, host, pathAndQuery.substringBefore('?'), pathAndQuery.substringAfter('?', "").takeIf { '?' in pathAndQuery })
             }
-            // Opaque: "q=Chennai&mode=d" for google.navigation, "0,0?q=..." for geo.
             val q = rest.indexOf('?')
             return if (q >= 0) {
                 LinkUri(raw, scheme, "", rest.substring(0, q), rest.substring(q + 1))
@@ -68,7 +55,6 @@ class LinkUri private constructor(
             }
         }
 
-        /** Percent-decodes UTF-8. Malformed escapes are kept as written instead of failing. */
         fun decode(text: String, plusAsSpace: Boolean): String {
             if ('%' !in text && !(plusAsSpace && '+' in text)) return text
             val out = ByteArrayOutputStream(text.length)
@@ -82,7 +68,6 @@ class LinkUri private constructor(
                     out.write(' '.code)
                     i++
                 } else if (Character.isHighSurrogate(c) && i + 1 < text.length) {
-                    // Keep surrogate pairs together so emoji survive.
                     out.write(text.substring(i, i + 2).toByteArray(Charsets.UTF_8))
                     i += 2
                 } else {

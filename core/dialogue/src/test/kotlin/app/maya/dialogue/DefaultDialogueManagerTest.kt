@@ -40,7 +40,6 @@ class DefaultDialogueManagerTest {
 
     @Test
     fun pendingExpiresAfterThreeMinutesIdle() {
-        // DLG-5: pending expires after 3 min idle, so an old Ask does not leak into a later turn.
         val pending = PendingQuestion(
             forIntent = IntentId.MESSAGE_SEND,
             slot = Slot.CONTENT,
@@ -57,7 +56,6 @@ class DefaultDialogueManagerTest {
 
     @Test
     fun pendingSurvivesWithinThreeMinutesIdle() {
-        // A short gap keeps the pending question so the next utterance answers it (DLG-5).
         val pending = PendingQuestion(
             forIntent = IntentId.MESSAGE_SEND,
             slot = Slot.CONTENT,
@@ -76,7 +74,6 @@ class DefaultDialogueManagerTest {
 
     @Test
     fun expiredPendingDoesNotLeakIntoNextUtterance() {
-        // A Long move: the Ask is cleared and a fresh utterance is read as an ordinary command.
         val pending = PendingQuestion(
             forIntent = IntentId.MESSAGE_SEND,
             slot = Slot.RECIPIENT,

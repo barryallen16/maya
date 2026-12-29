@@ -8,14 +8,7 @@ import app.maya.contracts.Utterance
 import app.maya.contracts.Word
 import app.maya.text.ScriptDetector
 
-/**
- * Builds the contracts [Utterance] from a legacy `runTurn` string. The [Utterance.text] is kept
- * exactly as received (never translated); script is detected with `:core:text`'s ScriptDetector.
- * Word offsets are whitespace-split best effort: the rebuild path needs them for span validation,
- * not for acoustics, so a koSpeech timestamp is not available here.
- */
 object RebuildUtterance {
-    /** Builds an utterance; [quality] is a neutral placeholder because legacy has no audio metrics. */
     fun build(text: String, lang: Lang, source: UttSource): Utterance {
         val detected = ScriptDetector.detect(text)
         return Utterance(

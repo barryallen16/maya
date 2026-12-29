@@ -1,6 +1,5 @@
 package app.maya.buildlogic.codegen
 
-/** Minimal JSON tree used by the deterministic contract codegen. */
 internal sealed interface CodegenJson {
     data class Obj(val values: Map<String, CodegenJson>) : CodegenJson
     data class Arr(val values: List<CodegenJson>) : CodegenJson

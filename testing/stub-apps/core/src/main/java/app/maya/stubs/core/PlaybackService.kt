@@ -18,15 +18,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 
-/**
- * Real media playback of silence: a MediaSession in PLAYING state plus an AudioTrack writing
- * zeros on the music stream, so `dumpsys media_session` shows PLAYING, AudioManager.isMusicActive
- * is true and media keys (Maya's "pause", "next") reach this app as they would the real one.
- * It runs as a mediaPlayback foreground service so playback survives the screen being covered.
- * It never requests audio focus, so other audio never pauses it.
- *
- * Apps that use it declare it in their manifest with foregroundServiceType="mediaPlayback".
- */
 class PlaybackService : Service() {
     private var session: MediaSession? = null
     private var track: AudioTrack? = null
@@ -124,7 +115,6 @@ class PlaybackService : Service() {
         main.post { listeners.toList().forEach { it(state) } }
     }
 
-    /** Starts writing silence; false when this device has no audio output. */
     private fun startSilence(): Boolean {
         if (pumping) return true
         val t = track ?: runCatching {
@@ -141,9 +131,6 @@ class PlaybackService : Service() {
             t.play()
             pumping = true
             pump = Thread({
-                // 4096 bytes is about 23 ms of 44.1 kHz stereo PCM16. A write normally blocks for
-                // that long; without an audio device (emulator -no-audio) it may return at once,
-                // so pace the loop instead of spinning a CPU.
                 val zeros = ByteArray(4096)
                 while (pumping) {
                     val t0 = SystemClock.elapsedRealtime()
@@ -218,7 +205,6 @@ class PlaybackService : Service() {
             context.startService(Intent(context, PlaybackService::class.java).setAction(action))
         }
 
-        /** Main-thread callback on every state change; remove it in onDestroy. */
         fun addListener(l: (Int) -> Unit) { listeners.add(l) }
         fun removeListener(l: (Int) -> Unit) { listeners.remove(l) }
     }

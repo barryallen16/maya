@@ -6,17 +6,6 @@ import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
 
-/**
- * Serves [EventLog] records to the test runner over `adb shell content`, protected by DUMP so
- * only the shell and the system can use it:
- *
- *   adb shell content query  --uri content://com.whatsapp.stub.events/events
- *   adb shell content delete --uri content://com.whatsapp.stub.events/events
- *
- * Each row has `seq`, `type` and `json` (the whole record). `--where "type=sent"` (or
- * `type='sent'`) keeps one type; `--where "seq>3"` keeps later records. Anything else is ignored
- * and every row is returned.
- */
 class EventProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
@@ -35,7 +24,6 @@ class EventProvider : ContentProvider() {
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int =
         context?.let { EventLog.clear(it) } ?: 0
 
-    /** `content insert --uri .../events --bind type:s:note --bind note:s:"scenario 3"` adds a marker record. */
     override fun insert(uri: Uri, values: ContentValues?): Uri? {
         val ctx = context ?: return null
         val type = values?.getAsString("type")?.takeIf { it.isNotBlank() } ?: "marker"
@@ -53,7 +41,6 @@ class EventProvider : ContentProvider() {
     }
 }
 
-/** The small `--where` language the provider understands; pure Kotlin so it is unit tested. */
 data class EventFilter(val type: String?, val afterSeq: Long?) {
     fun matches(seq: Long, eventType: String): Boolean =
         (type == null || type == eventType) && (afterSeq == null || seq > afterSeq)
@@ -70,7 +57,6 @@ data class EventFilter(val type: String?, val afterSeq: Long?) {
             )
         }
 
-        /** Reads a top-level string or number field from a record written by [Json]. */
         fun field(json: String, name: String): String? {
             val m = Regex("\"" + Regex.escape(name) + "\":(\"((?:[^\"\\\\]|\\\\.)*)\"|-?[0-9][0-9.eE+-]*)").find(json) ?: return null
             return m.groupValues[2].ifEmpty { m.groupValues[1].trim('"') }

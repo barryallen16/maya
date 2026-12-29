@@ -1,7 +1,9 @@
 # Cloned voice for Maya: requirements and issues
 
-Status: notes for planning. No implementation plan is included in this file.
-Date: 2026-12-28.
+Status: partially shipped in commit `8448d99`.
+Shipped: encrypted `SecretStore` voice ID storage (R1-R3, R8, R16), Settings UI copy and controls (R4-R5, R20-R21), `/voices/clone/stream` plus REST fallback (R6-R7, R9, R19), automatic Bulbul fallback (R12-R13), and `clone_v2|$speaker` cache key isolation (R15/I10).
+Still open: unsupported-language guard (R11), 1,000-character chunking (R14/I5), clone pace control (I4/Q6), save-time key validation (Q4), and deleting old `maya_cue_*` WAVs when the voice ID changes (Q9).
+Date: 2026-12-28 (status updated 2026-12-30).
 Target completion context: Sarvam year-end hackathon ends 2026-12-30.
 
 ## What we are trying to do
@@ -299,5 +301,5 @@ A hardcoded demo voice would not fit the product decisions in this file.
 `REQUIREMENTS.md` section 2 item 5 tracks the female Tamil voice problem.
 `README.md` lists the spoken language and voice status.
 `DESIGN.md` sets the design tokens for any new settings UI.
-`ISSUES.md` records live device findings.
-`FINDINGS.md` records the end-to-end audit findings, including language handling issues L1.
+`audit/ISSUES.md` records live device findings.
+`audit/FINDINGS.md` records the end-to-end audit findings, including language handling issues L1.

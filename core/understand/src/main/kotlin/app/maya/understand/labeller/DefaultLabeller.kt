@@ -14,19 +14,6 @@ import app.maya.contracts.Understanding
 import app.maya.contracts.Utterance
 import app.maya.understand.cascade.CascadeConfig
 
-/**
- * Labeller tier of base design §4.2/§4.3: one [LlmPort] call per utterance, strict JSON parsed
- * into labels, an answer placeholder or the `UNSUPPORTED` escape hatch.
- *
- * Failure handling (§4.3): a malformed response is retried exactly once, then the turn yields
- * [LabellerOutput.Unclear] ("I didn't get that" is the caller's line); a `NETWORK`/`TIMEOUT`/
- * `RATE_LIMIT`/`SERVER`/`CANCELLED` call yields [LabellerOutput.Unavailable] so offline rules and
- * the router still work. Nothing is thrown out of the labeller, and no error carries utterance or
- * model text (PRIV-1): a failure is only a closed [LlmErrorKind] name.
- *
- * `confidence` below [CascadeConfig.labellerConfidence] (default 0.6, §4.2) abstains per intent so
- * the cascade can Ask for the intent. The labeller never speaks and never reaches an executor.
- */
 class DefaultLabeller(
     private val llm: LlmPort,
     private val promptCtx: LabellerContext = LabellerContext(),
@@ -34,7 +21,6 @@ class DefaultLabeller(
 ) : UnderstandTier {
     override val source: LabelSource = LabelSource.LABELLER
 
-    /** Contract tier entry point; never throws. */
     override fun label(u: Utterance, d: DialogueState, ctx: TurnCtx): TierResult =
         when (val out = labelOutput(u, d, ctx)) {
             is LabellerOutput.Labels -> {
@@ -48,16 +34,13 @@ class DefaultLabeller(
             -> TierResult.Abstain
         }
 
-    /** Full labeller result for a caller that owns the speech and the refusal lines. Never throws. */
     fun labelOutput(u: Utterance, d: DialogueState, ctx: TurnCtx): LabellerOutput =
         try {
             run(u, d, ctx)
         } catch (e: Throwable) {
-            // The labeller is a boundary: an unexpected throw counts as an unavailable call.
             LabellerOutput.Unavailable(LlmErrorKind.SERVER)
         }
 
-    /** One call, one BAD_JSON retry, closed answers. */
     private fun run(u: Utterance, d: DialogueState, ctx: TurnCtx): LabellerOutput {
         val parts = LabellerPrompt.build(u, d, promptCtx)
         val request = LlmRequest(
@@ -85,24 +68,19 @@ class DefaultLabeller(
         }
 
     companion object {
-        /** §4.3 `max_tokens` for the labeller request. */
         const val MAX_TOKENS: Int = 350
 
-        /** §4.3 model id; kept out of Maya-owned identifiers (ARCH-7) and reported as a gap. */
         const val MODEL: String = "sarvam-105b-conversations"
 
-        /** §4.3 request knobs that [LlmRequest] does not carry; reported as a gap. */
         const val TEMPERATURE: Double = 0.0
         const val REASONING: Boolean = false
     }
 }
 
-/** Convenience: the [Understanding] of a labeller result, for callers outside the cascade. */
 fun LabellerOutput.asUnderstanding(): Understanding = when (this) {
     is LabellerOutput.Labels -> Understanding.Labels(items)
     is LabellerOutput.Answer -> Understanding.Answer(text, lang)
     LabellerOutput.Unsupported -> Understanding.Unsupported
     is LabellerOutput.Unavailable -> Understanding.LabellerUnavailable(kind)
-    // No-labels understanding: the caller speaks the "I didn't get that" line for an empty list.
     LabellerOutput.Unclear -> Understanding.Labels(emptyList())
 }

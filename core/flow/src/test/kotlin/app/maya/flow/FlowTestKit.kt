@@ -33,7 +33,6 @@ import app.maya.screen.state.FingerprintHasher
 import app.maya.telemetry.FlowTelemetryEvent
 import app.maya.telemetry.TelemetryEmitter
 
-/** Fake [ScreenPort]: replays snapshots in order and records every action. */
 class FakeScreen(var snapshots: MutableList<ScreenSnapshot>) : ScreenPort {
     val actions: MutableList<UiAction> = mutableListOf()
     var index = 0
@@ -76,7 +75,6 @@ class FakeScreen(var snapshots: MutableList<ScreenSnapshot>) : ScreenPort {
     override fun screenshot(ctx: TurnCtx): ByteArray? = null
 }
 
-/** Fake confirmation port returning a fixed result and counting calls. */
 class FakeConfirm(var result: ConfirmResult = ConfirmResult.Yes) : ConfirmPort {
     var calls: Int = 0
         private set
@@ -87,7 +85,6 @@ class FakeConfirm(var result: ConfirmResult = ConfirmResult.Yes) : ConfirmPort {
     }
 }
 
-/** Fake telemetry sink, validated by the contracts event registry. */
 class FakeTelemetry : Telemetry {
     private val emitter = TelemetryEmitter(this)
     val events: MutableList<TelemetryEvent> = mutableListOf()
@@ -100,7 +97,6 @@ class FakeTelemetry : Telemetry {
     fun names(): List<String> = events.mapNotNull { (it as? FlowTelemetryEvent)?.event }
 }
 
-/** Fake account prefs port holding one mutable snapshot. */
 class FakePrefs(var data: AccountPrefsData = AccountPrefsData()) : AccountPrefsPort {
     override fun get(): AccountPrefsData = data
 
@@ -109,14 +105,12 @@ class FakePrefs(var data: AccountPrefsData = AccountPrefsData()) : AccountPrefsP
     }
 }
 
-/** Minimal clock; the flow runner never sleeps on it. */
 object FakeClock : Clock {
     override fun nowMs(): Long = 0L
 
     override fun elapsedMs(): Long = 0L
 }
 
-/** Cancel token driven by [cancelled]. */
 class FakeCancel(var cancelled: Boolean = false) : CancelToken {
     override val isCancelled: Boolean get() = cancelled
 
@@ -125,11 +119,9 @@ class FakeCancel(var cancelled: Boolean = false) : CancelToken {
     }
 }
 
-/** Builds a [TurnCtx] for tests. */
 fun turnCtx(cancel: FakeCancel = FakeCancel(), epoch: Long = 1L): TurnCtx =
     TurnCtx(TurnId(1L), epoch, cancel, FakeClock)
 
-/** Snapshot builders matching the contracts shapes. */
 object Snapshots {
     val flags = NodeFlags(
         clickable = false, longClickable = false, editable = false, scrollable = false,
@@ -197,7 +189,6 @@ object Snapshots {
     }
 }
 
-/** Test model builder: one selector set, one state set and caller-supplied traps/hazards/flows. */
 object Models {
     fun build(
         traps: String = "[]",
@@ -259,7 +250,6 @@ object Models {
     )
 }
 
-/** Runtime fixture with defaults for the fakes the runner needs. */
 class FlowRuntimeFixture(
     override val screen: FakeScreen,
     override val confirm: FakeConfirm = FakeConfirm(),
@@ -270,7 +260,6 @@ class FlowRuntimeFixture(
     override val lang: Lang = Lang.EN
 }
 
-/** Home snapshot: the `home` state marker. */
 fun homeSnapshot(): ScreenSnapshot = Snapshots.snapshot(
     listOf(Snapshots.node(0, viewId = "home_bar", bounds = Rect(0, 0, 300, 60))),
 )

@@ -8,12 +8,6 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicReference
 
-/**
- * Production transport over `java.net.HttpURLConnection`: no new dependency and no `android.*`.
- * Cancellation and timeouts are reported on the reply, never thrown, so the client owns the mapping.
- * The blocking connect/write/read runs on a daemon worker while the caller polls the cancel token,
- * so a cancel disconnects an in-flight socket instead of waiting for the read timeout.
- */
 class JdkHttpTransport(private val pollMs: Long = CANCEL_POLL_MS) : HttpTransport {
     override fun post(
         url: String,
@@ -88,8 +82,6 @@ class JdkHttpTransport(private val pollMs: Long = CANCEL_POLL_MS) : HttpTranspor
     }
 }
 
-/** Parses a `Retry-After` value as seconds or milliseconds into milliseconds; null when absent or malformed.
- * `shortcut: HTTP-date values (`Retry-After: Wed, 21 Oct 2015 ...`) are ignored and fall back to backoff; add once a server sends dates`. */
 fun parseRetryAfterMs(raw: String?): Long? {
     val text = raw?.trim() ?: return null
     if (text.isEmpty()) return null

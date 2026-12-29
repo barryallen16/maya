@@ -9,7 +9,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import lint_selectors  # noqa: E402
+import lint_selectors
 
 CLI = os.path.join(HERE, "lint_selectors.py")
 ALLOWED = {"model", "selectorName", "fixture", "captureLabel", "matchCount", "reason"}
@@ -51,12 +51,13 @@ class SelectorParserTest(unittest.TestCase):
             "class:Card > label:\"Play video\"",
             "class:Card >> id:row",
             "has:class:View",
+            "within:@container >> id:row",
         ):
             self.assertIsNotNone(lint_selectors.parse_selector(raw))
 
     def test_invalid_forms_raise(self):
         for raw in ("", "bogus:thing", "id~:no_regex", "clickable:maybe", "text:\"unterminated",
-                    "card >", "has:(", "id:card )"):
+                    "card >", "has:(", "id:card )", "within:container", "within:@"):
             with self.assertRaises(lint_selectors.SelectorError, msg=raw):
                 lint_selectors.parse_selector(raw)
 
@@ -187,6 +188,40 @@ class LintCliTest(unittest.TestCase):
         result = run_lint(self.models, self.fixtures, captures)
         self.assertEqual(result.returncode, 0)
         self.assertNotIn("CAPTURE_SECRET", result.stdout)
+
+    def test_within_atom_matches_descendant_and_validates_reference(self):
+        self.add_model("demo", self.model(
+            {"card": "id:card", "row": "within:@card"},
+            [{"id": "home", "allOf": [{"selector": "@row"}]}],
+        ))
+        self.add_fixture("demo_home", snapshot_fixture(nodes=[
+            node(1, view_id="com.demo:id/card"),
+            node(2, parent=1, view_id="com.demo:id/label"),
+        ]))
+        result = run_lint(self.models, self.fixtures)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_within_atom_unknown_reference_fails(self):
+        self.add_model("demo", self.model(
+            {"row": "within:@missing"},
+            [{"id": "home", "allOf": [{"selector": "@row"}]}],
+        ))
+        result = run_lint(self.models, self.fixtures)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("unknown selector reference @missing", result.stdout)
+
+    def test_anyof_alternative_groups_pass_with_one_group(self):
+        self.add_model("demo", self.model(
+            {"root": "id:root", "a": "id:a", "b": "id:b", "c": "id:c"},
+            [{"id": "home", "allOf": [{"selector": "@root"}],
+              "anyOf": [[{"selector": "@a"}], [{"selector": "@b"}, {"selector": "@c"}]]}],
+        ))
+        self.add_fixture("demo_home", snapshot_fixture(nodes=[
+            node(1, view_id="com.demo:id/root"),
+            node(2, view_id="com.demo:id/a"),
+        ]))
+        result = run_lint(self.models, self.fixtures)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

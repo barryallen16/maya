@@ -36,21 +36,14 @@ import app.maya.flow.FlowRunner
 import app.maya.flow.MilestoneAgent
 import app.maya.flow.agent.DefaultMilestoneAgent
 
-/**
- * Seam for UI-flow executor legs. A leg is an [Executor] that runs one `AppModel` flow with
- * [FlowRunner] and the optional [MilestoneAgent]; `:platform:flowexec` provides the real legs.
- * Base design §3.1, §5.3, §5.6.
- */
 interface FlowExecutor : Executor
 
-/** Phrase ids for flow outcomes; injected so `:core:speech` stays the single literal owner. */
 interface FlowLines {
     fun done(flowId: FlowId): LineSpec
     fun failed(reason: FailReason): LineSpec
     fun denied(reason: DenyReason): LineSpec
 }
 
-/** Default flow phrase ids owned by the flow legs; override at composition when speech registers them. */
 object FlowPhraseIds : FlowLines {
     override fun done(flowId: FlowId): LineSpec =
         LineSpec(PhraseId("FLOW_DONE"), mapOf("Flow" to LineArg.Name(FlowLabels.humanize(flowId.v))))
@@ -60,11 +53,6 @@ object FlowPhraseIds : FlowLines {
         LineSpec(PhraseId("FLOW_DENIED"), mapOf("Reason" to LineArg.Name(FlowLabels.denyReason(reason))))
 }
 
-/**
- * Default [FlowExecutor]: splits its rule id `flow.<modelId>.<flowId>`, resolves the [AppModel]
- * and runs the flow with [DefaultFlowRunner] and [DefaultMilestoneAgent]. [variantEnv] is the
- * device's OEM/app version, shared by the runner and the agent built when no agent is injected.
- */
 class DefaultFlowExecutor(
     override val id: ExecutorId,
     private val registry: AppModelRegistry,
@@ -96,17 +84,17 @@ class DefaultFlowExecutor(
         return runner.run(model, flowId, slots, null, rt, ctx).toOutcome(model, flowId, lines)
     }
 
-    /** Rule ids are `flow.<modelId>.<flowId>`; null when the id does not have that shape. */
     private fun splitId(id: ExecutorId): Pair<String, String>? {
         val rest = id.v.removePrefix("flow.")
         if (rest == id.v || rest.isEmpty()) return null
         val dot = rest.indexOf('.')
         if (dot <= 0 || dot >= rest.length - 1) return null
-        return rest.substring(0, dot) to rest.substring(dot + 1)
+        val rawModel = rest.substring(0, dot)
+        val modelId = if (rawModel == "tasks") "google_tasks" else rawModel
+        return modelId to rest.substring(dot + 1)
     }
 }
 
-/** [FlowRuntime] wired from the injected ports. Base design §5.3. */
 private class FlowRuntimeImpl(
     override val screen: ScreenPort,
     override val confirm: ConfirmPort,
@@ -116,7 +104,6 @@ private class FlowRuntimeImpl(
     override val lang: Lang,
 ) : FlowRuntime
 
-/** Maps a [FlowOutcome] to the contracts [Outcome]; only [FlowOutcome.Done] is verified. */
 fun FlowOutcome.toOutcome(model: AppModel, flowId: FlowId, lines: FlowLines): Outcome = when (this) {
     is FlowOutcome.Done -> Outcome.Verified(
         Evidence.ScreenPredicate(ModelId(model.id), StateId(postcondition.id), postcondition.id),

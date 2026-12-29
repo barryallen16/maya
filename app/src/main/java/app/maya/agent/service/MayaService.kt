@@ -10,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -57,7 +58,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
-/** What every stage of one command needs; built once per [runTask]. */
 internal class TurnContext(
     val client: SarvamClient,
     val apiKey: String,
@@ -71,11 +71,6 @@ internal class TurnContext(
     val followUpDepth: Int = 0,
 )
 
-/**
- * How one turn ended. [spoken]: the outcome was already said. [reenter]: the user's new words
- * to run straight away (a change asked for at the send card). [followUp]: a short listening
- * window may open afterwards. [logResult]: false when the stage already wrote its end line.
- */
 internal class Turn(
     val result: LoopResult,
     val path: String,
@@ -85,7 +80,6 @@ internal class Turn(
     val logResult: Boolean = true,
 )
 
-/** [placedCall]: the plan rang someone, so no listening window may follow it. */
 internal class PlanOutcome(
     val result: LoopResult?,
     val uiGoal: String?,
@@ -94,16 +88,14 @@ internal class PlanOutcome(
 )
 
 internal const val TAG = "Maya"
-// Benchmarked on Tanglish, Tamil, English and Hinglish commands: codemix keeps the user's own
-// words, spells saved names as keyterms (88% exact vs 84% for translit) and writes numbers
-// as digits ("6:30 AM", not "six thirty a m"), which the instant rules depend on.
 internal const val STT_MODE = "codemix"
 internal const val STREAM_FINAL_WAIT_MS = 2_000L
-internal const val LOCAL_SILENCE_STOP_MS = 1_300L
+internal const val LOCAL_SILENCE_STOP_MS = 950L
 internal const val UNFINISHED_SILENCE_STOP_MS = 2_500L
 internal const val CONTACTS_TTL_MS = 5 * 60_000L
-internal const val PLAN_MAX_TOKENS = 350
+internal const val PLAN_MAX_TOKENS = 512
 internal const val PLAN_SETTLE_MS = 1_200L
+internal const val SETTLE_POLL_MS = 50L
 internal const val LINK_FOREGROUND_MS = 5_000L
 internal const val LINK_SETTLE_MS = 800L
 internal const val PLANNER_MAX_APPS = 160
@@ -123,22 +115,17 @@ internal const val WHATSAPP_PKG = "com.whatsapp"
 internal const val KEY_RECENT_PEOPLE = "recent_people"
 internal const val PLAN_CACHE_FILE = "plan_cache.json"
 internal const val FACTS_FILE = "personal_facts.json"
-/** How long the conversation is remembered after the last turn. */
 internal const val SESSION_IDLE_MS = 3 * 60_000L
-/** After a finished task, how long Maya listens for a next command without the wake word. */
 internal const val FOLLOW_UP_WINDOW_MS = 6_000L
 internal const val FOLLOW_UP_DELAY_MS = 150L
 internal const val IDLE_WAIT_TRIES = 20
 internal const val IDLE_WAIT_STEP_MS = 100L
 internal const val SHORT_SILENCE_STOP_MS = 850L
 internal const val MAX_REVISE_LOOPS = 3
-/** How long a question Maya asked waits for its answer. */
 internal const val FLOW_PENDING_MS = 60_000L
 internal const val DEVICE_NAMES_TTL_MS = 60_000L
-/** Contacts this close to the best match are treated as equally likely ("which one?"). */
 internal const val FLOW_NAME_MARGIN = 0.05
 internal val OPEN_EVENT_REGEX = Regex("Open\\([^)]*\\)")
-/** Goals about a person: only these set the target contact for the WhatsApp chat guards. */
 internal val PERSON_TASK = Regex(
     "\\b(message|msg|whatsapp|chat|text|tell|reply|call|dial|ping|dm|anupp\\w*|bhej\\w*|pamp\\w*|sollu\\w*|kitta)\\b|\\w-?kku\\b",
     RegexOption.IGNORE_CASE,
@@ -152,7 +139,7 @@ internal const val ACTION_MAX_TOKENS = 160
 internal const val CONFIRM_TTS_PACE = 1.0
 internal const val WAKE_CUE_KEY = "wake_ack"
 internal const val WAKE_CUE_TEXT = "சொல்லுங்க?"
-internal const val MIC_CHANNEL_ID = "maya_mic"
+internal const val MIC_CHANNEL_ID = "maya_mic_quiet"
 internal const val MIC_NOTIFICATION_ID = 1001
 internal const val VISION_MAX_WIDTH = 720
 internal const val VISION_JPEG_QUALITY = 75
@@ -160,10 +147,8 @@ internal const val MAX_DEVICE_CONTACTS = 5000
 internal const val PRECACHE_GAP_MS = 1_500L
 internal const val PHRASE_TRANSLATIONS_FILE = "phrase_translations.json"
 internal const val REMINDER_DUE = "Reminder நேரம் ஆச்சு."
-/** Mayura's conversational style, for Maya's own lines in languages without written phrases. */
 internal const val PHRASE_TRANSLATE_MODE = "modern-colloquial"
 
-/** Fixed phrases spoken with a cache key at normal pace; keep in sync with their call sites. */
 internal val FIXED_PHRASES = listOf(
     "no_audio" to "கேக்கல, திரும்ப சொல்லுங்க.",
     "no_hear" to "புரியல, திரும்ப சொல்லுங்க.",
@@ -178,10 +163,8 @@ internal val FIXED_PHRASES = listOf(
 )
 internal val FIXED_PHRASES_BY_TEXT: Map<String, String> = FIXED_PHRASES.associate { (k, v) -> v to k }
 internal val STT_KEYTERMS = listOf(
-    "YouTube", "YouTube Music", "WhatsApp", "Instagram", "Rapido", "Uber", "Spotify",
-    "Swiggy", "Zomato", "Blinkit", "Google Tasks", "CMBT", "Koyambedu", "Notifications",
-    "Messages", "Chrome", "Play Store", "Maya", "Settings", "Wi-Fi",
-    "Bluetooth", "Google Maps", "PhonePe", "Google Pay", "Gmail", "Camera", "Gallery", "Torch", "Alarm", "Timer",
+    "Maya", "Settings", "Wi-Fi", "Bluetooth", "Notifications",
+    "Messages", "Camera", "Gallery", "Torch", "Alarm", "Timer",
 )
 internal val CONFIRM_KEYTERMS = listOf("allow", "yes", "ok", "send", "cancel", "no", "stop", "wrong", "wait")
 
@@ -200,7 +183,6 @@ class MayaService : AccessibilityService() {
     internal var executor: ActionExecutor? = null
     internal var overlay: OverlayController? = null
 
-    /** Debug-build rebuild bridge; constructed only when the debug hooks touch it. */
     internal val rebuildBridge by lazy { AndroidRebuildBridge(this, BuildConfig.DEBUG) }
 
     @Volatile
@@ -215,23 +197,16 @@ class MayaService : AccessibilityService() {
     @Volatile
     internal var activeStreamStt: StreamingStt? = null
 
-    /** The follow-up window is recording; a new command, a tap or a stop closes it. */
     internal val followUpOpen = AtomicBoolean(false)
     internal val followUpCancelled = AtomicBoolean(false)
 
     @Volatile
     internal var followUpClient: SarvamClient? = null
 
-    /** Counts stops, so a start that was scheduled before a stop does not run after it. */
     internal val stopCount = AtomicLong(0L)
 
-    /**
-     * The conversation so far: recent turns, the current contact and draft, the clarify budget and
-     * the turn epoch. A barge-in or stop moves the epoch, so stale work gives up.
-     */
     internal val session = ConversationSession(idleTimeoutMs = SESSION_IDLE_MS)
 
-    /** What Maya is waiting for between turns: a message's person or text, an edit, or an answer. */
     @Volatile
     internal var flowState: FlowState = FlowState.Idle
         set(value) {
@@ -242,7 +217,6 @@ class MayaService : AccessibilityService() {
     @Volatile
     internal var flowSinceMs = 0L
 
-    /** The contacts the last question was about, so a one-word answer maps to the right number. */
     @Volatile
     internal var flowCandidates: List<ContactMatch> = emptyList()
 
@@ -258,11 +232,9 @@ class MayaService : AccessibilityService() {
     @Volatile
     internal var deviceContactsCachedAtMs: Long = 0L
 
-    /** The language Maya speaks in for the current turn. */
     @Volatile
     internal var turnLanguage: ReplyLanguage = ReplyLanguages.DEFAULT
 
-    /** The language of the last command, kept for short answers while the conversation lasts. */
     @Volatile
     internal var lastLanguage: ReplyLanguage? = null
 
@@ -278,7 +250,6 @@ class MayaService : AccessibilityService() {
     @Volatile
     private var listenFocusReq: android.media.AudioFocusRequest? = null
 
-    /** Mayura translations of Maya's own lines, for languages whose phrases are not written out. */
     internal val phraseTranslations by lazy { PhraseTranslations.load(File(filesDir, PHRASE_TRANSLATIONS_FILE)) }
 
     internal val memoryStore by lazy {
@@ -292,11 +263,28 @@ class MayaService : AccessibilityService() {
         )
     }
 
+    @Suppress("DEPRECATION")
     internal fun activateInterruptSession() {
         if (activeMediaSession != null) return
         runCatching {
+            val stopActions = PlaybackState.ACTION_PLAY_PAUSE or
+                PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_STOP or
+                PlaybackState.ACTION_PLAY or
+                PlaybackState.ACTION_SKIP_TO_NEXT
+            val state = PlaybackState.Builder()
+                .setActions(stopActions)
+                .setState(PlaybackState.STATE_PLAYING, 0L, 1.0f)
+                .build()
             val session = MediaSession(this, "MayaInterrupt").apply {
+                setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
+                setPlaybackState(state)
                 setCallback(object : MediaSession.Callback() {
+                    private fun interruptFrom(source: String, code: Int = -1) {
+                        RawLog.log("interrupt", "source=$source code=$code")
+                        mainHandler.post { stopTask() }
+                    }
+
                     override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
                         val event = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                             mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
@@ -310,17 +298,22 @@ class MayaService : AccessibilityService() {
                                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
                                 KeyEvent.KEYCODE_MEDIA_STOP,
                                 KeyEvent.KEYCODE_MEDIA_PAUSE,
+                                KeyEvent.KEYCODE_MEDIA_PLAY,
                                 KeyEvent.KEYCODE_MEDIA_NEXT,
                                 -> {
-                                    RawLog.log("interrupt", "source=media_button code=${event.keyCode}")
-                                    stopTask()
+                                    interruptFrom("media_button", event.keyCode)
                                     return true
                                 }
                             }
                         }
                         return super.onMediaButtonEvent(mediaButtonIntent)
                     }
-                })
+
+                    override fun onPause() = interruptFrom("media_pause")
+                    override fun onStop() = interruptFrom("media_stop")
+                    override fun onPlay() = interruptFrom("media_play")
+                    override fun onSkipToNext() = interruptFrom("media_next")
+                }, mainHandler)
                 isActive = true
             }
             activeMediaSession = session
@@ -352,7 +345,7 @@ class MayaService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        RawLog.init(this)
+        RawLog.init(this, BuildConfig.DEBUG)
         RawLog.log("service", "connected")
         executor = ActionExecutor(
             service = this,
@@ -361,21 +354,39 @@ class MayaService : AccessibilityService() {
         )
         val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
         val borderless = prefs.getBoolean(MainActivity.KEY_MASCOT_BORDERLESS, false)
+        val onLeft = prefs.getBoolean(MainActivity.KEY_MASCOT_LEFT, true)
         overlay = OverlayController(this).also { ctrl ->
             ctrl.onStatusPillTap = {
                 RawLog.log("interrupt", "source=status_pill")
                 stopTask()
             }
-            ctrl.showMascot(initialBorderless = borderless) { onMascotTapped() }
+            ctrl.showMascot(initialBorderless = borderless, initialOnLeft = onLeft) { onMascotTapped() }
         }
         wakeEnabled = prefs.getBoolean(MainActivity.KEY_WAKE_WORD, false)
         if (wakeEnabled) startWakeWordIfPermitted()
         precacheWakeCue()
         precachePhrases()
+        Thread({ readLauncherAppLabels() }, "maya-keyterms-warm").start()
     }
+
+    internal fun settleForPackage(
+        targetPkg: String?,
+        exec: ActionExecutor,
+        timeoutMs: Long = PLAN_SETTLE_MS,
+    ): Boolean = settleForPackageWith(
+        targetPkg = targetPkg,
+        currentPkg = { exec.currentPackageName() },
+        timeoutMs = timeoutMs,
+        dryRun = debugDryRun,
+        isStopped = { stopped.get() },
+    )
 
     fun setMascotBorderless(borderless: Boolean) {
         overlay?.setBorderless(borderless)
+    }
+
+    fun setMascotSide(onLeft: Boolean) {
+        overlay?.setMascotSide(onLeft)
     }
 
     fun setWakeWordEnabled(enabled: Boolean) {
@@ -392,10 +403,11 @@ class MayaService : AccessibilityService() {
     internal fun startMicForeground() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        runCatching { nm.deleteNotificationChannel("maya_mic") }
         val channel = NotificationChannel(
             MIC_CHANNEL_ID,
-            "Maya Listening",
-            NotificationManager.IMPORTANCE_LOW,
+            "Maya Background",
+            NotificationManager.IMPORTANCE_MIN,
         ).apply {
             setShowBadge(false)
             setSound(null, null)
@@ -404,8 +416,10 @@ class MayaService : AccessibilityService() {
         nm.createNotificationChannel(channel)
         val notification = Notification.Builder(this, MIC_CHANNEL_ID)
             .setContentTitle("Maya")
-            .setContentText("Listening for Hey Maya")
+            .setContentText("Ready")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setPriority(Notification.PRIORITY_MIN)
+            .setVisibility(Notification.VISIBILITY_SECRET)
             .setOngoing(true)
             .build()
         runCatching {
@@ -429,9 +443,7 @@ class MayaService : AccessibilityService() {
         val detector = wakeDetector ?: WakeWordDetector(this) {
             RawLog.log("wake", "triggered running=${running.get()} recording=${recording.get()}")
             mainHandler.post {
-                // While a call rings or runs the wake word is still heard, but runTask then accepts only
-                // call commands, so the caller's voice on the speaker cannot drive the phone.
-                val phase = CallControl.phaseOf(audioMode())
+                val phase = CallControl.phaseOf(audioMode(), AudioIO.isOwnScoActive())
                 if (phase != CallPhase.IDLE) RawLog.log("wake", "call_phase=${phase.name}")
                 if (!running.get() && !recording.get() && !transcribing.get()) {
                     onMascotTapped()
@@ -465,10 +477,6 @@ class MayaService : AccessibilityService() {
         overlay?.showModelTrace(text)
     }
 
-    /**
-     * Starts listening exactly as a mascot tap does, but only when Maya is idle, so it never stops a
-     * running task. Used by the debug voice test hook.
-     */
     internal fun listenIfIdle(): Boolean {
         if (cancelFollowUp()) {
             whenIdle { onMascotTapped() }
@@ -485,7 +493,6 @@ class MayaService : AccessibilityService() {
             return
         }
         if (recording.get()) {
-            // A tap while the follow-up window is open means "I want to speak": listen properly.
             if (cancelFollowUp()) whenIdle { startListening() } else audioIO.stopRecording()
             return
         }
@@ -495,12 +502,6 @@ class MayaService : AccessibilityService() {
     internal fun readApiKey(): String =
         SarvamEndpoint.keyFor(SecretStore.readApiKey(this))
 
-    /**
-     * Runs one command. [sttLanguage] is the language code the speech recogniser reported, which
-     * helps choose the language Maya answers in; typed commands have none. [heard]: the command was
-     * spoken, so a follow-up window may open after it; [followUpDepth] counts the follow-up windows
-     * that led to it.
-     */
     fun runTask(
         goal: String,
         speakOutcome: Boolean = false,
@@ -509,7 +510,6 @@ class MayaService : AccessibilityService() {
         heard: Boolean = false,
         followUpDepth: Int = 0,
     ): Boolean {
-        // A command typed or sent while the follow-up window listens replaces that window.
         cancelFollowUp()
         if (!running.compareAndSet(false, true)) {
             Toast.makeText(this, "Maya is already running", Toast.LENGTH_SHORT).show()
@@ -518,7 +518,6 @@ class MayaService : AccessibilityService() {
         startTurnLanguage(goal, sttLanguage)
         val wantsSpeech = speakOutcome || isTouchExplorationEnabled()
         val apiKey = readApiKey()
-        // Instant rules, cancel words and payment refusals need no key.
         if (apiKey.isEmpty() && QuickIntents.match(goal) == null && !ConversationFlow.isCancelOrStop(goal) &&
             !Planner.isPaymentRequest(goal)
         ) {
@@ -536,7 +535,7 @@ class MayaService : AccessibilityService() {
 
         stopped.set(false)
         callPreApproved = false
-        val callPhase = CallControl.phaseOf(audioMode())
+        val callPhase = CallControl.phaseOf(audioMode(), AudioIO.isOwnScoActive())
         if (callPhase != CallPhase.IDLE) {
             wakeDetector?.pause()
             Thread({ runCallCommand(goal, callPhase, apiKey, onFinished) }, "maya-call").start()
@@ -580,7 +579,6 @@ class MayaService : AccessibilityService() {
                 }
                 val next = turn.reenter
                 if (next != null && revisions < MAX_REVISE_LOOPS && !stopped.get() && session.isCurrentEpoch(epoch)) {
-                    // The user changed the message at the send card: run their words as the next turn.
                     revisions++
                     epoch = session.bumpEpoch()
                     session.recordUser(next)
@@ -602,14 +600,8 @@ class MayaService : AccessibilityService() {
         return true
     }
 
-    /**
-     * One command through the pipeline, cheapest first: cancel words, the pending conversation,
-     * the payment refusal, instant rules, taught facts, direct calls, plain opens, one planner call,
-     * and only then the screen agent.
-     */
     internal fun runTurn(utterance: String, epoch: Long, ctx: TurnContext): Turn {
         RawLog.log("turn_in", "utterance=\"$utterance\"")
-        // Debug rebuild first for a pending question: its answer must stick to the rebuild path.
         if (BuildConfig.DEBUG && rebuildBridge.hasPending()) {
             rebuildBridge.handle(utterance, epoch, ctx)?.let { return it }
         }
@@ -620,18 +612,14 @@ class MayaService : AccessibilityService() {
         val currentExecutor = ctx.exec
         val savedContacts = ctx.savedContacts
 
-        // Cancel words end whatever is pending, without a model call. With nothing pending, only a
-        // bare "cancel" is one: "niruthu" pauses the music and "wifi band" turns Wi-Fi off.
         if (ConversationFlow.isCancelOrStop(utterance) &&
             (flowPending() || (ConversationFlow.isBareCancel(utterance) && QuickIntents.match(utterance) == null))
         ) {
             return cancelTurn(apiKey)
         }
 
-        // A message being drafted or edited: the answer is the person or the text, no model needed.
-        // If the user switched to a fresh command instead, escape the stale draft flow.
         val pending = flowState
-        if (pending is FlowState.DraftingMessage || pending is FlowState.EditingDraft) {
+        if (pending is FlowState.DraftingMessage || pending is FlowState.EditingDraft || pending is FlowState.ShoppingList || pending is FlowState.PickingPlace) {
             if (ConversationFlow.looksLikeFreshCommand(utterance)) {
                 RawLog.log("flow", "escaped state=${pending.javaClass.simpleName} utterance=\"$utterance\"")
                 resetFlow()
@@ -649,6 +637,8 @@ class MayaService : AccessibilityService() {
                         return Turn(LoopResult("needs_input", 0, action.question), "flow", spoken = false)
                     }
                     is FlowAction.RunMessage -> return runFlowMessage(action, ctx)
+                    is FlowAction.StartShoppingOrder -> return runStartShoppingOrder(action, ctx)
+                    is FlowAction.NavigatePlace -> return runNavigatePlace(action, ctx)
                     is FlowAction.Plan -> Unit
                 }
             }
@@ -673,13 +663,10 @@ class MayaService : AccessibilityService() {
             return Turn(LoopResult("stopped", 0, "Stopped"), "plan", spoken = false)
         }
 
-        // A reminder only speaks and notifies later and never runs anything, so it needs no model,
-        // and "remind me to pay the bill at 8" is a reminder, not a payment.
         val now = System.currentTimeMillis()
         val reminder = ReminderCommand.parse(utterance, now) ?: english.takeIf { it.isNotBlank() }?.let { ReminderCommand.parse(it, now) }
         if (reminder != null) return runReminder(reminder)
 
-        // Moving money is refused before any model call, so it holds offline too.
         if (Planner.isPaymentRequest(utterance) || (english.isNotBlank() && Planner.isPaymentRequest(english))) {
             resetFlow()
             verify("refuse", "reason" to "payment")
@@ -688,7 +675,6 @@ class MayaService : AccessibilityService() {
             return Turn(LoopResult("denied", 0, "Payment refused"), "safety", spoken = true)
         }
 
-        // Debug rebuild for a fresh allowlisted utterance; null means legacy handles it unchanged.
         if (BuildConfig.DEBUG) {
             rebuildBridge.handle(utterance, epoch, ctx)?.let { return it }
         }
@@ -708,7 +694,6 @@ class MayaService : AccessibilityService() {
 
         if (!ensureUnlocked()) return lockedTurn()
 
-        // Teaching and forgetting facts never needs a model.
         val factCmd = PersonalFacts.parseCommand(utterance) ?: english.takeIf { it.isNotBlank() }?.let { PersonalFacts.parseCommand(it) }
         if (factCmd != null && !stopped.get()) {
             pushModelTrace("fact")
@@ -716,7 +701,6 @@ class MayaService : AccessibilityService() {
             return Turn(runFactCommand(factCmd, client, apiKey, currentOverlay), "facts", spoken = true, followUp = true)
         }
 
-        // Calls: resolve the contact on the phone and place the call directly (no model call).
         val englishForRouting = english.ifBlank { utterance }
         val direct = (DirectCommands.parse(utterance) ?: DirectCommands.parse(englishForRouting))
             ?.takeIf { it is DirectCommand.Call }
@@ -731,7 +715,6 @@ class MayaService : AccessibilityService() {
             }
         }
 
-        // Plain "open X" for an installed app needs no model.
         Planner.plainOpenTarget(utterance)?.let { name ->
             val app = if (name.equals("screen", ignoreCase = true) || name.equals("home screen", ignoreCase = true)) {
                 null
@@ -755,7 +738,6 @@ class MayaService : AccessibilityService() {
             }
         }
 
-        // Everything else: one planner call turns the command into tool steps that run directly.
         var agentGoal = utterance
         var plannerPreparedScreen = false
         var appTask: app.maya.agent.task.AppTask? = null
@@ -779,7 +761,6 @@ class MayaService : AccessibilityService() {
         return runScreenAgent(utterance, agentGoal, plannerPreparedScreen, epoch, ctx, appTask)
     }
 
-    /** Ends the turn: mood, the caller's callback, the spoken outcome, then listening if wanted. */
     internal fun finishTurn(turn: Turn, ctx: TurnContext, onFinished: ((LoopResult) -> Unit)?) {
         val result = turn.result
         if (activeClient === ctx.client) activeClient = null
@@ -788,7 +769,6 @@ class MayaService : AccessibilityService() {
             RawLog.log("result", "status=${result.status} steps=${result.steps} path=${turn.path}")
         }
         if (result.status == "masked") pushModelTrace("masked")
-        // Maya asked something: listen for the answer right away, no wake word needed.
         val askedQuestion = result.status == "ask" ||
             (result.status == "done" && result.summary.trim().endsWith("?"))
         val autoListen = askedQuestion && ctx.wantsSpeech && debugConfirm == null && !stopped.get() &&
@@ -831,7 +811,7 @@ class MayaService : AccessibilityService() {
             !ctx.wantsSpeech -> "no_speech"
             debugConfirm != null -> "debug"
             stopped.get() -> "stopped"
-            CallControl.phaseOf(audioMode()) != CallPhase.IDLE || AudioIO.isCallActive(this) -> "call_active"
+            CallControl.phaseOf(audioMode(), AudioIO.isOwnScoActive()) != CallPhase.IDLE || AudioIO.isCallActive(this) -> "call_active"
             (getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager)?.isMusicActive == true -> "music_active"
             overlay?.isConfirmPending() == true -> "confirm_pending"
             else -> null
@@ -854,9 +834,8 @@ class MayaService : AccessibilityService() {
         }
     }
 
-    /** The follow-up window must never hear a call or Maya's own media. */
     internal fun followUpAllowedNow(): Boolean {
-        if (CallControl.phaseOf(audioMode()) != CallPhase.IDLE || AudioIO.isCallActive(this)) return false
+        if (CallControl.phaseOf(audioMode(), AudioIO.isOwnScoActive()) != CallPhase.IDLE || AudioIO.isCallActive(this)) return false
         val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
         if (am?.isMusicActive == true) return false
         return overlay?.isConfirmPending() != true
@@ -864,7 +843,6 @@ class MayaService : AccessibilityService() {
 
     internal fun speakOutcome(result: LoopResult, path: String, apiKey: String) {
         when {
-            // A question Maya could not get answered: ask for the whole command again.
             result.status == "needs_input" ->
                 speakBlocking(apiKey, "புரியல, திரும்ப சொல்லுங்க.", cacheKey = "no_hear", fallbackTone = AudioIO.Tone.ERROR)
             path == "quick" -> if (apiKey.isNotEmpty()) speakBlocking(apiKey, Phrases.tamilOutcome(result.summary))
@@ -881,6 +859,10 @@ class MayaService : AccessibilityService() {
                     else -> null
                 }
                 val tone = if (result.status == "done") null else AudioIO.Tone.ERROR
+                if (result.status == "done" && result.summary.trim().trimEnd('.', '!').equals("Playing", ignoreCase = true)) {
+                    audioIO.playTone(AudioIO.Tone.CONFIRM, this)
+                    return
+                }
                 speakBlocking(
                     apiKey = if (online) apiKey else "",
                     text = Phrases.tamilOutcome(result.summary),
@@ -894,40 +876,34 @@ class MayaService : AccessibilityService() {
 
     internal fun lockedTurn(): Turn = Turn(LoopResult("locked", 0, "Unlock your phone first"), "locked", spoken = false)
 
-    /** Debug builds only (set by the adb test hook): answers yes/no questions without the mic. */
     @Volatile
     var debugConfirm: Boolean? = null
 
-    /** Debug builds only: calls and message sends are logged instead of performed. */
     @Volatile
     var debugDryRun: Boolean = false
 
-    /** Debug builds only: scripted answers to questions asked in the middle of a task, in order. */
     @Volatile
     var debugAnswers: ArrayDeque<String> = ArrayDeque()
 
     @Volatile
     internal var contactsCache: Pair<Long, List<ContactEntry>>? = null
 
-    /** Forgets the conversation and any pending question (debug test runs start fresh). */
     fun resetConversation() {
         session.bumpEpoch()
         resetFlow()
     }
 
-    /** The user said yes to a WhatsApp call; its one call-button confirmation is already answered. */
     @Volatile
     internal var callPreApproved = false
 
-    /** Learned plans and taught facts, in app-private files; guarded by their own monitors. */
     internal val planCache by lazy { PlanCache.fromJson(readMemory(PLAN_CACHE_FILE)) }
     internal val personalFacts by lazy { PersonalFacts.fromJson(readMemory(FACTS_FILE)) }
 
     fun stopTask() {
+        val wasActive = running.get() || recording.get() || transcribing.get()
         RawLog.log("stop", "requested running=${running.get()} recording=${recording.get()}")
         stopped.set(true)
         stopCount.incrementAndGet()
-        // Anything still running for this turn sees a new epoch and gives up; the conversation ends.
         session.bumpEpoch()
         resetFlow()
         speechSeq.incrementAndGet()
@@ -941,6 +917,7 @@ class MayaService : AccessibilityService() {
         overlay?.cancelConfirm()
         overlay?.setMood(MascotMood.PUFF, autoResetMs = 2_000L)
         overlay?.showStatus(MayaUiState.STOPPED, "Stopped", "", autoHideMs = 1_200L)
+        if (wasActive) vibrateWake(durationMs = 35L, amplitude = 140)
         if (!wakeEnabled) stopMicForeground()
         resumeWakeWordIfIdle()
     }
@@ -953,12 +930,18 @@ class MayaService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if ((event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN || event.keyCode == KeyEvent.KEYCODE_HEADSETHOOK) &&
+        val isInterruptKey = event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            event.keyCode == KeyEvent.KEYCODE_HEADSETHOOK ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE ||
+            event.keyCode == KeyEvent.KEYCODE_MEDIA_STOP
+        if (isInterruptKey &&
             event.action == KeyEvent.ACTION_DOWN &&
             (running.get() || recording.get() || transcribing.get() || overlay?.isConfirmPending() == true || audioIO.isPlaying() || activeStreamTts != null)
         ) {
             RawLog.log("interrupt", "source=key code=${event.keyCode}")
             stopTask()
+            if (event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return true
         }
         return super.onKeyEvent(event)
     }
@@ -983,5 +966,25 @@ class MayaService : AccessibilityService() {
         @Volatile
         var instance: MayaService? = null
             private set
+    }
+}
+
+internal fun settleForPackageWith(
+    targetPkg: String?,
+    currentPkg: () -> String?,
+    timeoutMs: Long = PLAN_SETTLE_MS,
+    dryRun: Boolean = false,
+    isStopped: () -> Boolean = { false },
+    sleep: (Long) -> Unit = Thread::sleep,
+    clockMs: () -> Long = System::currentTimeMillis,
+): Boolean {
+    if (dryRun || isStopped() || targetPkg.isNullOrBlank()) return true
+    val deadline = clockMs() + timeoutMs
+    while (true) {
+        if (isStopped()) return false
+        if (currentPkg() == targetPkg) return true
+        val remaining = deadline - clockMs()
+        if (remaining <= 0L) return false
+        sleep(minOf(SETTLE_POLL_MS, remaining))
     }
 }

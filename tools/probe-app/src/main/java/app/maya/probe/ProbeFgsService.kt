@@ -11,7 +11,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 
-/** Foreground-service tester: starts with an explicit type mask so API differences show up in results. */
 class ProbeFgsService : Service() {
 
     companion object {

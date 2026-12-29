@@ -3,7 +3,8 @@
   "displayName": "Clock",
   "packages": [
     "com.google.android.deskclock",
-    "com.oneplus.deskclock"
+    "com.oneplus.deskclock",
+    "com.android.deskclock"
   ],
   "aliases": [
     "clock",

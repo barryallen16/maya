@@ -6,7 +6,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The recorder's end-of-speech logic, driven by an injected input paced like a microphone. */
 class AudioIOInputOverrideTest {
     private class PacedPcm(private val pcm: ByteArray) : AudioIO.PcmInput {
         private var position = 0
@@ -27,7 +26,6 @@ class AudioIOInputOverrideTest {
         }
     }
 
-    /** A square wave well above the RMS speech threshold (no VAD model without a Context). */
     private fun tone(ms: Int, amplitude: Int = 4_000): ByteArray {
         val out = ByteArray(ms * 32)
         for (i in 0 until out.size / 2) {
@@ -85,11 +83,9 @@ class AudioIOInputOverrideTest {
     @Test
     fun noInputMeansTheMicrophonePath() {
         AudioIO.inputOverride = { null }
-        // The android.jar stub reports no microphone buffer, so the real path fails cleanly here.
         assertSame(AudioIO.RecordResult.Failed, AudioIO().recordWav(maxDurationMs = 200L))
     }
 
-    /** Samples that are not digital silence: every sample of [tone] is, so this counts tone kept. */
     private fun voicedSamples(wav: ByteArray): Int {
         var n = 0
         var i = 44
@@ -111,9 +107,7 @@ class AudioIOInputOverrideTest {
             silenceStopMs = 300L,
         )
         val wav = (result as AudioIO.RecordResult.Audio).wav
-        // Every sample of the tone, including its first, is in the clip.
         assertEquals(400 * 16, voicedSamples(wav))
-        // Streaming STT heard the leading second of silence; the clip kept at most the pre-roll of it.
         val leftOutBytes = streamedBytes - (wav.size - 44)
         assertTrue("leftOut=$leftOutBytes", leftOutBytes >= (1_000 - 250 - 128) * 32)
     }
@@ -129,9 +123,7 @@ class AudioIOInputOverrideTest {
             )
             return voicedSamples((result as AudioIO.RecordResult.Audio).wav)
         }
-        // Without the provider the one-second pause ends the turn after the first half.
         assertEquals(300 * 16, record(null))
-        // An unfinished sentence asks for a longer wait, so both halves are kept.
         assertEquals(600 * 16, record { 1_500L })
     }
 }

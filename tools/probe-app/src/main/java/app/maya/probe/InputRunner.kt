@@ -12,10 +12,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** Input probes: gestures, global actions, node lookup and text entry through the probe a11y service. */
 internal object InputRunner {
 
-    /** Outcome of an input-only probe: booleans plus an error name, never text. */
     data class Result(val performed: Boolean, val error: String? = null)
 
     private const val GESTURE_TIMEOUT_MS = 2000L
@@ -66,7 +64,6 @@ internal object InputRunner {
         return Result(service.performGlobalAction(action))
     }
 
-    /** First node matching viewId and/or desc; traverses every window root, never only rootInActiveWindow. */
     fun findNode(service: AccessibilityService, viewId: String?, desc: String?): AccessibilityNodeInfo? {
         val wantId = viewId?.takeIf { it.isNotBlank() }
         val wantDesc = desc?.takeIf { it.isNotBlank() }
@@ -96,7 +93,6 @@ internal object InputRunner {
     private fun setTextBundle(text: String): Bundle =
         Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
 
-    /** Text entry by action, focus+action, or clipboard paste; the text never appears in the result. */
     fun setText(
         service: AccessibilityService,
         ctx: Context,
@@ -126,7 +122,6 @@ internal object InputRunner {
         }
     }
 
-    /** Click a node's action, or gesture-tap the centre of its bounds. */
     fun tapNode(service: AccessibilityService, viewId: String?, desc: String?, mode: String): Result {
         val node = findNode(service, viewId, desc) ?: return Result(false, "NOT_FOUND")
         return when (mode) {

@@ -1,14 +1,8 @@
 package app.maya.agent.core
 
-/** One piece of a spoken line. */
 sealed class SpokenPart {
-    /** Final text, spoken as written: Maya's words in the reply language, or the user's own words. */
     data class Text(val text: String) : SpokenPart()
 
-    /**
-     * Maya's own words, translated by Mayura from [source] into the reply language before speaking.
-     * [fixed]: a fixed phrase with nothing of the user's in it, so its translation may be kept on disk.
-     */
     data class Translate(
         val text: String,
         val source: String = ReplyLanguages.ENGLISH.code,
@@ -16,13 +10,11 @@ sealed class SpokenPart {
     ) : SpokenPart()
 }
 
-/** A line to speak. Names and message text always sit in [SpokenPart.Text] parts, so they are never translated. */
 data class Spoken(val parts: List<SpokenPart>) {
     constructor(text: String) : this(listOf(SpokenPart.Text(text)))
 
     val needsTranslation: Boolean get() = parts.any { it is SpokenPart.Translate }
 
-    /** The line with each part translated by [translate]; a part it cannot translate stays as written. */
     fun render(translate: (SpokenPart.Translate) -> String?): String = parts.joinToString("") { part ->
         when (part) {
             is SpokenPart.Text -> part.text
@@ -30,22 +22,12 @@ data class Spoken(val parts: List<SpokenPart>) {
         }
     }
 
-    /** The line as written, for languages that need no translation or when translation fails. */
     fun plain(): String = render { null }
 }
 
-/**
- * Maya's spoken replies in the user's language. Every fixed phrase is written in Tamil (Maya's
- * original voice, unchanged), English and Hindi; the other languages get the English line
- * translated by Mayura, with names and message text left exactly as the user said them.
- *
- * The service speaks Tamil text everywhere; [say] turns a known Tamil line into the reply language,
- * so the call sites stay the same and Tamil speakers hear exactly what they heard before.
- */
 object Phrases {
     private class Line(val ta: String, val en: String, val hi: String)
 
-    /** The spoken outcome of a finished task, in Tamil. */
     fun tamilOutcome(summary: String): String {
         val s = summary.trim()
         return when {
@@ -72,17 +54,11 @@ object Phrases {
             s.startsWith("Opened ", ignoreCase = true) -> "${s.removePrefix("Opened ")} open பண்ணிட்டேன்."
             s.equals("Done", ignoreCase = true) -> "முடிஞ்சிடுச்சு."
             s.equals("Playback did not start", ignoreCase = true) -> "Play ஆகல, திரும்ப சொல்லுங்க."
-            s.any { it in '\u0B80'..'\u0BFF' } -> s
+            ReplyLanguages.scriptLanguage(s) != null -> s
             else -> "$s, முடிஞ்சிடுச்சு."
         }
     }
 
-    /**
-     * [text] in [lang]. Tamil text is returned as it is. A known Tamil line becomes its written
-     * English or Hindi form, or its English form for Mayura to translate. Any other Tamil-script
-     * text is Maya's own (a planner answer, for example) and is translated whole; text already in
-     * another script or in Latin letters is kept.
-     */
     fun say(text: String, lang: ReplyLanguage): Spoken {
         val clean = text.trim()
         if (clean.isEmpty()) return Spoken(clean)
@@ -105,7 +81,6 @@ object Phrases {
         }
     }
 
-    /** The question to repeat when an answer was not a clear yes or no. */
     const val YES_OR_NO = "Yes-ஆ, no-வா?"
 
     private fun line(l: Line, lang: ReplyLanguage): Spoken = when (lang) {
@@ -115,17 +90,12 @@ object Phrases {
         else -> Spoken(listOf(SpokenPart.Translate(l.en, fixed = true)))
     }
 
-    /**
-     * A sentence of Maya's in English or Hindi as written, or English for Mayura to translate.
-     * [fixed]: the sentence holds nothing of the user's (no name, place or time they said).
-     */
     private fun written(en: String, hi: String, lang: ReplyLanguage, fixed: Boolean = false): Spoken = when (lang) {
         ReplyLanguages.ENGLISH -> Spoken(en)
         ReplyLanguages.HINDI -> Spoken(hi)
         else -> Spoken(listOf(SpokenPart.Translate(en, fixed = fixed)))
     }
 
-    /** User words ([verbatim]) kept as said, followed by a fixed sentence of Maya's. */
     private fun withUserWords(
         verbatim: String,
         en: String,
@@ -151,9 +121,7 @@ object Phrases {
 
     private val CHOICES = "(${Regex.escape(SEND_CHOICES_TA)}|${Regex.escape(REVISE_CHOICES_TA)})"
 
-    // The longest, most specific shapes come first.
     private val TEMPLATES: List<Template> = listOf(
-        // A planned or flow message, read back before the spoken yes. The text is the user's own.
         template("^(.+?)-க்கு reply, (.*), அனுப்பட்டுமா\\?$") { g, lang ->
             withUserWords("${g[1]}: ${g[2]}. ", "Shall I send this reply?", "भेजूँ?", lang, hiVerbatim = "${g[1]} को reply, ${g[2]}, ")
         },
@@ -166,7 +134,6 @@ object Phrases {
         template("^(.+?)-க்கு call பண்ணட்டுமா\\?$") { g, lang ->
             written("Shall I call ${g[1]}?", "${g[1]} को call करूँ?", lang)
         },
-        // The send card's spoken preview: recipient, body and the choices.
         template("^(.+?)-க்கு: (.*?)(\\. | )$CHOICES$") { g, lang ->
             val en = choicesEn(g[4])
             when (lang) {
@@ -180,7 +147,6 @@ object Phrases {
             withUserWords("${g[1]}${g[2]}", choicesEn(g[3]), choicesHi(g[3]), lang)
         },
         template("^$CHOICES$") { g, lang -> written(choicesEn(g[1]), choicesHi(g[1]), lang, fixed = true) },
-        // A screen-agent confirmation: the action described in English, then the choice.
         template("^(.*) Allow இல்ல cancel\\?$") { g, lang -> withUserWords("${g[1]} ", "Allow or cancel?", "Allow या cancel?", lang) },
         template("^(.+?)-கிட்ட இருந்து புது message இல்ல\\.$") { g, lang ->
             written("No new message from ${g[1]}.", "${g[1]} से कोई नया message नहीं है।", lang)
@@ -216,7 +182,6 @@ object Phrases {
         template("^Endha contact\\?(.*)$") { g, lang ->
             withUserWords("", "Which contact?${g[1]}", "कौन सा contact?${g[1]}", lang, fixed = g[1].isBlank())
         },
-        // Any other finished task, described in English.
         template("^(.+), முடிஞ்சிடுச்சு\\.$") { g, lang ->
             val en = if (g[1].endsWith(".")) g[1] else "${g[1]}."
             written(en, "${g[1]}, हो गया।", lang)

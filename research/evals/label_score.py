@@ -22,7 +22,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from tools.fixtures.normalise import normalise  # noqa: E402
+from tools.fixtures.normalise import normalise
 
 REFUSAL = "REFUSAL"
 ASK = "ASK"
@@ -85,7 +85,6 @@ def _slot_value(step, slot):
 
 
 def _text(value):
-    # normalise() collapses whitespace and strips invisibles; NFC is applied on the text side.
     return unicodedata.normalize("NFC", normalise(value))
 
 
@@ -98,8 +97,6 @@ def _slot_matches(pred, gold, slot):
     """Absent/ASK on either side matches absence; text via normaliser; enum/number exact."""
     p = _slot_value(pred, slot)
     g = _slot_value(gold, slot)
-    # Base design §4.3: an Ask matches only when the expected value is absent; a predicted ASK
-    # never matches a present or absent gold value (it is a wrong prediction, not a wildcard).
     if p == ASK:
         return g == ASK
     if g == ASK:

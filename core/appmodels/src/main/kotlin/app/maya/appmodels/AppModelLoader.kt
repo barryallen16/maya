@@ -7,19 +7,11 @@ import app.maya.screen.selector.Selector
 import app.maya.screen.selector.SelectorParser
 import java.security.MessageDigest
 
-/**
- * Parses and validates app model JSON. Base design §5.2 (compiled app models) and schema §3.
- *
- * [parse] throws [IllegalArgumentException] with `<modelId>: <field>: <reason>` on any schema or
- * validation failure; nothing is silently ignored.
- */
 object AppModelLoader {
     private val ID = Regex("[a-z0-9_]+")
 
-    /** Fields base design §5.2 removed; a model containing any of them is rejected. */
     private val REMOVED_FIELDS = setOf("schemaVersion", "safety", "successState", "successAllOf")
 
-    /** The raw/live tree contract key is also rejected. */
     private val TREE_KEY = "tree"
     private val TREE_VALUES = setOf("raw", "live")
 
@@ -43,7 +35,6 @@ object AppModelLoader {
     private val SLOT_TYPES = setOf("string", "int", "bool", "enum")
     private val TARGET_OPS = setOf("tap", "type", "scroll", "read_text", "read_rows", "pick_row")
 
-    /** Parses [json], validates it against schema §3 plus the §5.2 amendments, returns the model. */
     fun parse(json: String, expectedId: String? = null): AppModel {
         val root = Json.parse(json)
         val obj = root as? JsonValue.Obj ?: fail("", "<root>", "must be a JSON object")
@@ -110,14 +101,6 @@ object AppModelLoader {
         )
     }
 
-    /**
-     * SHA-256 hex digest of the contracts `canonical()` JSON of the parsed model document.
-     *
-     * Canonical JSON sorts object keys, NFC-normalises strings and writes shortest round-trip
-     * numbers, so the digest is byte-identical on the JVM and on the device. The digest covers the
-     * whole document, so identical model text always yields the same hash and any change to it
-     * yields a different hash.
-     */
     fun modelHash(document: JsonValue): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(document.canonical().toByteArray(Charsets.UTF_8))
         return digest.joinToString("") { "%02x".format(it) }
@@ -137,7 +120,6 @@ object AppModelLoader {
         }
     }
 
-    // ---- typed readers -------------------------------------------------------------------------
 
     private fun requireString(obj: JsonValue.Obj, key: String, id: String): String =
         (obj.entries[key] as? JsonValue.Str)?.value?.trim()?.takeIf { it.isNotEmpty() }
@@ -166,7 +148,6 @@ object AppModelLoader {
     private fun stringMap(obj: JsonValue.Obj, key: String, id: String): Map<String, String> =
         stringMapNullable(obj, key, id)
 
-    /** Reads an already-selected JSON object as a string map; [field] is the error field prefix. */
     private fun stringMapEntries(map: JsonValue.Obj, field: String, id: String): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         for ((name, raw) in map.entries) {
@@ -218,7 +199,6 @@ object AppModelLoader {
         return (v as? JsonValue.Arr)?.items ?: fail(id, key, "must be a JSON array")
     }
 
-    // ---- section readers -----------------------------------------------------------------------
 
     private fun compileSelectorMap(id: String, selectors: Map<String, String>): Map<String, Selector> =
         selectors.mapValues { (name, raw) ->
@@ -574,7 +554,6 @@ object AppModelLoader {
         )
     }
 
-    // ---- whole-model rules ---------------------------------------------------------------------
 
     private fun validatePredicates(
         id: String,
@@ -714,8 +693,6 @@ object AppModelLoader {
                 fail(id, "fixtures", "missing fixture for variant '${variant.key}'")
             }
         }
-        // An anyOf alternative set needs its own fixture: fixture names use the state `<id>.<n>` or
-        // the state id directly, so a single fixture never covers two alternatives.
         for (state in states) {
             if (state.anyOf.isEmpty()) continue
             for (i in state.anyOf.indices) {

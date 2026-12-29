@@ -29,14 +29,6 @@ import app.maya.resolve.misc.PlaceMatch
 import app.maya.resolve.misc.TimeMatch
 import app.maya.resolve.misc.TimePlaceResolver
 
-/**
- * Default [EntityResolver] of base design §4.4. Dispatches per intent/slot: contacts for RECIPIENT,
- * apps for APP, places for PLACE_FROM/PLACE_TO, time and duration for TIME/DURATION, numbers for
- * NUMBER, and verbatim text for every other span slot. Success yields [Resolution.Resolved] with a
- * [ResolvedIntent]; otherwise [Resolution.Ambiguous], [Resolution.Missing], [Resolution.NotFound] or
- * [Resolution.NotInstalled]. `needsGps` is true only when a place resolved to
- * [app.maya.contracts.PlaceRef.CurrentLocation].
- */
 class DefaultEntityResolver(
     contacts: ContactsPort,
     packages: PackagesPort,
@@ -104,7 +96,6 @@ class DefaultEntityResolver(
         return Resolution.Resolved(ResolvedIntent(li.intent, args, li, needsGps))
     }
 
-    /** Resolves the APP slot from its span (or `namedEntities`); null when resolved into [args]. */
     private fun resolveApp(
         li: LabelledIntent,
         span: Span?,
@@ -128,15 +119,10 @@ class DefaultEntityResolver(
     }
 
     private companion object {
-        /** Slots the resolver maps to typed values, in deterministic precedence order. */
         val RESOLVED_SLOTS: List<Slot> = listOf(
             Slot.RECIPIENT, Slot.APP, Slot.PLACE_FROM, Slot.PLACE_TO, Slot.TIME, Slot.DURATION, Slot.NUMBER,
         )
 
-        /**
-         * Required slot groups per intent, mirroring `policy/capabilities.json` for the intents whose
-         * slots the resolver resolves (any-of per group, AND of groups). Base design §4.5, §4.4.
-         */
         val REQUIRED: Map<IntentId, List<Set<Slot>>> = mapOf(
             IntentId.CALL to listOf(setOf(Slot.RECIPIENT, Slot.NUMBER)),
             IntentId.WHATSAPP_CALL to listOf(setOf(Slot.RECIPIENT)),

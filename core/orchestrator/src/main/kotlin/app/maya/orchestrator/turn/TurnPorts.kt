@@ -10,10 +10,6 @@ import app.maya.contracts.PolicyEngine
 import app.maya.contracts.Telemetry
 import app.maya.contracts.Understander
 
-/**
- * Port bundle injected into the turn actor. Every stage the pipeline calls is a contracts port;
- * the orchestrator sequences them and never calls one component from another (base design §3.1).
- */
 data class TurnPorts(
     val understander: Understander,
     val dialogue: DialogueManager,

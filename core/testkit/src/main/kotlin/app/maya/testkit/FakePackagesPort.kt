@@ -4,7 +4,6 @@ import app.maya.contracts.AppRef
 import app.maya.contracts.IntentSpec
 import app.maya.contracts.PackagesPort
 
-/** Scripted installed-package inventory and intent resolution; records every query. */
 class FakePackagesPort(
     var launchableApps: List<AppRef> = emptyList(),
     var enabledPackages: Set<String> = emptySet(),

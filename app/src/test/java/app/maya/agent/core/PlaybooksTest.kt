@@ -63,7 +63,6 @@ class PlaybooksTest {
 
     @Test
     fun everyShippedPlaybookParses() {
-        // App tips now come only from these assets; one that fails to parse silently drops its tips.
         val files = File("src/main/assets/playbooks").listFiles { f -> f.name.endsWith(".txt") }.orEmpty()
         assertTrue(files.size >= 7)
         val books = files.map { f ->
@@ -127,5 +126,17 @@ class PlaybooksTest {
         assertFalse(tasksPrompt.contains("Location Accuracy"))
         val gmsPrompt = books.forPrompt("turn on location", "com.google.android.gms").orEmpty()
         assertTrue(gmsPrompt.contains("Turn on"))
+    }
+
+    @Test
+    fun loadsNammaYatriPlaybook() {
+        val files = File("src/main/assets/playbooks").listFiles { f -> f.name.endsWith(".txt") }.orEmpty()
+        val books = Playbooks(files.mapNotNull { Playbooks.parse(it.nameWithoutExtension, it.readText()) })
+        val prompt = books.forPrompt("book auto on namma yatri", "in.juspay.nammayatri")
+        assertNotNull(prompt)
+        assertTrue(prompt!!.contains("in.juspay.nammayatri"))
+        assertTrue(prompt.contains("#review_journey_button_cta"))
+        assertTrue(prompt.contains("scn_paymentpagescreen"))
+        assertTrue(prompt.contains("hand over"))
     }
 }

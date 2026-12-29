@@ -27,7 +27,6 @@ class ReplyLanguageTest {
         assertEquals(11, ReplyLanguages.ALL.size)
         assertEquals(ReplyLanguages.ALL.size, ReplyLanguages.ALL.map { it.code }.toSet().size)
         assertTrue(ReplyLanguages.ALL.all { it.speaker.matches(Regex("[a-z]+_[a-z]+_[a-z_]+")) })
-        // Tamil keeps Maya's original voice and code.
         assertEquals("ta-IN", ReplyLanguages.TAMIL.code)
         assertEquals("gokul_ta_narration", ReplyLanguages.TAMIL.speaker)
         assertEquals(ReplyLanguages.DEFAULT, ReplyLanguages.TAMIL)
@@ -50,7 +49,6 @@ class ReplyLanguageTest {
 
     @Test
     fun romanizedTanglishStaysTamilEvenWhenSaarasSaysEnglish() {
-        // Saaras labels these clips en-IN (recorded cassettes); Tamil speakers must still hear Tamil.
         assertEquals(ReplyLanguages.TAMIL, detect("Jayavukku call pannu.", "en-IN"))
         assertEquals(ReplyLanguages.TAMIL, detect("Jayakku call pannu.", "en-IN"))
         assertEquals(ReplyLanguages.TAMIL, detect("Vendam.", "en-IN", ReplyLanguages.HINDI))
@@ -95,25 +93,31 @@ class ReplyLanguageTest {
     }
 
     @Test
-    fun thePlannerGetsALanguageRuleOnlyBeyondTamilAndEnglish() {
+    fun thePlannerGetsALanguageRuleOnlyBeyondTamil() {
         assertNull(Planner.replyLanguageRule(ReplyLanguages.TAMIL))
-        assertNull(Planner.replyLanguageRule(ReplyLanguages.ENGLISH))
         assertNull(Planner.replyLanguageRule(null))
+        val englishRule = Planner.replyLanguageRule(ReplyLanguages.ENGLISH)!!
+        assertEquals("Reply language: English. Write \"say\", \"ask\" and spoken answers in English.", englishRule)
         val rule = Planner.replyLanguageRule(ReplyLanguages.HINDI)!!
         assertTrue(rule.startsWith("Reply language: Hindi."))
         val tamilPrompt = Planner.buildUserPrompt("Jaya-kku message pannu", null, "", emptyList(), emptyList())
         assertEquals(tamilPrompt, Planner.buildUserPrompt("Jaya-kku message pannu", null, "", emptyList(), emptyList(), replyLanguage = ReplyLanguages.TAMIL))
+        val englishPrompt = Planner.buildUserPrompt("Set a timer for 2 minutes.", null, "", emptyList(), emptyList(), replyLanguage = ReplyLanguages.ENGLISH)
+        assertTrue(englishPrompt.contains(englishRule))
         val hindiPrompt = Planner.buildUserPrompt("जया को message करो", null, "", emptyList(), emptyList(), replyLanguage = ReplyLanguages.HINDI)
         assertTrue(hindiPrompt.contains(rule))
     }
 
     @Test
-    fun rejectsUnexpectedOdiaInAutoModeButAllowsWhenPinned() {
+    fun allowsAllSupportedLanguagesInAutoMode() {
         val odiaText = "ଆଣିଦେବି ନା notification"
-        assertTrue(ReplyLanguages.isUnexpectedAutoLanguage(odiaText, "or-IN"))
-        assertEquals(ReplyLanguages.TAMIL, ReplyLanguages.resolve(ReplyLanguages.AUTO, odiaText, "or-IN", ReplyLanguages.TAMIL, ReplyLanguages.DEFAULT_AUTO_LANGUAGES))
-        assertEquals(ReplyLanguages.ODIA, ReplyLanguages.resolve("od-IN", odiaText, "or-IN", ReplyLanguages.TAMIL, ReplyLanguages.DEFAULT_AUTO_LANGUAGES))
+        assertFalse(ReplyLanguages.isUnexpectedAutoLanguage(odiaText, "or-IN"))
+        assertEquals(ReplyLanguages.ODIA, ReplyLanguages.resolve(ReplyLanguages.AUTO, odiaText, "or-IN", ReplyLanguages.TAMIL, ReplyLanguages.DEFAULT_AUTO_LANGUAGES))
+        assertFalse(ReplyLanguages.isUnexpectedAutoLanguage("ನಾನು ಡ್ರಾಪ್ ಮಾಡ್ತೀನಿ", "kn-IN"))
+        assertFalse(ReplyLanguages.isUnexpectedAutoLanguage("మెట్రో టికెట్ బుక్ చేయి", "te-IN"))
         assertFalse(ReplyLanguages.isUnexpectedAutoLanguage("YouTube music open pannu", "en-IN"))
         assertFalse(ReplyLanguages.isUnexpectedAutoLanguage("வணக்கம்", "ta-IN"))
+        val subset = setOf(ReplyLanguages.TAMIL, ReplyLanguages.ENGLISH, ReplyLanguages.HINDI)
+        assertTrue(ReplyLanguages.isUnexpectedAutoLanguage(odiaText, "or-IN", subset))
     }
 }

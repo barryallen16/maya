@@ -17,12 +17,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.roundToInt
 
-/**
- * Small builders for code-only screens. Views that Maya or a test looks up get resource ids from
- * the app module (`res/values/ids.xml`), so the accessibility tree reports them as
- * `<package>:id/<name>`, the same as the real app. Icon buttons carry only a content
- * description, never text, because Maya's screen reader prefers text over the description.
- */
 object Ui {
     fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).roundToInt()
 
@@ -36,7 +30,6 @@ object Ui {
         gravity = Gravity.CENTER_VERTICAL
     }
 
-    /** A scrolling list container; add rows to the returned inner column. */
     fun scrollList(ctx: Context, parent: LinearLayout, id: Int = View.NO_ID): LinearLayout {
         val inner = column(ctx).apply { layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT) }
         val scroll = ScrollView(ctx).apply {
@@ -57,10 +50,6 @@ object Ui {
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
 
-    /**
-     * A borderless icon button: framework drawable, content description, no text. A null
-     * [description] leaves it unlabeled, as some buttons in the real apps are.
-     */
     fun iconButton(ctx: Context, icon: Int, description: String?, id: Int = View.NO_ID, onClick: (View) -> Unit): ImageButton =
         ImageButton(ctx).apply {
             if (id != View.NO_ID) this.id = id
@@ -83,7 +72,6 @@ object Ui {
             setOnClickListener(onClick)
         }
 
-    /** The theme's "up" arrow drawable. */
     fun backIcon(activity: Activity): Int {
         val attrs = activity.obtainStyledAttributes(intArrayOf(android.R.attr.homeAsUpIndicator))
         val icon = attrs.getResourceId(0, android.R.drawable.ic_menu_revert)
@@ -91,11 +79,9 @@ object Ui {
         return icon
     }
 
-    /** The theme's "up" arrow, labelled "Navigate up" like every Material toolbar. */
     fun backButton(activity: Activity, onClick: (View) -> Unit = { activity.onBackPressed() }): ImageButton =
         iconButton(activity, backIcon(activity), "Navigate up", onClick = onClick)
 
-    /** A toolbar row: optional back arrow, a title area that takes the free space, then actions. */
     fun toolbar(activity: Activity, title: View?, back: Boolean = true, color: Int = Color.WHITE, actions: List<View> = emptyList()): LinearLayout =
         rowLayout(activity).apply {
             setBackgroundColor(color)
@@ -107,10 +93,6 @@ object Ui {
             actions.forEach { addView(it) }
         }
 
-    /**
-     * A clickable list row with a title and subtitle. When [description] is given, the row is one
-     * accessibility node with that label and its texts are hidden, as list items in the real apps are.
-     */
     fun listRow(
         ctx: Context,
         title: String,
@@ -145,7 +127,6 @@ object Ui {
         setOnClickListener(onClick)
     }
 
-    /** A coloured square standing in for a thumbnail, avatar or album art. */
     fun swatch(ctx: Context, seed: String, sizeDp: Int = 48, round: Boolean = false): View = View(ctx).apply {
         val hue = (seed.hashCode() and 0x7fffffff) % 360
         background = GradientDrawable().apply {

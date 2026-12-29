@@ -3,9 +3,7 @@ package app.maya.flow
 import app.maya.contracts.DenyReason
 import app.maya.contracts.FailReason
 
-/** Human-facing text for flow phrase arguments; ids and enum names never reach speech. */
 object FlowLabels {
-    /** Turns an underscore/hyphen identifier such as `tap_send` into spoken words: `tap send`. */
     fun humanize(id: String): String =
         id.replace('_', ' ').replace('-', ' ')
             .trim()
@@ -13,7 +11,6 @@ object FlowLabels {
             .filter { it.isNotEmpty() }
             .joinToString(" ") { it.lowercase() }
 
-    /** Spoken failure reason for `FLOW_FAILED`. */
     fun failReason(reason: FailReason): String = when (reason) {
         FailReason.PRECONDITION -> "the screen was not ready"
         FailReason.CHOOSER_UNRESOLVED -> "the right option could not be chosen"
@@ -29,7 +26,6 @@ object FlowLabels {
         FailReason.LOCKED -> "the phone is locked"
     }
 
-    /** Spoken denial reason for `FLOW_DENIED`. */
     fun denyReason(reason: DenyReason): String = when (reason) {
         DenyReason.USER_SAID_NO -> "you said no"
         DenyReason.SILENCE -> "there was no answer"

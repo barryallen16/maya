@@ -7,13 +7,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Tier-level checks for base design §4.2 tier 2 and §11.2 U1–U4.
- *
- * The rule tier never calls a model: K1's Labeller is the only consumer of `LlmPort`, and
- * [RuleTier] depends solely on the rule families, so a zero-model-call check is structural — every
- * item carries `source = LabelSource.RULE` and confidence 1.0, and nothing here holds an `LlmPort`.
- */
 class RuleTierTest {
     private fun result(text: String, lang: app.maya.contracts.Lang = app.maya.contracts.Lang.EN): TierResult =
         RuleTestSupport.result(text, lang)
@@ -25,8 +18,6 @@ class RuleTierTest {
 
     @Test
     fun ruleTierHoldsNoPortsSoItCannotCallAModel() {
-        // `LlmPort` is the sole model port and lives only in `:core:understand`; the rule tier takes
-        // no constructor parameter of any kind, so there is no LlmPort (or any port) to call.
         RuleTier::class.java.constructors.forEach { ctor ->
             assertEquals(0, ctor.parameterCount)
         }

@@ -5,20 +5,12 @@ import app.maya.contracts.AccountPrefsPort
 import app.maya.contracts.KeyValueStore
 import app.maya.memory.ContentHash
 
-/**
- * App-private account preferences over [KeyValueStore]. Base design §3.4 (`AccountPrefsPort`),
- * §5.6, §7. The orchestrator path is the sole updater: this class exposes no other mutator.
- * Never logged and never sent to the LLM; the blob lives under a content-hash key and carries only
- * the declared [AccountPrefsData] fields (defaults from the contracts data class).
- */
 class AccountPrefs(private val store: KeyValueStore) : AccountPrefsPort {
 
     private var cached: AccountPrefsData? = null
 
-    /** Asked once: [get] reads the store on first call and returns the in-memory value after. */
     override fun get(): AccountPrefsData = cached ?: load().also { cached = it }
 
-    /** Atomic read-modify-write: [f] sees the current value and its result becomes the stored one. */
     override fun update(f: (AccountPrefsData) -> AccountPrefsData) {
         val next = f(get())
         cached = next

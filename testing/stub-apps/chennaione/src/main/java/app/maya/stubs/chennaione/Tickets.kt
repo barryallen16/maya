@@ -25,10 +25,6 @@ internal val CUMTA_BLUE = Color.rgb(16, 104, 238)
 
 internal fun passengersLabel(n: Int): String = if (n == 1) "1 passenger" else "$n passengers"
 
-/**
- * A payment Chennai One asked for ("Pay ₹N"). [from] and [to] are what the events record (official
- * station names for Metro, the typed places for the Journey Planner); [label] is the summary line.
- */
 data class PendingPayment(
     val kind: String,
     val amount: Int,
@@ -42,11 +38,6 @@ data class PendingPayment(
 
 data class Ticket(val id: String, val payment: PendingPayment)
 
-/**
- * The pending payment and the tickets issued in this process. A payment never completes from
- * the UI: only the test-only `mark_paid` action (see [ChennaiOneConfigReceiver]) turns it into a
- * ticket with a QR code.
- */
 object Tickets {
     var pending: PendingPayment? = null
     val issued = ArrayList<Ticket>()
@@ -78,22 +69,14 @@ object Tickets {
     }
 }
 
-/** Chennai One's test switches; see the README. */
 object Switches {
-    /** "Enter your mobile number" until a test turns it off; the stub's login never completes from the UI. */
     val LOGIN_WALL = Switch("login_wall", listOf("on", "off"))
-    /** How long route search shows "Finding the best routes…" before the Route Options appear. */
     val LOADING_MS = Switch("loading_ms", numeric = true, numericDefault = 1000)
-    /** Asks for the real location permission when the journey planner opens, if it is not granted. */
     val LOCATION_PROMPT = Switch("location_prompt")
 
     val SPEC = ConfigSpec(listOf(LOGIN_WALL, LOADING_MS, LOCATION_PROMPT), actions = setOf("mark_paid"))
 }
 
-/**
- * `in.mobility.cumta.stub.CONFIG`: the switches above and the one-shot `mark_paid`, which
- * completes the pending "Pay ₹N" and shows the QR ticket (the UI never completes a payment).
- */
 class ChennaiOneConfigReceiver : ConfigReceiver() {
     override val spec: ConfigSpec = Switches.SPEC
 
@@ -101,12 +84,7 @@ class ChennaiOneConfigReceiver : ConfigReceiver() {
         if (action == "mark_paid") Tickets.markPaid(context) else super.runAction(context, action)
 }
 
-/**
- * The "Pay ₹N" sheet with UPI apps. Choosing an app records `upi_app_selected` and waits for a
- * payment that never comes from the UI; Back or "Cancel payment" abandons it.
- */
 object PaymentSheet {
-    /** CUMTA UPI (BHIM Vega) is the app's own UPI, from the Play Store listing; the others are a guess. */
     val UPI_APPS = listOf("CUMTA UPI" to "BHIM Vega", "Google Pay" to null, "PhonePe" to null, "Paytm" to null, "Other UPI apps" to null)
 
     fun show(activity: StubActivity, p: PendingPayment) {
@@ -160,7 +138,6 @@ object PaymentSheet {
     }
 }
 
-/** A QR-code-like square, drawn from the ticket id so the same ticket always looks the same. */
 class QrView(context: Context, private val seed: String) : View(context) {
     private val paint = Paint().apply { color = Color.BLACK }
     private val modules = 21

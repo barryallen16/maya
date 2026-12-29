@@ -7,14 +7,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Pure-timestamp tests for [EotPolicy].
- *
- * Timeline: `onSpeechEnd(t)` is VAD `speech_end` (after ≥ [EotTunables.vadSilenceMs] of silence);
- * the classifier wait starts at [t] and [EotPolicy.tick] answers [EotAction.Wait] until [t] + wait.
- * The EOT replay acceptance (median ≤ 1.0 s, 0/13 hesitation cuts) is `blocked:K0.8`: the reference
- * transcripts and weights are not in the repo yet.
- */
 class EotPolicyTest {
     private fun waitMs(action: EotAction): Int =
         (action as? EotAction.Wait)?.waitMs ?: throw AssertionError("expected Wait, was $action")
@@ -31,7 +23,6 @@ class EotPolicyTest {
 
     @Test
     fun vadSilenceEndsSpeechAtSpeechEndEventAfter300ms() {
-        // The caller drives VAD: speech_end arrives once 300 ms of silence has been observed.
         val p = policy(prob = 1f)
         p.listenStart(0)
         assertEquals(EotAction.KeepListening, p.onSpeechStart(100))
@@ -156,19 +147,15 @@ class EotPolicyTest {
 
     @Test
     fun shortAnswerWindowSurfacesRemainingAndUsedAndExpiresToComplete() {
-        // UNSURE (classifier 0.3) waits 1 s, so the 4 s window is what finally expires.
         val p = policy(prob = 0.3f, tunables = EotTunables.DEFAULT.shortAnswer())
         p.listenStart(0)
         assertEquals(4_000, p.remainingConfirmWindowMs(0))
         assertEquals(0, p.usedConfirmWindowMs(0))
         p.onSpeechStart(0)
         p.onSpeechEnd(1_300, "yes")
-        // The window opens on the speech decision: 4 s from t = 1_300.
         assertEquals(1_000, waitMs(p.tick(1_300)))
         assertEquals(3_700, p.remainingConfirmWindowMs(1_600))
         assertEquals(300, p.usedConfirmWindowMs(1_600))
-        // The 1 s UNSURE wait would complete at 2_300; expiry must take the same documented action
-        // when the window ends first.
         val q = policy(prob = 0.3f, tunables = EotTunables.DEFAULT.shortAnswer())
         q.listenStart(0)
         q.onSpeechStart(0)
@@ -199,10 +186,8 @@ class EotPolicyTest {
         p.onSpeechEnd(1_300, "open maps")
         assertEquals(EotAction.Complete("open maps"), p.tick(1_900))
         assertTrue(p.isComplete)
-        // Further ticks keep the terminal action instead of re-entering the wait.
         assertEquals(EotAction.Complete("open maps"), p.tick(2_500))
         assertEquals(EotAction.Complete("open maps"), p.tick(3_000))
-        // Only a new speech start resumes.
         assertEquals(EotAction.Resumed, p.onSpeechStart(3_100))
     }
 

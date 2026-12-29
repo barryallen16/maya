@@ -55,7 +55,6 @@ class ContactMatcherTest {
 
     @Test
     fun exactMatchBeatsPartialNameAtTheGapBoundary() {
-        // "jay" (100) vs "jay ak" (90) → gap 0.10 exactly → Resolved.
         val m = matcher(jaya, jayaAkka).match("jaya")
         assertEquals(jaya, (m as ContactMatch.Resolved).contact)
     }
@@ -83,7 +82,6 @@ class ContactMatcherTest {
 
     @Test
     fun singleCharacterMisspellingAtTheExactThresholdResolves() {
-        // "vickram" vs "vikram": 1 edit over 7 chars → 6/7 = 0.85 exactly → Resolved.
         val m = matcher(vikram).match("vickram")
         assertEquals(0.85f, (m as ContactMatch.Resolved).score)
     }

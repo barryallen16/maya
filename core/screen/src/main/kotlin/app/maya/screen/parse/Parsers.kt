@@ -2,29 +2,17 @@ package app.maya.screen.parse
 
 import app.maya.screen.snapshot.SnapshotNormaliser
 
-/**
- * Registry of named parsers with typed capture groups. Base design §5.2 (`parsers`).
- *
- * Every parser runs on text normalised by [SnapshotNormaliser.normalise] first; an unknown parser
- * id returns null.
- */
 object Parsers {
-    /** Rapido fare row description; categories observed: Bike Rated by Women, Scooty, Auto Lite, Auto, Cab Economy. */
     val RAPIDO_FARE = "rapido_fare_row"
 
-    /** Rapido drop-location field description. */
     val RAPIDO_DROP_FIELD = "rapido_drop_field"
 
-    /** Maps mode tab: "<mode> mode: <duration>" with min and hour forms. */
     val MAPS_MODE_TAB = "maps_mode_tab"
 
-    /** Tasks list chip: "<list>, <n> active tasks" with a singular form. */
     val TASKS_CHIP = "tasks_chip"
 
-    /** YouTube feed row: "TITLE – DURATION – – CHANNEL[, verified|, Official Artist Channel] - VIEWS - AGE – play video". */
     val YOUTUBE_ROW = "youtube_row"
 
-    /** WhatsApp outgoing tick state: Sent, Delivered, Read. */
     val WHATSAPP_STATUS = "whatsapp_status"
 
     private val specs: Map<String, ParserSpec> = listOf(
@@ -68,10 +56,8 @@ object Parsers {
         ),
     ).associateBy { it.id }
 
-    /** Parses [text] with [id]; returns null for an unknown id, no match, or an unparseable typed group. */
     fun parse(id: String, text: String): ParserResult? = specs[id]?.let { parse(it, text) }
 
-    /** Parses [text] with an explicit [spec] on normalised text. */
     fun parse(spec: ParserSpec, text: String): ParserResult? {
         val normalised = SnapshotNormaliser.normalise(text)
         val match = compiled.getOrPut(spec.pattern) { Regex(spec.pattern) }.matchEntire(normalised) ?: return null
@@ -88,15 +74,12 @@ object Parsers {
         return ParserResult(spec.id, values, raw)
     }
 
-    /** Parser ids known to the registry. */
     fun ids(): Set<String> = specs.keys
 
-    /** Compiled spec for [id], or null when the id is unknown. */
     fun specOf(id: String): ParserSpec? = specs[id]
 
     private val compiled: MutableMap<String, Regex> = HashMap()
 
-    /** Durations in whole minutes from forms such as `34 min`, `2 hr 53`, `1 hour 5 mins`, `12:30`. */
     fun durationMinutes(text: String): Int? {
         val normalised = SnapshotNormaliser.normalise(text).lowercase()
         CLOCK_DURATION.matchEntire(normalised)?.let { match ->

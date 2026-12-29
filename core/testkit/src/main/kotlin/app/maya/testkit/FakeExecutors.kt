@@ -13,7 +13,6 @@ import app.maya.contracts.Preflight
 import app.maya.contracts.ResolvedIntent
 import app.maya.contracts.TurnCtx
 
-/** Scripted executor with fixed [id], [preflightResult] and [runResult]; records calls. */
 class FakeExecutor(
     override val id: ExecutorId = ExecutorId("test.executor"),
     var preflightResult: Preflight = Preflight.Ok,
@@ -35,7 +34,6 @@ class FakeExecutor(
     }
 }
 
-/** Scripted router mapping intents to executors, falling back to [defaultExecutor]. */
 class FakeExecutorRouter(
     var byIntent: Map<IntentId, Executor> = emptyMap(),
     var defaultExecutor: Executor? = null,

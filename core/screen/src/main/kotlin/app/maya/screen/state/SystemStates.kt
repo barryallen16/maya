@@ -5,23 +5,10 @@ import app.maya.contracts.JsonValue
 import app.maya.contracts.ScreenSnapshot
 import app.maya.contracts.WindowType
 
-/**
- * Ordered system-state list loaded from `system_states.json`; first match wins. Base design §5.5.
- *
- * `keyguard` is decided by the injected [KeyguardState] before any marker row. Rows 2–5 are tried
- * before app states when the topmost window belongs to a system package; the caller applies that
- * ordering with [evaluate]. `escape` is capped per flow at [escapeMax] (default 2).
- */
 class SystemStates(
     val rows: List<SystemStateRow>,
     val escapeMax: Int,
 ) {
-    /**
-     * First matching row for [snapshot]: `keyguard` first when [keyguard] reports locked, then the
-     * marker rows in file order. [foregroundPkg] is the topmost application window's package and
-     * [allowedHandoffPackages] are the model's allowed foreign packages; both only affect the
-     * `other_app_takeover` row.
-     */
     fun evaluate(
         snapshot: ScreenSnapshot,
         keyguard: KeyguardState,
@@ -30,9 +17,6 @@ class SystemStates(
     ): SystemStateMatch? {
         if (keyguard.isKeyguardLocked()) return SystemStateMatch(KEYGUARD, actionOf(KEYGUARD))
         for (row in rows) {
-            // `allowedHandoffPackages` names foreign packages that host this model's states, so a
-            // foreign foreground package outside that list is a takeover; a foreign package in the
-            // list is expected hands-off territory and is not this state.
             if (row.stateId == OTHER_APP_TAKEOVER) {
                 val pkg = foregroundPkg ?: snapshot.fingerprint.pkg
                 val expectedHandoff = allowedHandoffPackages.isNotEmpty() && pkg in allowedHandoffPackages
@@ -46,7 +30,6 @@ class SystemStates(
         return null
     }
 
-    /** True when the topmost window belongs to a system package, so rows 2–5 run before app states. */
     fun isSystemForeground(snapshot: ScreenSnapshot): Boolean {
         val top = snapshot.windows.maxByOrNull { it.layer } ?: return false
         return top.pkg in SYSTEM_PACKAGES || top.type == WindowType.SYSTEM
@@ -87,10 +70,8 @@ class SystemStates(
 
         private val loaded: SystemStates by lazy { load() }
 
-        /** Parsed `system_states.json` rows in evaluation order and the flow escape cap. */
         fun default(): SystemStates = loaded
 
-        /** Parses a `system_states.json` document the same shape as the bundled resource. */
         fun parse(json: String): SystemStates {
             val root = Json.parse(json) as? JsonValue.Obj
                 ?: throw IllegalArgumentException("system_states: root must be an object")

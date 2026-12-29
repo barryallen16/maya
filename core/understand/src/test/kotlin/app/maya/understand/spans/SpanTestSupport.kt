@@ -13,7 +13,6 @@ import app.maya.contracts.Span
 import app.maya.contracts.Utterance
 import app.maya.contracts.UttSource
 
-/** Fixtures shared by the SPAN-1..4 tests. */
 internal object SpanTestSupport {
     fun utterance(text: String, lang: Lang = Lang.EN): Utterance = Utterance(
         text = text,

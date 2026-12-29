@@ -7,41 +7,23 @@ import app.maya.contracts.Slot
 import app.maya.contracts.Utterance
 import java.security.MessageDigest
 
-/** The two parts of a labeller request: [prefix] is byte-stable across turns, [turn] varies. */
 data class PromptParts(val prefix: String, val turn: String)
 
-/** Per-turn context the labeller cannot read from the contracts dialogue state. */
 data class LabellerContext(
-    /** Labels of installed apps; all of them go into the prefix (never truncated). */
     val installedApps: List<String> = emptyList(),
-    /** Candidate contact names; the turn part carries at most [LabellerPrompt.MAX_CONTACTS]. */
     val contactCandidates: List<String> = emptyList(),
-    /** Taught personal facts; truncated to [LabellerPrompt.MAX_FACTS] × [LabellerPrompt.MAX_FACT_CHARS]. */
     val personalFacts: List<String> = emptyList(),
-    /** Foreground package or label; "unknown" when absent. */
     val foregroundApp: String = "unknown",
 )
 
-/**
- * Builds the labeller request of base design §4.3.
- *
- * The prefix holds the rules, examples, the closed intent list (generated [IntentId]), every installed
- * app label and the taught facts (≤ [MAX_FACTS] × [MAX_FACT_CHARS] characters); it is built from
- * [LabellerContext] and never from the utterance, so two turns with the same context send the same
- * bytes. The turn part holds the utterance with character indices, at most [MAX_CONTACTS] candidate
- * contact names, the pending-question enum plus slot when one is pending, and the mock env markers
- * `Installed apps:` and `Foreground app:` that the Sarvam mock and the eval cassettes key on.
- */
 object LabellerPrompt {
     const val MAX_FACTS: Int = 20
     const val MAX_FACT_CHARS: Int = 60
     const val MAX_CONTACTS: Int = 6
 
-    /** `null` pending: the turn carries the "none" marker so the bytes stay deterministic. */
     fun build(u: Utterance, d: DialogueState, ctx: LabellerContext = LabellerContext()): PromptParts =
         PromptParts(prefix(ctx), turn(u, d, ctx))
 
-    /** The byte-stable prefix: rules, examples, closed intents, installed apps, facts. */
     fun prefix(ctx: LabellerContext): String = buildString {
         append(RULES).append('\n')
         append(EXAMPLES).append('\n')
@@ -50,7 +32,6 @@ object LabellerPrompt {
         append("Facts:\n").append(factLines(ctx.personalFacts)).append('\n')
     }
 
-    /** The turn part: indexed utterance, contact candidates, pending question, env markers. */
     fun turn(u: Utterance, d: DialogueState, ctx: LabellerContext): String = buildString {
         append("Utterance: ").append(indexed(u.text)).append('\n')
         append("Contacts:\n").append(contactLines(ctx.contactCandidates)).append('\n')
@@ -59,11 +40,9 @@ object LabellerPrompt {
         append("Installed apps:\n").append(appLines(ctx.installedApps))
     }
 
-    /** SHA-256 hex of the canonical prefix+turn text; identifies an eval record. */
     fun promptHash(parts: PromptParts): String =
         hex(MessageDigest.getInstance("SHA-256").digest((parts.prefix + "\n" + parts.turn).toByteArray()))
 
-    /** The closed intent list as the generated [IntentId] order, plus the escape hatch. */
     fun intentList(): String = IntentId.entries.joinToString(", ") { it.name } + ", UNSUPPORTED"
 
     private fun indexed(text: String): String =
@@ -100,7 +79,6 @@ object LabellerPrompt {
         return out.toString()
     }
 
-    /** Slot ids the schema allows, so a `spans` key is a closed [Slot]. */
     internal val SLOT_NAMES: String = Slot.entries.joinToString(", ") { "\"${it.name}\"" }
 
     private val RULES: String = """

@@ -3,7 +3,6 @@ package app.maya.agent.core
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Words inside a message never become actions or recipients, whatever the model planned. */
 class PlannerFrameTest {
     private val names = listOf("Appa", "Amma", "Vikram")
     private val apps = setOf("com.whatsapp")
@@ -38,7 +37,6 @@ class PlannerFrameTest {
     }
 
     @Test fun aRephrasingForTheWrongPersonIsNotSent() {
-        // "tell Appa to call Amma": the model wrote to Amma. Nothing goes to Amma, and Appa's message is asked for.
         val model = """{"steps":[{"tool":"whatsapp_message","contact":2,"text":"Appa-க்கு call பண்ண சொல்லுங்க."}]}"""
         assertEquals(listOf(PlanStep.Ask("என்ன message அனுப்பணும்?")), parse(model, "tell Appa to call Amma"))
     }

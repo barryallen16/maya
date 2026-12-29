@@ -7,10 +7,6 @@ import app.maya.contracts.PhraseId
 import app.maya.contracts.RefuseReason
 import app.maya.contracts.Slot
 
-/**
- * Phrase ids emitted by PolicyEngine and their declared arguments. Every id here is registered in
- * `phrases/ids.json` with `owner: "policy"`. Base design §3.5, §4.5.
- */
 object PolicyLines {
     val REFUSE_MONEY = PhraseId("POLICY_REFUSE_MONEY")
     val REFUSE_DESTRUCTIVE = PhraseId("POLICY_REFUSE_DESTRUCTIVE")
@@ -30,7 +26,6 @@ object PolicyLines {
 
     val CONFIRM_GENERIC = PhraseId("POLICY_CONFIRM_GENERIC")
 
-    /** Refusal line for [reason]; [arg] carries the grant or app name when the reason needs one. */
     fun refuse(reason: RefuseReason, arg: String? = null): LineSpec {
         val (id, argName) = when (reason) {
             RefuseReason.MONEY -> REFUSE_MONEY to null
@@ -50,9 +45,7 @@ object PolicyLines {
         return LineSpec(id, args)
     }
 
-    /** Refusal line naming the missing grant. Base design §4.5. */
     fun needsGrant(grant: Grant): LineSpec = LineSpec(REFUSE_NEEDS_GRANT, mapOf("grant" to LineArg.Name(grant.name)))
 
-    /** Ask line for one missing slot. Base design §3.5 row 5. */
     fun ask(slot: Slot): LineSpec = LineSpec(ASK_SLOT, mapOf("slot" to LineArg.Name(slot.name)))
 }

@@ -16,8 +16,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from maya_e2e import setup  # noqa: E402
-from maya_e2e.device import Device, DeviceError  # noqa: E402
+from maya_e2e import setup
+from maya_e2e.device import Device, DeviceError
 
 REPO = os.path.dirname(os.path.dirname(HERE))
 DEFAULT_APK = os.path.join(REPO, "app", "build", "outputs", "apk", "debug", "app-debug.apk")

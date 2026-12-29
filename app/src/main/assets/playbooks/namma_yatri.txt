@@ -1,0 +1,10 @@
+title: Namma Yatri
+names: namma yatri, nammayatri, ny
+words: auto, cab, metro, ride, fare
+packages: in.juspay.nammayatri
+- Launch Namma Yatri by package name (in.juspay.nammayatri); geo: intents ignore passed coordinates and reopen Confirm pick up location.
+- If the launch WebView appears, tap #webview_close; on the login screen, stop and hand over to the user.
+- On Home, tap #home_where_are_you_going, type into the EditText, and pick a suggestion by role and description (suggestion IDs are random UUIDs).
+- Choose a vehicle card (#choose_ride_card_auto, #choose_ride_card_singapengal_auto, #choose_ride_card_ac_cab) and stop to confirm before tapping #review_journey_button_cta.
+- For Metro (#service_option_METRO_V2), set stations and passenger count, then stop before paying inside the Juspay Payment Methods overlay (scn_paymentpagescreen).
+- On an assigned ride, OTP digits are space-separated ("OTP: <d> <d> <d> <d>"); confirm before tapping #cancel-trip-button-main or #cancellation_reason_submit.

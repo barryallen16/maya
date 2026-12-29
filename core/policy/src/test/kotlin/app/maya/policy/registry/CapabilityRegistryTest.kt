@@ -96,7 +96,6 @@ class CapabilityRegistryTest {
             assertEquals(intent, shipped.capability(intent).intent)
             assertEquals(shipped.capability(intent).shipped, shipped.isShipped(intent))
         }
-        // release/capabilities.json has no shipped rows yet, so every row is unshipped.
         assertTrue(IntentId.entries.none { shipped.isShipped(it) })
         assertFalse(registry.isShipped(IntentId.CALL))
         assertTrue(IntentId.entries.none { registry.isShipped(it) })

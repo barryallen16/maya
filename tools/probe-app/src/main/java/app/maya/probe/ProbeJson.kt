@@ -1,6 +1,5 @@
 package app.maya.probe
 
-/** Minimal JSON writer for probe results: maps and lists drawn from enums, bools, ints, names and paths. */
 internal object ProbeJson {
 
     fun str(value: String): String {
@@ -22,7 +21,6 @@ internal object ProbeJson {
 
     fun strList(values: List<String>): Raw = Raw(arr(values))
 
-    /** Already-encoded JSON inserted verbatim (arrays/objects built from [obj]). */
     class Raw(val json: String)
 
     fun obj(vararg pairs: Pair<String, Any?>): String = pairs.joinToString(",", "{", "}") { (k, v) ->

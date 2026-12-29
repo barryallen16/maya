@@ -66,8 +66,6 @@ data class ScreenTree(
         if (packageName != other.packageName || sensitiveMasked != other.sensitiveMasked) return false
         if (nodes.size != other.nodes.size) return false
         for (i in nodes.indices) {
-            // A flipped switch is a real change even when nothing else on screen moves; without
-            // this the agent hears "did not change" and taps the switch back.
             if (!nodes[i].matchesSnapshot(other.nodes[i]) || nodes[i].checked != other.nodes[i].checked) return false
         }
         return true
@@ -130,10 +128,6 @@ data class ScreenTree(
 
 private val SCREEN_TAG = Regex("</?screen(?:_content)?", RegexOption.IGNORE_CASE)
 
-/**
- * A screen label as it may go into any model prompt: one-time codes redacted and the delimiting
- * tags removed, so on-screen text can neither leak a code nor close the untrusted block.
- */
 fun promptSafeLabel(label: String): String = redactOtpLabel(stripScreenTags(label))
 
 private fun stripScreenTags(label: String): String {

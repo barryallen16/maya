@@ -81,8 +81,6 @@ class SystemStatesTest {
                 node(3, viewId = "com.android.permissioncontroller:id/permission_deny_button"),
             ),
         )
-        // The foreign permission dialog is never answered: FR-5 makes it NeverDismiss, and the
-        // system-state evaluation still reports it (not the foreign takeover row).
         assertEquals("permission_dialog", states.evaluate(snap, unlocked, setOf("com.android.permissioncontroller"), "com.android.permissioncontroller")?.stateId)
         assertEquals("permission_dialog", states.evaluate(snap, unlocked, emptySet(), "com.android.permissioncontroller")?.stateId)
         val trap = TrapSpec(id = "permission_deny", match = "id:permission_deny_button")

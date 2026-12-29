@@ -20,12 +20,6 @@ import app.maya.stubs.core.Ui
 import app.maya.stubs.core.Vehicle
 import com.rapido.passenger.R
 
-/**
- * Home: the pickup row, the "Where are you going?" box, recent places, the Explore tiles and an
- * offers banner, plus the ride in progress. On a fresh start it can show, one after another, the
- * Location Accuracy dialog, the last ride's rating sheet and a promo popup (test switches). With
- * the login wall on, it hands over to [LoginActivity].
- */
 class HomeActivity : StubActivity() {
     private val refresh: () -> Unit = { build() }
     private val handler = Handler(Looper.getMainLooper())
@@ -62,7 +56,6 @@ class HomeActivity : StubActivity() {
             setBackgroundColor(RAPIDO_YELLOW)
             val p = Ui.dp(this@HomeActivity, 4)
             setPadding(p, p, p, p)
-            // The hamburger menu has no label, as in many real apps.
             addView(Ui.iconButton(this@HomeActivity, android.R.drawable.ic_menu_sort_by_size, null, R.id.menu) { record("menu") })
             val pickup = Rides.pickup(this@HomeActivity)
             addView(Ui.column(this@HomeActivity).apply {
@@ -125,7 +118,6 @@ class HomeActivity : StubActivity() {
             }
         })
 
-        // The offer from the App Store listing's first screenshot.
         page.addView(Ui.column(this).apply {
             id = R.id.offer_banner
             background = GradientDrawable().apply { setColor(Color.rgb(30, 60, 120)); cornerRadius = Ui.dp(this@HomeActivity, 12).toFloat() }
@@ -178,7 +170,6 @@ class HomeActivity : StubActivity() {
         startActivity(Intent(this, RideOptionsActivity::class.java).putExtra(EXTRA_DROP, place.name))
     }
 
-    // ---- startup popups ---------------------------------------------------------------------
 
     private fun showStartupPopups() {
         val queue = ArrayList<() -> Unit>()
@@ -195,7 +186,6 @@ class HomeActivity : StubActivity() {
         next()
     }
 
-    /** The Google Play services prompt the real app triggers on start (here hosted by the stub itself). */
     private fun locationDialog(next: () -> Unit) {
         AlertDialog.Builder(this)
             .setTitle("Location Accuracy")
@@ -206,13 +196,11 @@ class HomeActivity : StubActivity() {
             .setOnDismissListener { next() }
             .show()
             .apply {
-                // Sentence case like the real dialog ("No thanks", "Turn on"), not the framework's caps.
                 getButton(AlertDialog.BUTTON_POSITIVE)?.isAllCaps = false
                 getButton(AlertDialog.BUTTON_NEGATIVE)?.isAllCaps = false
             }
     }
 
-    /** The last ride's rating sheet: five stars and Skip. Back does nothing. */
     private fun ratingSheet(next: () -> Unit) {
         val d = sheet(this)
         val body = sheetBody(this)
@@ -237,10 +225,6 @@ class HomeActivity : StubActivity() {
         d.show()
     }
 
-    /**
-     * The FREERIDE promo with "Book Now" and a Close button (#dismissButton). When [sticky], Close
-     * reports an accessibility click as done but ignores it; a real touch or Back still closes it.
-     */
     private fun promoPopup(sticky: Boolean, next: () -> Unit) {
         val d = sheet(this, bottom = false)
         val body = sheetBody(this)

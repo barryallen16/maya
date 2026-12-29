@@ -71,7 +71,6 @@ class DefaultGroundingGateTest {
 
     @Test
     fun gr3NumberMustMatchSpanDigitsOrContact() {
-        // "919000000000" starts at index 5 and ends at 17.
         val u = S.utterance("call 919000000000")
         val label = S.labelled(spans = mapOf(Slot.NUMBER to Span(5, 17)))
         val bad = S.resolved(
@@ -80,7 +79,6 @@ class DefaultGroundingGateTest {
         )
         assertEquals(Grounding.Violation(GroundingRule.GR_3, Slot.NUMBER), gate.check(bad, u, S.dialogueState()))
 
-        // The resolved contact supplies the same digits as the NUMBER span.
         val ok = S.resolved(
             args = mapOf(
                 Slot.RECIPIENT to Arg(
@@ -148,7 +146,6 @@ class DefaultGroundingGateTest {
         )
         assertEquals(Grounding.Ok, gate.check(ok, u, S.dialogueState()))
 
-        // A recipient span inside the content span means content added a recipient.
         val innerLabel = label.copy(spans = mapOf(Slot.RECIPIENT to Span(12, 16), Slot.CONTENT to Span(10, 19)))
         val inner = S.resolved(
             intent = app.maya.contracts.IntentId.MESSAGE_SEND,
@@ -164,7 +161,6 @@ class DefaultGroundingGateTest {
     @Test
     fun gr7ScreenTextNeverSuppliesAnArgument() {
         val u = S.utterance("one")
-        // A numbered overlay item (Value.Choice) is screen-derived and only a spoken CHOICE licenses it.
         val unspokenChoice = S.resolved(
             intent = app.maya.contracts.IntentId.SCREEN_TAP_NUMBER,
             args = mapOf(
@@ -174,7 +170,6 @@ class DefaultGroundingGateTest {
         )
         assertEquals(Grounding.Violation(GroundingRule.GR_7, Slot.CHOICE), gate.check(unspokenChoice, u, S.dialogueState()))
 
-        // A spoken CHOICE (the user chosen item, a dialogue answer or a spoken span) is licensed.
         val spokenChoice = S.resolved(
             intent = app.maya.contracts.IntentId.SCREEN_TAP_NUMBER,
             args = mapOf(
@@ -196,7 +191,6 @@ class DefaultGroundingGateTest {
 
     @Test
     fun gr7DoesNotConflateMemoryWithScreenText() {
-        // GR-2 accepts FromMemory; memory is not screen text, so GR-7 must not reject it.
         val u = S.utterance("call amma")
         val fromMemory = S.resolved(
             args = mapOf(

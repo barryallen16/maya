@@ -3,7 +3,6 @@ package app.maya.testkit
 import app.maya.contracts.Telemetry
 import app.maya.contracts.TelemetryEvent
 
-/** Records telemetry events and rejects any field that could carry free text (PRIV-1, §8). */
 class FakeTelemetry : Telemetry {
     val emitted = mutableListOf<TelemetryEvent>()
 
@@ -17,7 +16,6 @@ class FakeTelemetry : Telemetry {
             val type = field.type
             val id = "${e.javaClass.simpleName}.${field.name}"
             if (type == String::class.java || type == CharSequence::class.java) {
-                // String-backed value classes erase to String; only known closed-id fields may stay String.
                 if (field.name !in CLOSED_ID_FIELD_NAMES) {
                     throw AssertionError("telemetry $id carries free-text String")
                 }

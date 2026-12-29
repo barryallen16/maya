@@ -4,10 +4,6 @@ import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
 import java.util.concurrent.atomic.AtomicLong
 
-/**
- * Accessibility service for the probe app. Counts events and builds snapshots of every window;
- * never logs node text (BR-§5.1 capture rules).
- */
 class ProbeAccessibilityService : AccessibilityService() {
 
     companion object {
@@ -42,7 +38,6 @@ class ProbeAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    /** Capture every window; missing windows are handled as empty lists. */
     fun capture(seq: Long): ProbeSnapshot {
         val seqNumber = if (seq >= 0) seq else snapshotSeq.incrementAndGet()
         val windows = try {

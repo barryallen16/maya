@@ -19,12 +19,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-/**
- * One realtime session against a loopback WebSocket server that plays Sarvam's side of the
- * protocol, the way the debug Sarvam mock does: what reaches the server, and when awaitFinal returns.
- */
 class StreamingSttSessionTest {
-    /** A one-connection RFC 6455 server. Client frames are recorded; text replies come from [onText]. */
     private class FakeRealtimeServer(
         private val answerClose: Boolean = true,
         private val holdHandshake: CountDownLatch? = null,
@@ -175,7 +170,6 @@ class StreamingSttSessionTest {
         stt.sendAudio(first)
         stt.sendAudio(second)
         release.countDown()
-        // Sent while the socket opens: it must neither overtake the queue nor stay queued.
         stt.sendAudio(third)
         waitFor("all audio") { server.audioBytes() == first.size + second.size + third.size }
         assertTrue((first + second + third).contentEquals(server.audio))
@@ -202,7 +196,6 @@ class StreamingSttSessionTest {
         assertEquals("Jaya-kku message pannu naan late-aa varen", result?.text)
         assertEquals("ta-IN", result?.language)
         assertTrue(server.texts.any { it.contains("\"end\"") })
-        // Metadata only: the transcript never reaches the log.
         assertFalse(logs.toString(), logs.any { it.contains("Jaya") || it.contains("varen") })
     }
 
@@ -223,7 +216,6 @@ class StreamingSttSessionTest {
 
     @Test
     fun closingFromAnotherThreadEndsTheWaitAtOnce() {
-        // A server that never answers, as on a stalled mobile network.
         val server = server(answerClose = false)
         val stt = sttFor(server)
         stt.start()

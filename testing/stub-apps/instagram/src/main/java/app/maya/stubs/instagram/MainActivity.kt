@@ -10,10 +10,6 @@ import app.maya.stubs.core.StubActivity
 import app.maya.stubs.core.Ui
 import com.instagram.android.R
 
-/**
- * Launcher and link target. Every open is an `intent` record; profile links also record
- * `profile` with the handle. The feed is static.
- */
 class MainActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

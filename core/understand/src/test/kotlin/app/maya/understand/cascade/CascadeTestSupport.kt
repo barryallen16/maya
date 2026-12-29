@@ -18,7 +18,6 @@ import app.maya.contracts.UnderstandTier
 import app.maya.contracts.Utterance
 import app.maya.contracts.UttSource
 
-/** Fixtures shared by the cascade tests. */
 internal object CascadeTestSupport {
     private val clock = object : Clock {
         override fun nowMs(): Long = 0
@@ -71,7 +70,6 @@ internal object CascadeTestSupport {
         order = order,
     )
 
-    /** Scripted tier that records how many times it was called. */
     class FakeTier(
         override val source: LabelSource,
         private val label: (Utterance) -> TierResult,

@@ -9,31 +9,20 @@ import app.maya.contracts.Value
 import app.maya.resolve.misc.PhoneNumbers
 import app.maya.text.PhoneticFold
 
-/** Result of matching one RECIPIENT span against the contact index. Base design §4.4. */
 sealed interface ContactMatch {
-    /** A single contact cleared the ranking rules. Base design §4.4. */
     data class Resolved(val contact: ContactRef, val score: Float) : ContactMatch
 
-    /** The span is a raw phone number. Base design §4.4 ("raw numbers → `Value.Number`"). */
     data class Number(val number: PhoneNumber) : ContactMatch
 
-    /** Several plausible contacts; at most three, with spoken labels. Base design §4.4. */
     data class Ambiguous(val candidates: List<Candidate>) : ContactMatch
 
-    /** Nothing scored at or above [CANDIDATE_SCORE]. Base design §4.4. */
     data object NotFound : ContactMatch
 }
 
-/**
- * Contact matching over the RECIPIENT span only. Base design §4.4: denylist tokens, relation
- * aliases through [PhoneticFold], edit distance on the fold for misspellings, ranking
- * `top ≥ 0.85 and top − second ≥ 0.10` → Resolved, else Ambiguous (≤ 3), nothing `≥ 0.6` → NotFound.
- */
 class ContactMatcher(private val contacts: ContactsPort) {
     private var cached: List<ContactRef> = emptyList()
     private var index: ContactIndex = ContactIndex.build(emptyList())
 
-    /** Rebuilds the index when `ContactsPort.all()` changed. Base design §4.4 ("refreshed on change"). */
     fun refresh(): ContactIndex {
         val list = contacts.all()
         if (list != cached) {
@@ -43,7 +32,6 @@ class ContactMatcher(private val contacts: ContactsPort) {
         return index
     }
 
-    /** Matches [spanText] against the contact index; never called with the whole utterance. */
     fun match(spanText: String): ContactMatch {
         val text = spanText.trim()
         if (text.isEmpty()) return ContactMatch.NotFound
@@ -73,11 +61,6 @@ class ContactMatcher(private val contacts: ContactsPort) {
         return ContactMatch.Ambiguous(candidates)
     }
 
-    /**
-     * Header check for WhatsApp sends. Base design §4.4: MATCH = same contact by reverse lookup,
-     * ≥ 0.9 against its name (fold), or a header number whose E.164 equals the resolved number;
-     * other names → MISMATCH; blank / invisible / zero-bounds → BLANK.
-     */
     fun matchHeader(expected: ContactRef, headerText: String, resolvedNumber: PhoneNumber?): HeaderMatch {
         if (!isVisible(headerText)) return HeaderMatch.BLANK
         val headerDigits = PhoneNumbers.digits(headerText)
@@ -98,7 +81,6 @@ class ContactMatcher(private val contacts: ContactsPort) {
         return if (points >= HEADER_SCORE) HeaderMatch.MATCH else HeaderMatch.MISMATCH
     }
 
-    /** Read-aloud label; duplicate display names get the last four number digits appended. */
     private fun spokenLabel(entry: IndexedContact): String {
         val name = entry.ref.displayName.trim()
         val names = refresh().entries.count { it.ref.displayName.trim().equals(name, ignoreCase = true) }
@@ -107,16 +89,11 @@ class ContactMatcher(private val contacts: ContactsPort) {
     }
 
     private companion object {
-        /** Scoring is integer points 0..100 so the 0.85 / 0.10 boundaries are exact. Base design §4.4. */
         const val RESOLVE_SCORE = 85
         const val CANDIDATE_SCORE = 60
         const val MIN_GAP = 10
         const val HEADER_SCORE = 90
 
-        /**
-         * Tokens never matched as contacts; folded from the §4.4 denylist at load time so the
-         * spelled tokens and their phonetic variants agree.
-         */
         val DENYLIST: Set<String> = listOf(
             "paaru", "house", "veetla", "sir", "okay", "appadiye", "playing", "center", "side", "back",
         ).flatMap { PhoneticFold.words(it) }.toSet()
@@ -125,13 +102,11 @@ class ContactMatcher(private val contacts: ContactsPort) {
             "kku", "ku", "kitta", "oda", "ke", "ko", "se", "ki", "ka", "la", "le", "nu", "na",
         ).flatMap { PhoneticFold.words(it) }.toSet()
 
-        /** Drops trailing case suffixes ("jaya-kku" → "jay") from a multi-token query. */
         fun trimSuffixes(queryTokens: List<String>): List<String> {
             val trimmed = queryTokens.dropLastWhile { it in CASE_SUFFIX }
             return trimmed.ifEmpty { queryTokens }
         }
 
-        /** Points for [queryTokens] against one indexed contact; 0 when the names do not overlap. */
         fun score(queryTokens: List<String>, contact: IndexedContact): Int {
             if (queryTokens.isEmpty() || contact.tokens.isEmpty()) return 0
             val tokens = contact.tokens
@@ -145,7 +120,6 @@ class ContactMatcher(private val contacts: ContactsPort) {
             val foldSim = similarity(q, contact.fold)
             val tokenSim = trimmed.maxOf { qt -> tokens.maxOf { ct -> similarity(qt, ct) } }
             val best = maxOf(foldSim, tokenSim)
-            // A fuzzy match spanning a partial name never outranks a match on the whole name.
             return if (trimmed.size == tokens.size) best else minOf(best, 89)
         }
 
@@ -188,7 +162,6 @@ class ContactMatcher(private val contacts: ContactsPort) {
             return prev[b.length]
         }
 
-        /** False for blank text and text made only of invisible or format code points. */
         fun isVisible(text: String): Boolean {
             if (text.isEmpty()) return false
             var i = 0

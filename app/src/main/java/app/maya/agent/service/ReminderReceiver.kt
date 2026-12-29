@@ -12,11 +12,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import app.maya.agent.MainActivity
 
-/**
- * Delivers a reminder: Maya says it aloud when the accessibility service is running and idle, and
- * a notification shows it either way. The reminder text is never run as a command and never
- * logged.
- */
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val text = intent.getStringExtra(EXTRA_TEXT)?.trim().orEmpty()
@@ -64,7 +59,6 @@ class ReminderReceiver : BroadcastReceiver() {
         const val EXTRA_TEXT = "app.maya.agent.extra.REMINDER_TEXT"
         const val EXTRA_TRIGGER_AT = "app.maya.agent.extra.REMINDER_AT"
 
-        /** One pending alarm and notification per reminder text and time. */
         fun requestCode(text: String, triggerAtMillis: Long): Int = text.hashCode() xor triggerAtMillis.hashCode()
     }
 }

@@ -55,7 +55,6 @@ SUITES = ["unit", "mock", "stubs", "e2e", "voice", "ui", "planner"]
 MOCK_PORT = 8787
 MOCK_URL_FROM_EMULATOR = f"http://10.0.2.2:{MOCK_PORT}"
 
-# Which suites a changed path calls for. First match wins; order from specific to general.
 IMPACT = [
     (r"^docs/|^research/(?!evals/)|\.md$|^LICENSE$|^VISION\.md$", []),
     (r"^research/evals/", ["planner"]),
@@ -216,11 +215,10 @@ def changed_suites(base):
 def suite_unit(args, ctx):
     ensure_local_properties(REPO)
     results = os.path.join(REPO, "app", "build", "test-results", "testDebugUnitTest")
-    shutil.rmtree(results, ignore_errors=True)  # count this run's results only
+    shutil.rmtree(results, ignore_errors=True)
     code, _ = run(["sh", "./gradlew", ":app:testDebugUnitTest", "-q"] + (["--offline"] if args.offline_build else []),
                   env=java_env())
     total, failed = junit_counts(results)
-    # The harness's own tests: log-check rules, the app's log templates, scenario files.
     hcode, out = run([sys.executable, "-B", "-m", "unittest", "discover", "-s", ".", "-p", "test_*.py"],
                      cwd=os.path.join(HERE, "e2e"), quiet=True)
     m = re.search(r"Ran (\d+) tests", out)
@@ -261,8 +259,6 @@ def prepare_device(args, ctx, sarvam_url):
         env = dict(os.environ)
         key_path = ctx["key_file"].path
         if args.sarvam == "replay":
-            # The mock ignores keys; Maya only needs one present to run model commands, so a
-            # placeholder (not a secret) keeps replay runs keyless.
             key_path = ctx.setdefault("placeholder", KeyFile("sarvam-mock")).path
         if key_path:
             env["SARVAM_API_KEY_FILE"] = key_path
@@ -327,7 +323,6 @@ def suite_e2e(args, ctx):
         code, _ = run(cmd, env=env)
         summary = latest_summary(runs_dir, ignore=earlier)
         if mode in ("replay", "record"):
-            # Every request went to the local mock; only "recorded" ones (record mode) reached Sarvam.
             summary = summary.replace("Sarvam requests", "requests answered by the mock")
         return code == 0, summary or ("passed" if code == 0 else "failed")
     return with_sarvam(args, ctx, body, "e2e")
@@ -466,7 +461,7 @@ def main():
             start = time.time()
             try:
                 ok, detail = RUNNERS[name](args, ctx)
-            except Exception as exc:  # a broken suite must not hide the others' results
+            except Exception as exc:
                 ok, detail = False, f"error: {exc}"
             results.append((name, ok, detail, time.time() - start))
     finally:

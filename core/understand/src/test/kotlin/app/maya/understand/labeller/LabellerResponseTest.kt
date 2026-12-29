@@ -10,7 +10,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The response parser: closed intents, spans, INDIRECT, order, answerOnly. Base design §4.3. */
 class LabellerResponseTest {
     private val u = LabellerTestSupport.utterance("Ravi kitta saapadu ready nu sollu")
 
@@ -106,7 +105,6 @@ class LabellerResponseTest {
 
     @Test
     fun `an intent whose order does not follow verb order is dropped`() {
-        // ALARM_SET is declared order 0 but its span starts after MESSAGE_SEND's (verb order 1).
         val json = """{"intents":[{"intent":"ALARM_SET","negated":false,"order":0,"spans":{"TIME":[11,24]},"contentMode":"NONE","rephrase":null,"named":{},"confidence":0.9},""" +
             """{"intent":"MESSAGE_SEND","negated":false,"order":1,"spans":{"RECIPIENT":[0,4]},"contentMode":"NONE","rephrase":null,"named":{},"confidence":0.9}],"answerOnly":false}"""
         val out = LabellerResponse.parse(json, u) as LabellerOutput.Labels

@@ -27,13 +27,14 @@ import sys
 _BOOL_KEYS = (
     "clickable", "editable", "scrollable", "checkable", "checked", "enabled", "selected",
     "focused",
-)  # fmt: skip
+)
 _VALUE_KEYS = ("id", "id~", "text", "text~", "desc", "desc~", "label", "label~", "class")
-_OP_KEYS = frozenset(_VALUE_KEYS) | frozenset(_BOOL_KEYS) | {"visible", "has"}
+_OP_KEYS = frozenset(_VALUE_KEYS) | frozenset(_BOOL_KEYS) | {"visible", "last", "has", "within"}
 _STEP_OPS = frozenset({
     "open_app", "open_link", "tap", "type", "scroll", "back", "wait_state", "assert_state",
     "read_text", "read_rows", "ask_user", "confirm", "delegate_no_ui", "stop",
-})  # fmt: skip
+    "pick_row", "scroll_until", "settle", "enter_digits", "escape", "verify", "launch_link",
+})
 _HANDLER_KINDS = frozenset({"api", "intent", "deep_link", "notification_action", "qs_tile"})
 _ALLOWED_OUTPUT = frozenset({"model", "selectorName", "fixture", "captureLabel", "matchCount", "reason"})
 
@@ -174,6 +175,8 @@ def _read_atom(text, index):
     if index >= len(text) or text[index] != ":":
         if key == "visible":
             return ("atom", "visible", None, None), index
+        if key == "last":
+            return ("atom", "last", None, None), index
         raise SelectorError(f"unknown selector atom: {key}")
     if key not in _OP_KEYS:
         raise SelectorError(f"unknown selector atom: {key}")
@@ -185,6 +188,17 @@ def _read_atom(text, index):
             return ("has", inner), end
         inner_atom, end = _read_atom(text, value_start)
         return ("has", inner_atom), end
+    if key == "within":
+        if value_start >= len(text) or text[value_start] != "@":
+            raise SelectorError("within: expects @selector")
+        name_start = value_start + 1
+        end = name_start
+        while end < len(text) and (text[end].isalnum() or text[end] in "_-."):
+            end += 1
+        name = text[name_start:end]
+        if not name:
+            raise SelectorError("within: expects @selector")
+        return ("within", name), end
     value, is_regex, end = _read_value(text, value_start, key)
     if end < len(text) and not text[end].isspace():
         raise SelectorError(f"unexpected trailing text after {key} value")
@@ -304,6 +318,26 @@ def _is_descendant(candidate, ancestor_key, context):
     return False
 
 
+def _contains_bounds(inner, outer):
+    il, it, ir, ib = inner
+    ol, ot, or_, ob = outer
+    return ir > il and ib > it and or_ > ol and ob > ot and il >= ol and it >= ot and ir <= or_ and ib <= ob
+
+
+def _within_refs(ast):
+    kind = ast[0]
+    if kind == "within":
+        yield ast[1]
+    elif kind == "has":
+        yield from _within_refs(ast[1])
+    elif kind == "and":
+        for child in ast[1]:
+            yield from _within_refs(child)
+    elif kind == "op":
+        yield from _within_refs(ast[2])
+        yield from _within_refs(ast[3])
+
+
 def _matches(ast, node, context):
     kind = ast[0]
     if kind == "and":
@@ -311,6 +345,23 @@ def _matches(ast, node, context):
     if kind == "has":
         return any(_is_descendant(other, node["key"], context) and _matches(ast[1], other, context)
                    for other in context["nodes"])
+    if kind == "within":
+        name = ast[1]
+        active = context.setdefault("active_refs", set())
+        target_ast = context.get("compiled", {}).get(name)
+        if target_ast is None or name in active:
+            return False
+        active.add(name)
+        try:
+            return any(
+                other["key"] != node["key"]
+                and _matches(target_ast, other, context)
+                and (_is_descendant(node, other["key"], context)
+                     or _contains_bounds(node["bounds"], other["bounds"]))
+                for other in context["nodes"]
+            )
+        finally:
+            active.discard(name)
     if kind == "op":
         operator, left, right = ast[1], ast[2], ast[3]
         if not _matches(right, node, context):
@@ -332,6 +383,8 @@ def _matches(ast, node, context):
             current, hops = parent, hops + 1
         return False
     _, key, value, compiled = ast
+    if key == "last":
+        return True
     if key == "visible":
         left, top, right, bottom = node["bounds"]
         return right > left and bottom > top
@@ -356,10 +409,14 @@ def _matches(ast, node, context):
     return target.lower() == value.lower()
 
 
-def find_matches(ast, raw_nodes, require_visible=False):
+def find_matches(ast, raw_nodes, require_visible=False, compiled=None):
     """Return node views matching `ast` in node order; optionally require non-zero bounds."""
     nodes = [_node_view(node) for node in raw_nodes]
-    context = {"nodes": nodes, "by_key": {n["key"]: n for n in nodes if n["key"] is not None}}
+    context = {
+        "nodes": nodes,
+        "by_key": {n["key"]: n for n in nodes if n["key"] is not None},
+        "compiled": compiled or {},
+    }
     out = []
     for node in nodes:
         left, top, right, bottom = node["bounds"]
@@ -455,6 +512,11 @@ def validate_model(path, errors):
             compiled[name] = parse_selector(raw)
         except SelectorError as error:
             _emit(errors, model=model_id, selectorName=name, reason=f"invalid selector syntax: {error}")
+    for name, ast in compiled.items():
+        for ref in _within_refs(ast):
+            if ref not in compiled:
+                _emit(errors, model=model_id, selectorName=name,
+                      reason=f"unknown selector reference @{ref}")
 
     states_info, state_order, state_ids = {}, [], set()
     raw_states = data.get("states", [])
@@ -480,10 +542,30 @@ def validate_model(path, errors):
             if not isinstance(raw_preds, list):
                 _emit(errors, model=model_id, reason=f"{state_id}.{field} must be a list")
                 raw_preds = []
-            info[field] = [
-                p for p in (_predicate(item, compiled, errors, model_id, selector_name=f"{state_id}.{field}")
-                            for item in raw_preds) if p is not None
-            ]
+            if field == "anyOf":
+                groups = []
+                for j, item in enumerate(raw_preds):
+                    if not isinstance(item, list):
+                        _emit(errors, model=model_id, selectorName=f"{state_id}.anyOf[{j}]",
+                              reason="anyOf entry must be an array of predicates")
+                        continue
+                    if not item:
+                        _emit(errors, model=model_id, selectorName=f"{state_id}.anyOf[{j}]",
+                              reason="anyOf alternative set must be non-empty")
+                        continue
+                    group = [
+                        p for p in (_predicate(p_item, compiled, errors, model_id,
+                                               selector_name=f"{state_id}.anyOf[{j}]")
+                                    for p_item in item) if p is not None
+                    ]
+                    if group:
+                        groups.append(group)
+                info[field] = groups
+            else:
+                info[field] = [
+                    p for p in (_predicate(item, compiled, errors, model_id, selector_name=f"{state_id}.{field}")
+                                for item in raw_preds) if p is not None
+                ]
         if not state.get("allOf") and not state.get("anyOf"):
             _emit(errors, model=model_id, reason=f"state {state_id} needs a non-empty allOf or anyOf")
         states_info[state_id] = info
@@ -637,32 +719,34 @@ def _fixture_pkg(data):
     return data.get("packageName")
 
 
-def _predicate_count(pred, nodes, require_visible):
-    matches = find_matches(pred["ast"], nodes, require_visible=require_visible)
+def _predicate_count(pred, nodes, require_visible, compiled=None):
+    matches = find_matches(pred["ast"], nodes, require_visible=require_visible, compiled=compiled)
     return len(matches)
 
 
-def _state_matches(info, nodes):
-    for field in ("allOf", "anyOf", "noneOf"):
-        predicates = info.get(field, [])
-        counts = [
-            _predicate_count(pred, nodes, pred.get("visible", False))
-            for pred in predicates
-        ]
-        def ok(count, pred):
-            min_count = pred.get("minCount", 1)
-            max_count = pred.get("maxCount")
-            return count >= min_count and (max_count is None or count <= max_count)
-        if field == "allOf" and predicates and not all(ok(c, p) for c, p in zip(counts, predicates)):
-            return False
-        if field == "anyOf" and predicates and not any(ok(c, p) for c, p in zip(counts, predicates)):
-            return False
-        if field == "noneOf" and any(ok(c, p) for c, p in zip(counts, predicates)):
-            return False
+def _state_matches(info, nodes, compiled=None):
+    def ok(count, pred):
+        min_count = pred.get("minCount", 1)
+        max_count = pred.get("maxCount")
+        return count >= min_count and (max_count is None or count <= max_count)
+
+    all_of = info.get("allOf", [])
+    if all_of and not all(ok(_predicate_count(pred, nodes, pred.get("visible", False), compiled), pred) for pred in all_of):
+        return False
+    any_of = info.get("anyOf", [])
+    if any_of and not any(
+        all(ok(_predicate_count(pred, nodes, pred.get("visible", False), compiled), pred) for pred in group)
+        for group in any_of
+    ):
+        return False
+    none_of = info.get("noneOf", [])
+    if any(_predicate_count(pred, nodes, pred.get("visible", False), compiled) for pred in none_of):
+        return False
     return True
 
 
 def lint_fixtures(model, fixtures, errors):
+    compiled = model.get("compiled")
     for label, data in fixtures:
         app = data.get("app")
         if app != model["id"] and _fixture_pkg(data) not in model["packages"]:
@@ -673,7 +757,7 @@ def lint_fixtures(model, fixtures, errors):
             continue
         nodes = _fixture_nodes(data)
         actual = next(
-            (sid for sid in model["stateOrder"] if _state_matches(model["states"][sid], nodes)),
+            (sid for sid in model["stateOrder"] if _state_matches(model["states"][sid], nodes, compiled)),
             None,
         )
         if actual != state:
@@ -681,22 +765,39 @@ def lint_fixtures(model, fixtures, errors):
                   reason=f"fixture state mismatch: labelled {state}, matched {actual}")
             continue
         info = model["states"][state]
-        for field in ("allOf", "anyOf"):
-            for pred in info.get(field, []):
-                selector_name = pred["raw"]
-                count = _predicate_count(pred, nodes, True)
-                if pred["unique"]:
-                    if count != 1:
-                        _emit(errors, model=model["id"], fixture=label, selectorName=selector_name,
-                              matchCount=count, reason="unique selector must match exactly one visible node")
-                elif count < max(1, pred.get("minCount", 1)):
+
+        def check_positive(pred):
+            selector_name = pred["raw"]
+            count = _predicate_count(pred, nodes, True, compiled)
+            if pred["unique"]:
+                if count != 1:
                     _emit(errors, model=model["id"], fixture=label, selectorName=selector_name,
-                          matchCount=count, reason="selector matched no visible node")
-                elif pred.get("maxCount") is not None and count > pred["maxCount"]:
-                    _emit(errors, model=model["id"], fixture=label, selectorName=selector_name,
-                          matchCount=count, reason="selector matched more nodes than maxCount")
+                          matchCount=count, reason="unique selector must match exactly one visible node")
+            elif count < max(1, pred.get("minCount", 1)):
+                _emit(errors, model=model["id"], fixture=label, selectorName=selector_name,
+                      matchCount=count, reason="selector matched no visible node")
+            elif pred.get("maxCount") is not None and count > pred["maxCount"]:
+                _emit(errors, model=model["id"], fixture=label, selectorName=selector_name,
+                      matchCount=count, reason="selector matched more nodes than maxCount")
+
+        for pred in info.get("allOf", []):
+            check_positive(pred)
+        any_of = info.get("anyOf", [])
+        if any_of:
+            matched_groups = [
+                group for group in any_of
+                if all(
+                    _predicate_count(p, nodes, True, compiled) >= max(1, p.get("minCount", 1))
+                    and (p.get("maxCount") is None or _predicate_count(p, nodes, True, compiled) <= p["maxCount"])
+                    and (not p["unique"] or _predicate_count(p, nodes, True, compiled) == 1)
+                    for p in group
+                )
+            ]
+            if not matched_groups:
+                for pred in any_of[0]:
+                    check_positive(pred)
         for pred in info.get("noneOf", []):
-            count = _predicate_count(pred, nodes, True)
+            count = _predicate_count(pred, nodes, True, compiled)
             if count > 0:
                 _emit(errors, model=model["id"], fixture=label, selectorName=pred["raw"],
                       matchCount=count, reason="noneOf selector matched a visible node")

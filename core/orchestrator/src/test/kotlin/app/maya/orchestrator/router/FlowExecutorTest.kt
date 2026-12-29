@@ -44,7 +44,6 @@ import app.maya.screen.state.VariantEnvironment
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Flow phrase ids are fixed, registered-style ids plus typed args; never dynamic per-flow ids. */
 class FlowExecutorTest {
     private val modelJson = """
         {
@@ -86,7 +85,6 @@ class FlowExecutorTest {
         )
     }
 
-    /** Minimal screen port returning the same home snapshot. */
     private class HomeScreen(private val snap: ScreenSnapshot) : ScreenPort {
         override fun snapshot(ctx: TurnCtx): ScreenSnapshot = snap
         override fun act(a: UiAction, basis: ScreenSnapshot, ctx: TurnCtx): ActResult = ActResult.Done

@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import label_score  # noqa: E402
+import label_score
 
 SCORER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "label_score.py")
 
@@ -130,8 +130,6 @@ class AskTest(unittest.TestCase):
         self.assertTrue(label_score.score_record(step("ASK"), step("ASK"))["exact"])
 
     def test_predicted_ask_vs_absent_value_is_a_mismatch(self):
-        # "an Ask matches when the value is absent" is one-directional on the gold side (gold ASK,
-        # predicted absent); predicting an unneeded ask is not a match.
         self.assertFalse(label_score.score_record(step("CALL", {"RECIPIENT": "ASK"}), step("CALL"))["slots"])
 
     def test_ask_match_against_present_value_is_a_mismatch(self):

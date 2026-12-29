@@ -27,22 +27,12 @@ import app.maya.orchestrator.router.RouteResult
 import app.maya.policy.PolicyLines
 import java.util.concurrent.CancellationException
 
-/**
- * Single turn actor of base design §3.1. Sequences the pipeline in fixed order and never lets one
- * component call another: Understand → DialogueManager → EntityResolver → GroundingGate →
- * PolicyEngine → (ConfirmFlow) → ExecutorRouter → Executor → Outcome → one line + typed telemetry.
- *
- * Cancelled or stale-epoch turns stop before any side effect: no executor call, no spoken line,
- * no state change. A failure never leaks into the next turn: every path clears `pending` through
- * `DialogueManager.onOutcome`/`onDecision`. No free-agent fallback exists.
- */
 class TurnOrchestrator(
     private val ports: TurnPorts,
     private val router: ExecutorRouter,
     private val env: () -> DeviceEnv,
     initialState: DialogueState,
 ) {
-    /** Conversation state carried across turns; owned by the single turn actor. */
     var state: DialogueState = initialState
         private set
 
@@ -56,7 +46,6 @@ class TurnOrchestrator(
         redecide = { u, d, ctx -> redecode(u, d, ctx) },
     )
 
-    /** Runs one turn; the turn ends with at most one spoken outcome line. */
     fun run(u: Utterance, ctx: TurnCtx): TurnResult {
         val startedAt = ctx.clock.nowMs()
         if (ctx.cancel.isCancelled) return cancelled(ctx, TurnStage.UNDERSTAND)
@@ -106,7 +95,6 @@ class TurnOrchestrator(
         return runFromLabel(label, u, step.state, ctx)
     }
 
-    /** Resume after a pending question was answered: re-resolve the partial or the queued item. */
     private fun resumeAnswer(step: DialogueStep.AnswerApplied, u: Utterance, ctx: TurnCtx): TurnResult {
         val base = step.state
         base.partial?.let { return runFromLabel(it, u, base, ctx) }
@@ -114,7 +102,6 @@ class TurnOrchestrator(
         return runFromRi(head, u, base, ctx)
     }
 
-    /** No label: answer, unsupported, noise, labeller failure or abstain. Base design §4.2, §4.3. */
     private fun noLabels(x: app.maya.contracts.Understanding, u: Utterance, ctx: TurnCtx): TurnResult =
         when (x) {
             is app.maya.contracts.Understanding.Answer ->
@@ -127,14 +114,12 @@ class TurnOrchestrator(
             is app.maya.contracts.Understanding.Labels -> abstain(u, ctx)
         }
 
-    /** Noise re-prompts once, then ends silently. Base design §6.3. */
     private fun noiseReprompt(u: Utterance, ctx: TurnCtx): TurnResult {
         noiseCount += 1
         if (noiseCount > 1) return TurnResult.Silent(state)
         return answered(DialogueLines.ANSWER_REASK, u, ctx, TurnDecisionKind.UNCLEAR)
     }
 
-    /** Understander abstain: unclear handling once, then the honest line. */
     private fun abstain(u: Utterance, ctx: TurnCtx): TurnResult {
         unclearCount += 1
         if (unclearCount > 1) {
@@ -168,7 +153,6 @@ class TurnOrchestrator(
         return act(dec, u, s, ctx)
     }
 
-    /** Runs grounding and policy for a resumed queue item (already resolved). */
     private fun runFromRi(ri: ResolvedIntent, u: Utterance, base: DialogueState, ctx: TurnCtx): TurnResult {
         if (ctx.cancel.isCancelled) return cancelled(ctx, TurnStage.GROUNDING)
         val g = ports.grounding.check(ri, u, base)
@@ -225,7 +209,6 @@ class TurnOrchestrator(
         }
     }
 
-    /** SAFE-3: every dialled or messaged number traces to a span digit or a resolved contact. */
     private fun numberTraced(ri: ResolvedIntent): Boolean {
         val number = ri.args[Slot.NUMBER]
         val value = number?.value as? Value.Number ?: return true
@@ -261,7 +244,6 @@ class TurnOrchestrator(
         return TurnResult.Completed(o, line, state)
     }
 
-    /** A failure never changes how the next utterance is read: pending is cleared, line is honest. */
     private fun failureLine(u: Utterance, ctx: TurnCtx): TurnResult {
         val line = PolicyLines.refuse(RefuseReason.NOT_A_CAPABILITY)
         state = ports.dialogue.onOutcome(state, Outcome.Failed(app.maya.contracts.FailReason.EXCEPTION, line, true))
@@ -310,7 +292,6 @@ class TurnOrchestrator(
         ports.telemetry.emit(TurnTelemetryEvent.Decided(ctx.turnId, ctx.epoch, kind, intent, reason))
     }
 
-    /** Re-runs Decide for an edit frame inside a confirm; returns the new [Decision]. */
     private fun redecode(u: Utterance, d: DialogueState, ctx: TurnCtx): Decision {
         val x = ports.understander.understand(u, d, ctx)
         val step = ports.dialogue.onUnderstanding(d, u, x)

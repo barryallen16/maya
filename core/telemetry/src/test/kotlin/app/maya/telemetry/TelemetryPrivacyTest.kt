@@ -11,7 +11,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** PRIV-1 (§8): telemetry fields are enums, numbers, booleans, hashes and closed ids only. */
 class TelemetryPrivacyTest {
     private data class FreeTextEvent(val message: String) : TelemetryEvent
 
@@ -47,7 +46,6 @@ class TelemetryPrivacyTest {
         val event = FlowTelemetryEvent.StateHit(
             ModelId("whatsapp"), 9L, FlowId("send_message"), StateId("chat_open"), MilestoneId("m1"),
         )
-        // Closed-id value classes erase to String at runtime; only closed-id names may stay String.
         val closedIdNames = setOf("modelId", "flowId", "stateId", "milestoneId")
         for (field in event.javaClass.declaredFields) {
             if (field.isSynthetic) continue

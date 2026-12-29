@@ -18,7 +18,6 @@ import app.maya.contracts.UttSource
 import app.maya.text.ScriptDetector
 import app.maya.understand.rules.RuleTier
 
-/** Fixtures shared by the rule tests: a synthetic utterance and an empty dialogue state. */
 internal object RuleTestSupport {
     private val clock = object : Clock {
         override fun nowMs(): Long = 0
@@ -55,7 +54,6 @@ internal object RuleTestSupport {
         lastUtteranceText = null,
     )
 
-    /** A dialogue state whose last outcome is a verified ringing alarm, so dismiss/snooze applies. */
     fun ringingState(lang: Lang = Lang.EN): DialogueState = state(lang).copy(
         lastOutcome = OutcomeSummary(
             intent = IntentId.ALARM_SET,
@@ -66,7 +64,6 @@ internal object RuleTestSupport {
         ),
     )
 
-    /** Runs the tier and returns its labels, or an empty list when it abstains. */
     fun labels(text: String, lang: Lang = Lang.EN, sttTag: String? = null): List<LabelledIntent> {
         val result = RuleTier().label(utterance(text, lang, sttTag), state(lang), ctx)
         return (result as? TierResult.Labelled)?.items ?: emptyList()
@@ -75,7 +72,6 @@ internal object RuleTestSupport {
     fun result(text: String, lang: Lang = Lang.EN, sttTag: String? = null): TierResult =
         RuleTier().label(utterance(text, lang, sttTag), state(lang), ctx)
 
-    /** Runs the tier against [d] instead of the default empty state. */
     fun labelsWith(text: String, d: DialogueState, lang: Lang = Lang.EN): List<LabelledIntent> {
         val result = RuleTier().label(utterance(text, lang), d, ctx)
         return (result as? TierResult.Labelled)?.items ?: emptyList()

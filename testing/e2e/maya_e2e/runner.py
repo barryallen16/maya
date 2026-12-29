@@ -25,7 +25,7 @@ END = re.compile(r"\[result\] status=(\w+)|\[quick\] cmd=(\w+) status=(\w+)|\[de
 START = re.compile(r"\[debug\] run confirm=\S+ dryrun=\S+ chars=(\d+)")
 TASK = re.compile(r"\[task\] start chars=(\d+)")
 FOREIGN = re.compile(r"\[voice_input\]|\[mic\] start|\[wake\]")
-REQUESTS = [  # Maya log stages that mean one Sarvam request went out.
+REQUESTS = [
     re.compile(r"\[llm_req\]"),
     re.compile(r"\[plan_req\]"),
     re.compile(r"\[tts_req\] .*cacheHit=false"),
@@ -100,12 +100,11 @@ class Runner:
     def __init__(self, dev, out_dir, caps, ledger, redact=(), pace=2.0, log=print, integrations=None, names=()):
         self.dev, self.out_dir, self.caps, self.ledger = dev, out_dir, caps, ledger
         self.redact = [r for r in redact if r]
-        self.names = [n for n in names if n]  # seeded contact names: must never appear in Maya's logs
+        self.names = [n for n in names if n]
         self.pace, self.log = pace, log
         self.integrations = integrations or {}
         self.last_model_end = 0.0
 
-    # ---- actions used by setup and cleanup -----------------------------------------------------
     def act(self, step):
         name, _, arg = (step if isinstance(step, str) else step["do"]).partition(":")
         d = self.dev
@@ -148,8 +147,6 @@ class Runner:
         elif name == "shell":
             d.sh(arg)
         elif name == "maya":
-            # A precondition driven through Maya itself (for state with no shell switch, or a
-            # first turn of a conversation). Waits for Maya to finish; not judged.
             say = step["say"] if isinstance(step, dict) else arg
             t0 = d.epoch() - 0.5
             d.sh(f"am broadcast -a {ACTION} -p {PKG} --es goal {shell_quote(say)} --es confirm "
@@ -177,7 +174,6 @@ class Runner:
         self.dev.sh("am force-stop com.android.camera2")
         time.sleep(0.5)
 
-    # ---- helpers -----------------------------------------------------------------------------
     def maya_lines(self, since):
         return [l for l in self.dev.logcat_since(since, ("-s", "Maya:D")).splitlines() if " Maya" in l]
 
@@ -228,7 +224,6 @@ class Runner:
             return f"Sarvam budget reached ({self.ledger.data['total']}/{self.ledger.budget} requests used)"
         return None
 
-    # ---- one scenario --------------------------------------------------------------------------
     def run(self, sc, attempt=1):
         res = {"id": sc["id"], "category": sc["category"], "say": sc["say"], "attempt": attempt,
                "flaky_known": bool(sc.get("flaky")), "weak": bool(sc.get("weak")), "checks": [], "reasons": []}
@@ -238,7 +233,7 @@ class Runner:
             return res
         art = os.path.join(self.out_dir, sc["id"] + ("" if attempt == 1 else f".try{attempt}"))
         os.makedirs(art, exist_ok=True)
-        if sc["model_calls"] > 0:  # keep the shared key's requests at least `pace` seconds apart
+        if sc["model_calls"] > 0:
             time.sleep(max(0.0, self.last_model_end + self.pace - time.time()))
         if not self.wait_quiet():
             res.update(verdict="error", reasons=["emulator busy: another tool kept Maya active for 3 min"], seconds=0, requests=0)
@@ -266,7 +261,6 @@ class Runner:
                f"--ez dryrun {str(bool(sc['dryrun'])).lower()} --ez fresh {str(bool(sc['fresh'])).lower()} "
                f"--ez speak {str(bool(sc['speak'])).lower()}")
         if sc.get("answers"):
-            # Replies to questions a task asks on the way ("which ride?"), used in order by the debug hook.
             cmd += f" --es answers {shell_quote(';'.join(sc['answers']))}"
         start = time.time()
         if sc["input"] == "broadcast":
@@ -277,7 +271,6 @@ class Runner:
         else:
             self.integrations[sc["input"]](self.dev, sc)
 
-        # Wait for the end-of-command line (synchronisation only; verdicts come from state).
         ended, lines, foreign = None, [], []
         want_chars = utf16_len(goal)
         while time.time() - start < sc["timeout"]:
@@ -298,7 +291,6 @@ class Runner:
         if foreign:
             res["interference"] = len(foreign)
 
-        # Judge state, polling until the positive checks pass or the settle window ends.
         settle_end = time.time() + sc["settle"]
         min_end = time.time() + sc["min_settle"]
         while True:
@@ -317,7 +309,6 @@ class Runner:
             time.sleep(0.7)
         res["checks"] = outcomes
 
-        # Artifacts: full logcat for the window, Maya's lines, a screenshot and both snapshots.
         full = self.scrub(self.dev.logcat_since(t0, ("-b", "main", "-b", "system", "-b", "crash")))
         maya = [self.scrub(l) for l in self.maya_lines(t0)]
         with open(os.path.join(art, "logcat.txt"), "w", encoding="utf-8") as f:
@@ -343,7 +334,6 @@ class Runner:
         res["reasons"] = reasons
         res["completed"] = bool(ended)
         if any(o["check"] == "privacy" and not o["ok"] for o in outcomes):
-            # A leak is Maya's, whoever sent the command: a hard failure that is never retried.
             res.update(verdict="fail", hard_fail=True)
         elif self.dev.app_update_time() != update_time:
             res.update(verdict="error", reasons=["Maya was reinstalled during the scenario (shared emulator)"] + reasons)

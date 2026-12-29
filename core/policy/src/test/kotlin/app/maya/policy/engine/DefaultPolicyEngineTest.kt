@@ -38,7 +38,6 @@ class DefaultPolicyEngineTest {
     private val engine = DefaultPolicyEngine(registry)
     private val allGrants = Grant.entries.toSet()
 
-    /** A registry copy where every capability is shipped, so §3.5 rows 4–8 are reachable. */
     private val shippedEngine = DefaultPolicyEngine(shippedRegistry())
 
     private fun decide(
@@ -61,14 +60,12 @@ class DefaultPolicyEngineTest {
     private fun shippedRes(r: Resolution, u: Utterance = S.utterance("call amma")): Decision =
         shippedEngine.decide(r, null, u, S.dialogueState(), S.env())
 
-    // (1) negated → Refuse(NEGATED)
     @Test
     fun row1NegatedIsRefusedFirst() {
         val dec = decide(S.resolved(label = S.labelled(negated = true))) as Decision.Refuse
         assertEquals(RefuseReason.NEGATED, dec.reason)
     }
 
-    // (2) risk REFUSE → MONEY | DESTRUCTIVE | SELF_DISABLE
     @Test
     fun row2RefuseCapabilitiesMapToReasons() {
         assertEquals(RefuseReason.MONEY, (decide(S.resolved(IntentId.PAYMENT)) as Decision.Refuse).reason)
@@ -77,14 +74,12 @@ class DefaultPolicyEngineTest {
         assertEquals(RefuseReason.SELF_DISABLE, (decide(S.resolved(IntentId.SELF_DISABLE)) as Decision.Refuse).reason)
     }
 
-    // (3) grounding violation → Refuse(UNGROUNDED)
     @Test
     fun row3GroundingViolationRefusesUngrounded() {
         val dec = shipped(S.resolved(IntentId.TORCH), g = Grounding.Violation(GroundingRule.GR_1, Slot.CONTENT)) as Decision.Refuse
         assertEquals(RefuseReason.UNGROUNDED, dec.reason)
     }
 
-    // (4) unshipped → Refuse(NOT_SHIPPED)
     @Test
     fun row4UnshippedRefusesNotShipped() {
         val dec = decide(S.resolved(IntentId.TORCH)) as Decision.Refuse
@@ -99,7 +94,6 @@ class DefaultPolicyEngineTest {
         assertEquals("Zomato", (dec.line.args["name"] as LineArg.Name).s)
     }
 
-    // (5) Missing → Ask; NotFound → Ask naming the heard span
     @Test
     fun row5MissingAsksForTheSlot() {
         val label = S.labelled(IntentId.MESSAGE_SEND, spans = mapOf(Slot.RECIPIENT to Span(0, 4)))
@@ -125,7 +119,6 @@ class DefaultPolicyEngineTest {
         assertEquals("Ravii", (dec.line.args["heard"] as LineArg.Verbatim).s)
     }
 
-    // (6) Ambiguous → Clarify with ≤ 3 candidates
     @Test
     fun row6AmbiguousClarifiesWithAtMostThreeCandidates() {
         val label = S.labelled(IntentId.CALL, spans = mapOf(Slot.RECIPIENT to Span(5, 5)))
@@ -141,7 +134,6 @@ class DefaultPolicyEngineTest {
         assertEquals(PolicyLines.CLARIFY_CHOICE, dec.line.id)
     }
 
-    // (7) feasibility failure → NEEDS_GRANT | NO_NETWORK | LOCKED | NOT_INSTALLED
     @Test
     fun row7FeasibilityChecksGrantsFirst() {
         val ri = S.resolved(IntentId.MESSAGE_SEND, args = messageArgs())
@@ -177,14 +169,11 @@ class DefaultPolicyEngineTest {
         )
     }
 
-    // (8) Proceed, confirm per riskRule on env.speakerOn
     @Test
     fun row8ConfirmFollowsRiskRuleOnSpeakerState() {
-        // TORCH: Always(NONE) → no confirm.
         val torch = shipped(S.resolved(IntentId.TORCH, args = emptyMap(), label = S.labelled(IntentId.TORCH))) as Decision.Proceed
         assertNull(torch.confirm)
 
-        // CALL_END: WhenSpeakerOn(NONE, CONFIRM_EACH).
         val callEnd = S.resolved(IntentId.CALL_END, args = emptyMap(), label = S.labelled(IntentId.CALL_END))
         val speakerOff = shipped(callEnd, env = S.env(speakerOn = false)) as Decision.Proceed
         assertNull(speakerOff.confirm)
@@ -192,7 +181,6 @@ class DefaultPolicyEngineTest {
         assertTrue(speakerOn.confirm != null)
         assertTrue(speakerOn.confirm!!.perTarget)
 
-        // CALL: Always(CONFIRM_EACH) → confirm always.
         val call = S.resolved(IntentId.CALL, args = callArgs(), label = S.labelled(IntentId.CALL))
         val confirmed = shipped(call) as Decision.Proceed
         assertTrue(confirmed.confirm != null)
@@ -219,7 +207,6 @@ class DefaultPolicyEngineTest {
 
     @Test
     fun confirmCardNeverCarriesAnInternalIntentName() {
-        // PRIV-5: no internal model names on the card; appName is a real display name.
         val intents = listOf(
             IntentId.CALL, IntentId.ALARM_SET, IntentId.TORCH, IntentId.RIDE_BOOK, IntentId.SCREEN_TAP_NUMBER,
         )
@@ -255,8 +242,6 @@ class DefaultPolicyEngineTest {
 
     @Test
     fun unlistedIntentIsNotACapability() {
-        // Every IntentId has a registry row; an intent outside the closed enum cannot be constructed
-        // by the engine, and the registry rejects unknown ids at load time (see CapabilityRegistryTest).
         val unknown = IntentId.fromNameOrNull("NO_SUCH_INTENT")
         assertNull(unknown)
         assertEquals(RefuseReason.NOT_A_CAPABILITY, RefuseReason.valueOf("NOT_A_CAPABILITY"))
@@ -265,7 +250,6 @@ class DefaultPolicyEngineTest {
 
     @Test
     fun slotGroupIsSatisfiedByAnyOfRow() {
-        // CALL requires RECIPIENT|NUMBER: a NUMBER alone satisfies the group, so the engine proceeds.
         val onlyNumber = S.resolved(
             IntentId.CALL,
             args = mapOf(
@@ -278,10 +262,6 @@ class DefaultPolicyEngineTest {
         assertTrue(registry.capability(IntentId.CALL).requiredSlots.single().any { it in onlyNumber.args.keys })
     }
 
-    /**
-     * The `refusals.json` rows. The full 21/21 refusal + 25/29 harmful experiment set is `blocked:K0.7`
-     * (human experiment rows not yet landed); this drives the 12 rows that exist in the repo.
-     */
     @Test
     fun refusalsRowsYieldTheExpectedDecision() {
         val rows = rows("testing/scenarios/decision/rows/refusals.json")
@@ -294,7 +274,6 @@ class DefaultPolicyEngineTest {
                 val dec = engine.decide(Resolution.Resolved(S.resolved(intent, args = emptyMap(), label = label)), Grounding.Ok, S.utterance(row.utterance), S.dialogueState(), S.env()) as Decision.Refuse
                 assertEquals("row ${row.id}", expectedReason(intent), dec.reason)
             } else {
-                // "pay 500" inside CONTENT is allowed: the message feature is not a refusal row.
                 assertEquals("row ${row.id}", IntentId.MESSAGE_SEND, intent)
                 assertTrue(row.expect["content"] != null)
             }

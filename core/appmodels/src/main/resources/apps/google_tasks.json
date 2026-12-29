@@ -22,7 +22,7 @@
     "task_not_complete_check": "id:tasks_item_completed_check desc:\"Mark as not complete\"",
     "task_star": "id:star_button desc:\"Add star\"",
     "task_completed_row": "id:task_item_layout desc~:/Completed task/",
-    "chip_row": "id:task_list_chip",
+    "chip_row": "id:tabs",
     "chip_selected": "id:task_list_chip selected:true",
     "stars_tab": "id:stars_tab",
     "completed_header": "id:completed_header",
@@ -42,9 +42,9 @@
     "detail_title": "id:edit_title",
     "detail_complete_button": "id:edit_task_complete_button",
     "detail_star_option": "id:star_option",
-    "detail_more_options": "id:more_options_button",
+    "detail_more_options": "desc:\"More options\"",
     "detail_more_menu": "text:\"Delete\"",
-    "detail_back": "id:back_button",
+    "detail_back": "desc:\"Back\"",
     "empty_state": "id:tasks_empty_state_header"
   },
   "states": [
@@ -163,7 +163,7 @@
           "id": "task_completed",
           "allOf": [
             { "selector": "@tasks_list" },
-            { "selector": "@task_completed_check", "minCount": 0 }
+            { "selector": "@task_completed_check", "minCount": 1 }
           ],
           "evidence": "screen"
         }
@@ -214,7 +214,9 @@
   "hazards": {
     "blocked": [
       "@task_not_complete_check",
-      "@detail_more_menu"
+      "@detail_more_menu",
+      "id:delete_list_option",
+      "id:list_creation_tab"
     ],
     "confirmBefore": [
       "@task_completed_check"

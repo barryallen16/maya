@@ -27,7 +27,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** ConfirmFlow §6.3: card before prompt → handOff → yes/no grammar; hidden at end of every path. */
 class ConfirmFlowTest {
     private val log = CallLog()
     private val overlay = RecordingOverlay(log)
@@ -66,7 +65,6 @@ class ConfirmFlowTest {
         },
     ) = ConfirmFlow(overlay, confirm, sos, redecide)
 
-    // Card before prompt, then handOff, then listen; hidden at turn end.
     @Test
     fun cardBeforePromptThenHandOffThenListen() {
         confirm.results.add(ConfirmResult.Yes)
@@ -80,11 +78,9 @@ class ConfirmFlowTest {
         assertTrue("listen after handOff", seq.indexOf("listen") > seq.indexOf("handOff"))
         assertEquals("hideCard", seq.last())
         assertEquals(1, overlay.shown.size)
-        // The card is never truncated: the exact spec card is shown.
         assertSame(card, overlay.shown.single())
     }
 
-    // YES approves the confirmed ResolvedIntent.
     @Test
     fun yesApproves() {
         confirm.results.add(ConfirmResult.Yes)
@@ -93,7 +89,6 @@ class ConfirmFlowTest {
         assertTrue(overlay.hideCount >= 1)
     }
 
-    // NO cancels with the cancel line; hidden at turn end.
     @Test
     fun noCancelsWithCancelLine() {
         confirm.results.add(ConfirmResult.No)
@@ -102,7 +97,6 @@ class ConfirmFlowTest {
         assertTrue(overlay.hideCount >= 1)
     }
 
-    // Silence is no.
     @Test
     fun silenceIsNo() {
         confirm.results.add(ConfirmResult.Silence)
@@ -111,7 +105,6 @@ class ConfirmFlowTest {
         assertTrue(overlay.hideCount >= 1)
     }
 
-    // Non-SOS: Unclear re-asks once; a second Unclear is no.
     @Test
     fun nonSosSecondUnclearIsNo() {
         confirm.results.add(ConfirmResult.Unclear)
@@ -122,7 +115,6 @@ class ConfirmFlowTest {
         assertTrue(overlay.hideCount >= 2)
     }
 
-    // SOS: allows a second re-ask after two unclears; a Yes then approves.
     @Test
     fun sosAllowsSecondReAsk() {
         val sos = { r: ResolvedIntent -> r.intent == IntentId.SOS }
@@ -135,7 +127,6 @@ class ConfirmFlowTest {
         assertEquals(3, confirm.calls)
     }
 
-    // SOS: a third Unclear is still no.
     @Test
     fun sosThirdUnclearIsNo() {
         val sos = { r: ResolvedIntent -> r.intent == IntentId.SOS }
@@ -148,7 +139,6 @@ class ConfirmFlowTest {
         assertEquals(3, confirm.calls)
     }
 
-    // Edit re-Decides and re-confirms; the new spec is shown and a YES approves the new ri.
     @Test
     fun editReDecidesAndReConfirms() {
         val newRi = ri.copy(intent = IntentId.MESSAGE_SEND)
@@ -168,7 +158,6 @@ class ConfirmFlowTest {
         assertEquals(newSpec.copy(card = card.copy(channel = app.maya.contracts.MessageChannel.SMS)), confirm.specs.last())
     }
 
-    // An edit that re-Decides to a refusal ends as Redecided (no executor).
     @Test
     fun editRedecidingToRefusalReturnsRedecided() {
         val refusal = Decision.Refuse(app.maya.contracts.RefuseReason.NOT_A_CAPABILITY, refusalLine)

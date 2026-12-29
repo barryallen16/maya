@@ -13,8 +13,8 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
-import merge_evidence  # noqa: E402
-import validate_capabilities  # noqa: E402
+import merge_evidence
+import validate_capabilities
 
 
 def make_repo(tmp):

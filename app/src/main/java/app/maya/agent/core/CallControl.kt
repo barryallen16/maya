@@ -4,22 +4,16 @@ import android.media.AudioManager
 
 enum class CallCommand { ANSWER, DECLINE, END, SPEAKER }
 
-/** What the phone is doing, from the audio mode, which every app may read without a permission. */
 enum class CallPhase { IDLE, RINGING, IN_CALL }
 
-/**
- * Voice control of incoming and active calls. While a call rings or runs, a spoken command may
- * only answer, decline, end or switch on the speaker: anything else could be the caller's voice
- * coming through the speaker, so it never reaches the planner or the screen agent.
- */
 object CallControl {
-    fun phaseOf(audioMode: Int): CallPhase = when (audioMode) {
+    fun phaseOf(audioMode: Int, ownScoActive: Boolean = false): CallPhase = when (audioMode) {
         AudioManager.MODE_RINGTONE -> CallPhase.RINGING
-        AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION, AudioManager.MODE_CALL_SCREENING -> CallPhase.IN_CALL
+        AudioManager.MODE_IN_CALL, AudioManager.MODE_CALL_SCREENING -> CallPhase.IN_CALL
+        AudioManager.MODE_IN_COMMUNICATION -> if (ownScoActive) CallPhase.IDLE else CallPhase.IN_CALL
         else -> CallPhase.IDLE
     }
 
-    /** Commands that make sense in [phase]; "end" while ringing means decline. */
     fun resolve(cmd: CallCommand, phase: CallPhase): CallCommand? = when (phase) {
         CallPhase.RINGING -> when (cmd) {
             CallCommand.ANSWER, CallCommand.DECLINE -> cmd
@@ -53,22 +47,16 @@ object CallControl {
     )
     private val CALL_WORD = Regex("\\b(call|phone|kaal|fone)\\b|கால்|போன்|कॉल|फोन", RegexOption.IGNORE_CASE)
 
-    /** Recognises a call command in English, Tanglish, Tamil script or Hindi; null when it is none. */
     fun parse(raw: String): CallCommand? {
         val text = DirectCommands.clean(raw).lowercase().trim()
         if (text.isEmpty() || text.split(Regex("\\s+")).size > MAX_WORDS) return null
         if (SPEAKER.containsMatchIn(text)) return CallCommand.SPEAKER
-        // Decline before answer: "edukatha" (don't pick up) starts like "edu" (pick up).
         if (DECLINE.containsMatchIn(text)) return CallCommand.DECLINE
         if (END.containsMatchIn(text) && (CALL_WORD.containsMatchIn(text) || text.split(' ').size <= 2)) return CallCommand.END
         if (ANSWER.containsMatchIn(text)) return CallCommand.ANSWER
         return null
     }
 
-    /**
-     * Ids and labels of the in-call buttons. Ids come from the POCO F6 (HyperOS) com.android.incallui
-     * package and AOSP/Google Dialer; labels are the content descriptions those apps set.
-     */
     private val BUTTON_IDS = mapOf(
         CallCommand.ANSWER to listOf("answer", "answer_call", "incoming_answer", "primary_answer_call", "answer_button", "answer_and_release_button"),
         CallCommand.DECLINE to listOf("reject_call", "incoming_reject", "primary_reject_call", "decline_button", "reject"),
@@ -86,7 +74,6 @@ object CallControl {
         "com.samsung.android.incallui", "com.android.systemui",
     )
 
-    /** The in-call button for [cmd], matched by view id first, then by exact content description or text. */
     fun isButtonFor(cmd: CallCommand, viewId: String?, label: String?): Boolean {
         val shortId = viewId?.substringAfterLast('/')
         if (shortId != null && shortId in BUTTON_IDS.getValue(cmd)) return true
@@ -94,13 +81,11 @@ object CallControl {
         return BUTTON_LABELS.getValue(cmd).any { clean == it.lowercase() }
     }
 
-    /** Index of the call notification action for [cmd] ("Answer"/"Voice", "Decline", "Hang up"), or null. */
     fun pickNotificationAction(cmd: CallCommand, titles: List<String>): Int? {
         val wanted = BUTTON_LABELS.getValue(cmd).map { it.lowercase() }
         return titles.indexOfFirst { it.trim().lowercase() in wanted }.takeIf { it >= 0 }
     }
 
-    /** Spoken prompt when a call command did not fit what the phone is doing. */
     fun hint(phase: CallPhase): String = when (phase) {
         CallPhase.RINGING -> "Call வருது. Answer இல்ல decline?"
         CallPhase.IN_CALL -> "Call-ல இருக்கீங்க. End call இல்ல speaker சொல்லுங்க."

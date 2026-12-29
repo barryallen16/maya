@@ -276,4 +276,20 @@ class DeepLinksTest {
         assertEquals(DeepLinks.YOUTUBE_MUSIC, DeepLinks.resolvePackageAlias(DeepLinks.YOUTUBE_MUSIC, setOf(DeepLinks.YOUTUBE_MUSIC)))
         assertNull(DeepLinks.resolvePackageAlias(DeepLinks.YOUTUBE_MUSIC, setOf("com.whatsapp")))
     }
+
+    @Test
+    fun resolvesNammaYatriAliasesAndOmitsGeoDeepLink() {
+        val apps = listOf(AppEntry("Namma Yatri", DeepLinks.NAMMA_YATRI))
+        val pkgs = setOf(DeepLinks.NAMMA_YATRI)
+
+        assertEquals(DeepLinks.NAMMA_YATRI, DeepLinks.resolvePackageAlias("namma yatri", pkgs))
+        assertEquals(DeepLinks.NAMMA_YATRI, DeepLinks.resolvePackageAlias("nammayatri", pkgs))
+        assertEquals(DeepLinks.NAMMA_YATRI, DeepLinks.resolvePackageAlias("ny", pkgs))
+        assertEquals(DeepLinks.NAMMA_YATRI, DeepLinks.matchInstalledApp("Namma Yatri", apps)?.packageName)
+        assertTrue(DeepLinks.NAMMA_YATRI in DeepLinks.mentionedPackages(listOf("check fare on namma yatri"), apps))
+        assertTrue(DeepLinks.NAMMA_YATRI in DeepLinks.mentionedPackages(listOf("open ny"), apps))
+        assertFalse(DeepLinks.supports(DeepLinks.NAMMA_YATRI, LinkAction.ENTITY))
+        assertFalse(DeepLinks.supports(DeepLinks.NAMMA_YATRI, LinkAction.SEARCH))
+        assertNull(DeepLinks.build(DeepLinks.NAMMA_YATRI, LinkAction.ENTITY, "13.0827,80.2707"))
+    }
 }

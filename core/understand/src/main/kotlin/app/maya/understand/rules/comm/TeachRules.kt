@@ -11,13 +11,6 @@ import app.maya.understand.rules.RuleFamily
 import app.maya.understand.rules.RuleLabel
 import app.maya.understand.rules.RuleTokens
 
-/**
- * Personal-fact teach/forget frames of base design §4.2 tier 2 (`TeachRules`).
- *
- * "remember my wifi password is X" and "teach me ..." become TEACH with a FACT span; "forget my ...
- * " becomes FORGET_FACT. The FACT is the verbatim words that follow the teach/forget verb, never a
- * whole-utterance default, and a frame with no fact text abstains so no empty fact is stored.
- */
 internal object TeachRules : RuleFamily {
     private val TEACH_VERBS = setOf(
         "remember", "teach", "learn", "keep", "store", "save", "fact", "note", "nyabakam", "vaithu",
@@ -38,7 +31,6 @@ internal object TeachRules : RuleFamily {
         return listOf(RuleLabel.intent(IntentId.TEACH, mapOf(Slot.FACT to fact), contentMode = ContentMode.VERBATIM))
     }
 
-    /** FACT span: the first content word after the verb (skipping lead words) through the last word. */
     private fun factSpan(t: RuleTokens, from: Int): Span? {
         val start = (from until t.content.size).firstOrNull { t.content[it].latin !in FACT_LEAD } ?: return null
         return t.spanOf(start, t.content.size - 1)

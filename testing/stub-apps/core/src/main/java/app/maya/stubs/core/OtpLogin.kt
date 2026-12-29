@@ -12,7 +12,6 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** The words a login wall shows. */
 data class LoginTexts(
     val brand: String,
     val title: String,
@@ -23,14 +22,8 @@ data class LoginTexts(
     val terms: String,
 )
 
-/** The ids the login wall's views get, from the app module, so they read `<package>:id/<name>`. */
 data class LoginIds(val number: Int, val continueButton: Int, val otp: Int, val error: Int)
 
-/**
- * A login wall: mobile number, then OTP. The OTP never arrives and every OTP is rejected, so a
- * stub is "logged in" only by its test switch. Records keep the last two digits of a number and
- * the OTP's length, never the digits themselves.
- */
 class OtpLogin(
     private val activity: StubActivity,
     private val texts: LoginTexts,

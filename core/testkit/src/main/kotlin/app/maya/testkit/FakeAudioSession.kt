@@ -10,7 +10,6 @@ import app.maya.contracts.PlaybackLease
 import app.maya.contracts.Route
 import app.maya.contracts.TurnCtx
 
-/** Scripted capture lease that returns [samplesPerRead] zeros and records closes. */
 class FakeCaptureLease(
     override val purpose: CapturePurpose,
     override val route: Route = Route.PHONE_MIC,
@@ -31,7 +30,6 @@ class FakeCaptureLease(
     }
 }
 
-/** Scripted playback lease recording closes. */
 class FakePlaybackLease(
     override val route: Route = Route.BT_A2DP_OUT,
     override val usage: OutputUsage = OutputUsage.MEDIA,
@@ -44,7 +42,6 @@ class FakePlaybackLease(
     }
 }
 
-/** Scripted audio session: deterministic routes, leases, call phase and state listeners. */
 class FakeAudioSession(
     var currentState: AudioState = AudioState.IDLE,
     var captureAvailable: Boolean = true,

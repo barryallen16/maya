@@ -3,20 +3,8 @@ package app.maya.agent.core
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A cached plan ready to run, with the contacts its steps point at. */
 data class PlanReplay(val key: String, val plan: Plan, val candidates: List<ContactMatch>, val confidence: Double)
 
-/**
- * Task memory for the planner, after MobileGPT: a plan that worked is stored as a template of the
- * spoken command, with the parts that change between uses (the person, the message, numbers and
- * search terms) cut out as slots. "Vikram-kku message pannu X" then replays for any X or any
- * other contact without a model call.
- *
- * Only values that can be found in the spoken words become slots, so a message body or a search
- * query is never stored: the template keeps the command words, the steps keep slot references.
- * Plans whose free text did not come from the words (an answer, a place taken from a fact) are
- * not cached, because they can go stale.
- */
 class PlanCache(
     private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -37,30 +25,28 @@ class PlanCache(
 
     val size: Int get() = entries.size
 
-    /**
-     * Learns from a finished plan. Returns false (and stores nothing) unless the plan succeeded and
-     * every step can be rebuilt from the words.
-     */
     fun learn(transcript: String, plan: Plan, contactNames: List<String>, status: String, context: String = ""): Boolean {
         if (status != "done" || plan.steps.isEmpty() || plan.steps.size > Planner.MAX_STEPS) return false
         if (plan.steps.any { it is PlanStep.ReadScreen }) return false
+        if (plan.steps.any { it is PlanStep.Navigate } && NON_NAV_WORDS.containsMatchIn(transcript)) return false
+        if (plan.steps.any { it is PlanStep.OpenApp } && TIME_QUERY_WORDS.containsMatchIn(transcript)) return false
         val toks = tokenize(transcript)
         if (toks.isEmpty() || toks.size > MAX_WORDS) return false
         val slots = Slots(transcript, toks)
         val encoded = JSONArray()
-        // Exact spans first: a message or query must not lose a word to a fuzzy contact match.
         val ordered = plan.steps.withIndex().sortedBy { if (it.value.hasContact()) 1 else 0 }
         val out = arrayOfNulls<JSONObject>(plan.steps.size)
         for ((i, step) in ordered) {
             out[i] = encode(step, slots, contactNames) ?: return false
         }
         out.forEach { encoded.put(it) }
-        // Free text the planner wrote itself must not carry a value that changes between uses.
         val uiTexts = plan.steps.filterIsInstance<PlanStep.UiTask>().flatMap { listOfNotNull(it.goal, it.hint) }
         if (uiTexts.any { text -> slots.values().any { it.length >= 3 && text.contains(it, ignoreCase = true) } }) return false
         val pattern = slots.pattern()
         if (pattern.count { slotName(it) == null } < MIN_LITERALS) return false
         val say = if (slots.isEmpty()) plan.say else GENERIC_SAY
+        val transcriptScripts = indicScripts(transcript)
+        if (transcriptScripts.isNotEmpty() && (indicScripts(plan.say) + indicScripts(say)).any { it !in transcriptScripts }) return false
         val now = clock()
         entries.removeAll { it.key == pattern.joinToString(" ") && it.context == context }
         entries.add(Entry(pattern, say, encoded, context, now, 1))
@@ -68,7 +54,6 @@ class PlanCache(
         return true
     }
 
-    /** Finds a stored template for [transcript] and rebuilds its plan for the contacts on the phone. */
     fun lookup(transcript: String, contacts: List<ContactEntry>, context: String = ""): PlanReplay? {
         val toks = tokenize(transcript)
         if (toks.isEmpty() || toks.size > MAX_WORDS) return null
@@ -94,7 +79,6 @@ class PlanCache(
         return found.second
     }
 
-    /** Drops a template whose replay failed or was refused, so the planner is asked next time. */
     fun invalidate(key: String) {
         entries.removeAll { it.key == key }
     }
@@ -118,7 +102,6 @@ class PlanCache(
         }
     }
 
-    /** Tracks which words of the command became slots while a plan is being learned. */
     private class Slots(val text: String, val toks: List<Tok>) {
         private val spans = ArrayList<Pair<IntRange, String>>()
         private val counters = HashMap<Char, Int>()
@@ -152,7 +135,6 @@ class PlanCache(
             return add('c', r).also { byContact[index] = it }
         }
 
-        /** The words of [value] as one run in the command, or null when the planner changed them. */
         fun exact(kind: Char, value: String): String? {
             val want = tokenize(value).map { it.norm }
             if (want.isEmpty()) return null
@@ -163,7 +145,6 @@ class PlanCache(
             return null
         }
 
-        /** A spoken number whose value is [value] / factor, from [factors]; null keeps it literal. */
         fun number(value: Int, factors: List<Int>): String? {
             val hits = toks.indices.filter { i ->
                 val n = toks[i].norm.takeIf { w -> w.all(Char::isDigit) && w.length <= 6 }?.toIntOrNull()
@@ -227,17 +208,14 @@ class PlanCache(
             is PlanStep.WebSearch -> o.put("tool", "web_search").put("query", exact('q', step.query) ?: return null)
             is PlanStep.OpenApp -> o.put("tool", "open_app").put("app", step.packageName)
             is PlanStep.Media -> o.put("tool", "media").put("action", step.action)
-            is PlanStep.Volume -> o.put("tool", "volume").put("direction", step.direction)
+            is PlanStep.Volume -> o.put("tool", "volume").put("direction", step.direction).apply { step.percent?.let { put("percent", it) } }
             is PlanStep.Torch -> o.put("tool", "torch").put("on", step.on)
             is PlanStep.SettingsPanel -> o.put("tool", "settings").put("panel", step.panel)
             is PlanStep.Global -> o.put("tool", "global").put("action", step.action)
             is PlanStep.ReadScreen -> o.put("tool", "read_screen")
             is PlanStep.UiTask -> o.put("tool", "ui_task").put("goal", step.goal).put("app", step.app ?: JSONObject.NULL)
                 .put("hint", step.hint ?: JSONObject.NULL)
-            // Answers go stale and questions need the user; neither is worth replaying. Message
-            // reading/replying depends on what has arrived, and app links are cheap to re-plan.
             is PlanStep.Say, is PlanStep.Ask, is PlanStep.ReadMessages, is PlanStep.ReplyMessage, is PlanStep.AppLink -> return null
-            // An errand depends on what the app shows and what the user answers on the way.
             is PlanStep.AppTask -> return null
         }
         return o
@@ -251,7 +229,6 @@ class PlanCache(
         for ((name, spoken) in values) {
             if (name[0] != 'c') continue
             val found = ContactResolver.resolve(spoken, contacts) as? ContactResolution.Found ?: return null
-            // Two people that close is the planner's job: it can ask which one.
             if (found.alternatives.any { it.score >= found.match.score - AMBIGUITY_MARGIN }) return null
             confidence = minOf(confidence, found.match.score)
             val at = candidates.indexOfFirst { it.contact == found.match.contact }
@@ -302,7 +279,10 @@ class PlanCache(
             "web_search" -> str("query")?.take(200)?.let { PlanStep.WebSearch(it) }
             "open_app" -> str("app")?.let { PlanStep.OpenApp(it) }
             "media" -> str("action")?.let { PlanStep.Media(it) }
-            "volume" -> str("direction")?.let { PlanStep.Volume(it) }
+            "volume" -> str("direction")?.let {
+                val pct = if (o.has("percent") && !o.isNull("percent")) o.optInt("percent", -1).takeIf { p -> p in 0..100 } else null
+                PlanStep.Volume(it, pct)
+            }
             "torch" -> PlanStep.Torch(o.optBoolean("on"))
             "settings" -> str("panel")?.let { PlanStep.SettingsPanel(it) }
             "global" -> str("action")?.let { PlanStep.Global(it) }
@@ -318,6 +298,37 @@ class PlanCache(
         const val CACHE_VERSION = 2
         const val DEFAULT_MAX_ENTRIES = 64
         const val MIN_CONFIDENCE = 0.85
+        private val NON_NAV_WORDS = Regex(
+            "\\b(dress|list|task|tasks|poll|message|msg|call|remind|timer|alarm|ticket|fare|price|play|song|video|group|whatsapp)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val TIME_QUERY_WORDS = Regex(
+            "(?:\\b(?:time|date|day)\\b|மணி|சமயம்|நேரம்|సమయం|తేదీ|समय|तारीख|ಸಮಯ|ದಿನಾಂಕ|സമയം|തീയതി)",
+            RegexOption.IGNORE_CASE,
+        )
+        private val INDIC_SCRIPTS = setOf(
+            Character.UnicodeScript.DEVANAGARI,
+            Character.UnicodeScript.BENGALI,
+            Character.UnicodeScript.GURMUKHI,
+            Character.UnicodeScript.GUJARATI,
+            Character.UnicodeScript.ORIYA,
+            Character.UnicodeScript.TAMIL,
+            Character.UnicodeScript.TELUGU,
+            Character.UnicodeScript.KANNADA,
+            Character.UnicodeScript.MALAYALAM,
+        )
+
+        private fun indicScripts(text: String): Set<Character.UnicodeScript> {
+            val out = HashSet<Character.UnicodeScript>()
+            var i = 0
+            while (i < text.length) {
+                val cp = text.codePointAt(i)
+                val script = Character.UnicodeScript.of(cp)
+                if (script in INDIC_SCRIPTS) out.add(script)
+                i += Character.charCount(cp)
+            }
+            return out
+        }
         const val GENERIC_SAY = "சரி."
         private const val MIN_LITERALS = 2
         private const val MAX_WORDS = 60
@@ -332,10 +343,6 @@ class PlanCache(
 
         private fun slotName(piece: String): String? = SLOT.find(piece)?.groupValues?.get(1)
 
-        /**
-         * Words of a command, lowercased. Tamil case endings are split off and spelled one way
-         * ("Nagakku", "Naga-ku" and "Naga kku" all give "naga kku") so the person is a word of its own.
-         */
         internal fun tokenize(text: String): List<Tok> {
             val out = ArrayList<Tok>()
             for (m in WORD.findAll(text)) {

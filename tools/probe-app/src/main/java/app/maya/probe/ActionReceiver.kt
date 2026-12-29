@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.view.inputmethod.InputMethodManager
 
-/** adb broadcast entry for the action probes; each command writes one results/<prefix>_<id>.json. */
 class ActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(ctx: Context, intent: Intent) {
@@ -145,7 +144,6 @@ class ActionReceiver : BroadcastReceiver() {
         }
     }
 
-    /** Typed extras read as strings with numeric fallbacks; adb --es arrives as String extras. */
     private class Extras(private val intent: Intent) {
         fun str(key: String): String? = intent.getStringExtra(key)
         fun int(key: String): Int? = intent.getStringExtra(key)?.toIntOrNull()

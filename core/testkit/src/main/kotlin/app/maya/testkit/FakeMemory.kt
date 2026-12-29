@@ -9,7 +9,6 @@ import app.maya.contracts.Outcome
 import app.maya.contracts.PlanCachePort
 import app.maya.contracts.Utterance
 
-/** Holds mutable [AccountPrefsData]; records updates and returns the current value from [get]. */
 class FakeAccountPrefsPort(initial: AccountPrefsData = AccountPrefsData()) : AccountPrefsPort {
     var current: AccountPrefsData = initial
         private set
@@ -28,7 +27,6 @@ class FakeAccountPrefsPort(initial: AccountPrefsData = AccountPrefsData()) : Acc
     }
 }
 
-/** Scripted plan cache keyed by utterance text; records lookups, writes and replay failures. */
 class FakePlanCachePort(
     private val cached: MutableMap<String, LabelledIntent> = mutableMapOf(),
 ) : PlanCachePort {
@@ -54,7 +52,6 @@ class FakePlanCachePort(
     }
 }
 
-/** Memory facade over fake plan cache and account prefs, with scripted personal facts. */
 class FakeMemoryPort(
     override val planCache: FakePlanCachePort = FakePlanCachePort(),
     override val prefs: FakeAccountPrefsPort = FakeAccountPrefsPort(),

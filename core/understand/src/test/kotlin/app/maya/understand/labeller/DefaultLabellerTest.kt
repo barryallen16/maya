@@ -10,7 +10,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The labeller tier: retry, failure mapping and content-free errors. Base design §4.3. */
 class DefaultLabellerTest {
     private val u = LabellerTestSupport.utterance("Ravi kitta saapadu ready nu sollu")
     private val state = LabellerTestSupport.state()

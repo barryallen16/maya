@@ -7,7 +7,6 @@ import app.maya.contracts.ListenResult
 import app.maya.contracts.Listener
 import app.maya.contracts.TurnCtx
 
-/** Records listen calls, emits scripted EOT events before returning the scripted [result]. */
 class FakeListener(
     var result: ListenResult = ListenResult.Silence,
     var eotEvents: List<EotEvent> = emptyList(),

@@ -15,11 +15,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * U8 cascade acceptance of base design §4.2 and §11.2: fixed tier order, first confident tier
- * wins, abstain passes control, a throw counts as abstain, no overwrite, no fallback, content-free
- * trace.
- */
 class UnderstandCascadeTest {
     private val ctx = CascadeTestSupport.ctx
 
@@ -141,7 +136,6 @@ class UnderstandCascadeTest {
 
     @Test
     fun planCacheTierRunsBeforeRouterAndLabeller() {
-        // §4.2: tier order is rules → PlanCache → router → labeller; a PlanCache hit wins.
         val rules = abstaining(LabelSource.RULE)
         val planCache = deciding(LabelSource.LABELLER)
         val router = deciding(LabelSource.ROUTER)
@@ -158,7 +152,6 @@ class UnderstandCascadeTest {
 
     @Test
     fun routerBelowThresholdAbstainsAndLabellerDecides() {
-        // §4.2: router is confident at ≥ 0.8; a lower-confidence router label does not win.
         val lowRouter = FakeTier(LabelSource.ROUTER) {
             TierResult.Labelled(listOf(CascadeTestSupport.label(source = LabelSource.ROUTER).copy(confidence = 0.5f)))
         }
@@ -173,7 +166,6 @@ class UnderstandCascadeTest {
 
     @Test
     fun labellerBelowThresholdAbstains() {
-        // §4.2: labeller is confident at ≥ 0.6 per intent; below that the intent is not labelled.
         val lowLabeller = FakeTier(LabelSource.LABELLER) {
             TierResult.Labelled(listOf(CascadeTestSupport.label(source = LabelSource.LABELLER).copy(confidence = 0.5f)))
         }
@@ -213,7 +205,6 @@ class UnderstandCascadeTest {
     fun eotDefaultIsOffAndConfigFlagHasNoBehaviouralBranchYet() {
         assertEquals(false, CascadeConfig().eotEnabled)
         assertTrue(CascadeConfig().eotEnabled.not())
-        // blocked:K0.8: EOT hold is not implemented; the cascade behaves the same whichever way the flag is set.
         val off = UnderstandCascade(abstaining(LabelSource.RULE), null, deciding(LabelSource.LABELLER))
         val on = UnderstandCascade(
             abstaining(LabelSource.RULE), null, deciding(LabelSource.LABELLER),
@@ -247,7 +238,6 @@ class UnderstandCascadeTest {
 
     @Test
     fun cascadeNeverCallsAnythingElseWhenAllAbstain() {
-        // With no tiers left, the understanding is empty labels — no Answer, Unsupported or Noise fallback.
         val cascade = UnderstandCascade(abstaining(LabelSource.RULE), abstaining(LabelSource.ROUTER), abstaining(LabelSource.LABELLER))
         val result = cascade.understand(utterance("blah blah"), state(), ctx)
         assertTrue(result is Understanding.Labels)

@@ -5,10 +5,6 @@ import android.content.ContentValues
 import android.database.Cursor
 import android.net.Uri
 
-/**
- * Debug builds only: applies a saved Sarvam mock URL when the process starts, before the
- * accessibility service or any screen makes a request. Serves no data and is not exported.
- */
 class SarvamEndpointInitializer : ContentProvider() {
     override fun onCreate(): Boolean {
         context?.let { SarvamEndpointOverride.apply(it) }

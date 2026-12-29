@@ -9,7 +9,6 @@ import app.maya.contracts.ScreenSnapshot
 import app.maya.contracts.WindowInfo
 import app.maya.contracts.WindowType
 
-/** Inline synthetic snapshot builders for the SCR2–3 state tests. */
 object StateTestFixtures {
     val baseFlags = NodeFlags(
         clickable = false,
@@ -27,7 +26,6 @@ object StateTestFixtures {
         showingHintText = false,
     )
 
-    /** Node bound to window [windowId]; [pkg] defaults to that window's package when [windowPkg] is set. */
     fun node(
         key: Int,
         parent: Int? = null,
@@ -58,7 +56,6 @@ object StateTestFixtures {
         drawOrder = key,
     )
 
-    /** Node in a dedicated window whose package matches [pkg]; uses window id [windowId]. */
     fun windowNode(
         key: Int,
         pkg: String,

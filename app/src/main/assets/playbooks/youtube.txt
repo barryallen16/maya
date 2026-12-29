@@ -6,3 +6,4 @@ packages: com.google.android.youtube, app.morphe.android.youtube
 - Skip ads with "Skip" or "Skip ad" instead of tapping the ad itself.
 - Dismiss "Try YouTube Premium" or "Not now" offers.
 - Reply done once the requested video opens. Never re-tap the search bar or unrelated Home videos.
+- Once a SeekBar showing the video duration appears (for example "0 minutes 0 seconds of ..."), reply done Playing immediately - never scroll down or tap a suggested video.

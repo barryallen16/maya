@@ -43,7 +43,6 @@ class MessageFramesTest {
     }
 
     @Test fun wordsInsideTheMessageAreContent() {
-        // "call me after 6" is what Appa should read; it is not a call, and 6 is not a number to dial.
         check("text Appa call me after 6", "Appa", "call me after 6", DICTATED)
         assertEquals(" text Appa ".trim(), MessageFrames.withoutContent("text Appa call me after 6",
             MessageFrames.parse("text Appa call me after 6", book)!!).trim())

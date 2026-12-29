@@ -1,5 +1,7 @@
 package app.maya.agent.sarvam
 
+import app.maya.agent.voice.AudioIO
+import app.maya.agent.voice.PcmStreamAssembler
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -8,12 +10,21 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.UnknownHostException
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 class SarvamException(val statusCode: Int, message: String) : IOException(message)
+
+enum class VoiceValidationResult {
+    OK,
+    INVALID_FORMAT,
+    UNAUTHORIZED,
+    INACCESSIBLE,
+    NETWORK_ERROR,
+}
 
 data class PrismDecision(
     val answers: Map<String, JSONObject>,
@@ -52,7 +63,6 @@ class SarvamClient(
     @Volatile
     private var activeCall: Call? = null
 
-    /** The language code of the last REST transcription, as Saaras reported it; null when it named none. */
     @Volatile
     var lastLanguageCode: String? = null
         private set
@@ -126,7 +136,70 @@ class SarvamClient(
         return Base64.getDecoder().decode(audioBase64)
     }
 
-    /** [mode] is Mayura's style ("modern-colloquial" for Maya's spoken lines); null keeps the API default. */
+    fun synthesizeClone(
+        text: String,
+        languageCode: String = DEFAULT_TTS_LANGUAGE,
+        voiceId: String,
+    ): ByteArray {
+        val normalizedLang = normalizeCloneLanguage(languageCode)
+            ?: throw SarvamException(400, "unsupported clone language")
+        val chunks = chunkTextForClone(text)
+        if (chunks.isEmpty()) throw SarvamException(400, "empty clone text")
+        if (chunks.size == 1) {
+            return synthesizeCloneChunk(chunks[0], normalizedLang, voiceId)
+        }
+        val audioChunks = chunks.map { chunk ->
+            synthesizeCloneChunk(chunk, normalizedLang, voiceId)
+        }
+        return concatenateWavChunks(audioChunks)
+    }
+
+    private fun synthesizeCloneChunk(
+        text: String,
+        languageCode: String,
+        voiceId: String,
+    ): ByteArray {
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("voice_id", voiceId)
+            .addFormDataPart("text", text)
+            .addFormDataPart("language_code", languageCode)
+            .build()
+        val request = baseRequest("$baseUrl/voices/clone")
+            .post(body)
+            .build()
+        val json = executeJson(request)
+        val audioBase64 = json.optString("audio_b64").ifBlank {
+            json.optJSONObject("data")?.optString("audio_b64").orEmpty()
+        }.ifBlank {
+            json.optJSONArray("audios")?.optString(0).orEmpty()
+        }
+        if (audioBase64.isEmpty()) throw SarvamException(502, "missing cloned audio payload")
+        return Base64.getDecoder().decode(audioBase64)
+    }
+
+    fun validateVoiceId(
+        voiceId: String,
+        languageCode: String = DEFAULT_TTS_LANGUAGE,
+    ): VoiceValidationResult {
+        val trimmed = voiceId.trim()
+        if (trimmed.isEmpty()) return VoiceValidationResult.INVALID_FORMAT
+        val normalizedLang = normalizeCloneLanguage(languageCode) ?: DEFAULT_TTS_LANGUAGE
+        return try {
+            synthesizeCloneChunk("OK", normalizedLang, trimmed)
+            VoiceValidationResult.OK
+        } catch (e: SarvamException) {
+            when (e.statusCode) {
+                401 -> VoiceValidationResult.UNAUTHORIZED
+                400, 403, 404 -> VoiceValidationResult.INACCESSIBLE
+                429, in 500..599 -> VoiceValidationResult.NETWORK_ERROR
+                else -> VoiceValidationResult.INACCESSIBLE
+            }
+        } catch (_: IOException) {
+            VoiceValidationResult.NETWORK_ERROR
+        }
+    }
+
     fun translate(
         input: String,
         sourceLanguageCode: String = "auto",
@@ -172,7 +245,6 @@ class SarvamClient(
         return try {
             callChat(payload)
         } catch (e: SarvamException) {
-            // A model that rejects response_format still answers in JSON when the prompt asks for it.
             if (jsonMode && e.statusCode == 400) {
                 payload.remove("response_format")
                 callChat(payload)
@@ -314,15 +386,78 @@ class SarvamClient(
         const val MODEL_CONVERSATIONS = "sarvam-105b-conversations"
         const val MODEL_VISION = "qwen38-27b"
         const val MODEL_PRISM = "sarvam-prism"
+        const val CLONE_MAX_CHARS = 1000
+        const val CLONE_DEFAULT_SAMPLE_RATE = 22_050
+
+        val CLONE_SUPPORTED_LANGUAGES: Set<String> = setOf(
+            "as-IN", "bn-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN",
+            "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN",
+        )
+
+        private val CLONE_SUPPORTED_BY_LOWER: Map<String, String> =
+            CLONE_SUPPORTED_LANGUAGES.associateBy { it.lowercase() }
+
+        fun normalizeCloneLanguage(languageCode: String?): String? {
+            val raw = languageCode?.trim()?.lowercase()?.replace('_', '-').orEmpty()
+            if (raw.isEmpty()) return null
+            val candidate = if (raw == "or-in") "od-in" else raw
+            return CLONE_SUPPORTED_BY_LOWER[candidate]
+        }
+
+        fun isCloneLanguageSupported(languageCode: String?): Boolean =
+            normalizeCloneLanguage(languageCode) != null
+
+        fun chunkTextForClone(text: String, maxChars: Int = CLONE_MAX_CHARS): List<String> {
+            val limit = maxChars.coerceAtLeast(1)
+            var remaining = text.trim()
+            if (remaining.isEmpty()) return emptyList()
+            val chunks = ArrayList<String>()
+            while (remaining.length > limit) {
+                val window = remaining.substring(0, limit)
+                val sentenceEnd = maxOf(
+                    window.lastIndexOf('.'),
+                    window.lastIndexOf('?'),
+                    window.lastIndexOf('!'),
+                    window.lastIndexOf('।'),
+                    window.lastIndexOf('\n'),
+                )
+                val splitAt = when {
+                    sentenceEnd >= limit / 2 -> sentenceEnd + 1
+                    else -> {
+                        val spaceEnd = window.lastIndexOf(' ')
+                        if (spaceEnd > 0) spaceEnd else limit
+                    }
+                }
+                val chunk = remaining.substring(0, splitAt).trim()
+                if (chunk.isNotEmpty()) chunks.add(chunk)
+                remaining = remaining.substring(splitAt).trimStart()
+            }
+            if (remaining.isNotEmpty()) chunks.add(remaining)
+            return chunks
+        }
+
+        fun concatenateWavChunks(chunks: List<ByteArray>): ByteArray {
+            if (chunks.isEmpty()) return ByteArray(0)
+            if (chunks.size == 1) return chunks[0]
+            val pcmOut = ByteArrayOutputStream()
+            var detectedRate = CLONE_DEFAULT_SAMPLE_RATE
+            var rateSet = false
+            for (chunk in chunks) {
+                val assembler = PcmStreamAssembler()
+                val pcm = assembler.accept(chunk)
+                val rate = assembler.sampleRate
+                if (!rateSet && rate != null) {
+                    detectedRate = rate
+                    rateSet = true
+                }
+                pcmOut.write(pcm)
+            }
+            return AudioIO.wrapWav(pcmOut.toByteArray(), detectedRate, 1, 16)
+        }
 
         private const val MAX_ATTEMPTS = 3
         private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
-        /**
-         * One client for every REST and streaming call, so they share one connection pool: the API
-         * negotiates HTTP/2, and a single warm connection then carries the planner, speech and
-         * translation calls without a new TCP and TLS handshake each.
-         */
         internal val sharedHttpClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)
@@ -336,13 +471,6 @@ class SarvamClient(
         @Volatile
         private var lastPrewarmMs = 0L
 
-        /**
-         * Opens a pooled connection to the API host in the background while the user is still
-         * speaking. A cold DNS, TCP and TLS setup measured about 0.4 s before the first byte; the
-         * planner and speech calls that follow reuse this connection instead. Uses the public model
-         * list, which needs no key, so nothing secret is sent. Failures are ignored: the real call
-         * simply connects by itself.
-         */
         fun prewarm(baseUrl: String = SarvamEndpoint.baseUrl, http: OkHttpClient = sharedHttpClient, nowMs: Long = System.currentTimeMillis()): Boolean {
             if (!shouldPrewarm(lastPrewarmMs, nowMs)) return false
             lastPrewarmMs = nowMs
@@ -356,7 +484,6 @@ class SarvamClient(
             return true
         }
 
-        /** A connection warmed in the last few seconds is still pooled; another request adds nothing. */
         fun shouldPrewarm(lastPrewarmMs: Long, nowMs: Long): Boolean = nowMs - lastPrewarmMs >= PREWARM_MIN_INTERVAL_MS
     }
 }

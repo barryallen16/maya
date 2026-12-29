@@ -15,16 +15,12 @@ import app.maya.agent.core.CallControl
 import app.maya.agent.core.CallPhase as LegacyCallPhase
 import app.maya.agent.core.ConfirmOutcome
 import app.maya.agent.core.ContactEntry
-import app.maya.agent.core.PlanStep
-import app.maya.agent.core.QuickCommand
 import app.maya.agent.sarvam.SarvamClient
 import app.maya.agent.service.MayaService
 import app.maya.agent.service.Turn
 import app.maya.agent.service.TurnContext
 import app.maya.agent.service.audioMode
-import app.maya.agent.service.executeQuickIntent
 import app.maya.agent.service.loadContacts
-import app.maya.agent.service.performDeviceStep
 import app.maya.agent.service.runConfirmInteraction
 import app.maya.agent.service.speakBlocking
 import app.maya.contracts.AppRef
@@ -41,15 +37,11 @@ import app.maya.contracts.Lang
 import app.maya.contracts.PackagesPort
 import app.maya.contracts.TurnCtx
 import app.maya.contracts.UttSource
+import app.maya.platform.noui.NoUiLegs
 import app.maya.policy.registry.CapabilityRegistry
 import app.maya.resolve.misc.PhoneNumbers
 import app.maya.speech.PhraseTable
 
-/**
- * Android bridge of the debug rebuild path: builds the pure [RebuildTurnEngine] and adapts the
- * legacy `MayaService` helpers as its ports/legs. Only ever constructed when `BuildConfig.DEBUG`
- * is true; release builds never touch it.
- */
 internal class AndroidRebuildBridge(
     private val service: MayaService,
     private val debug: Boolean = BuildConfig.DEBUG,
@@ -69,7 +61,7 @@ internal class AndroidRebuildBridge(
         override fun confirm(spec: ConfirmSpec, lang: Lang, ctx: TurnCtx): ConfirmResult {
             val overlay = overlayCtrl ?: return ConfirmResult.No
             val currentClient = client ?: return ConfirmResult.No
-            val prompt = phraseTable.render(spec.line, lang).display
+            val prompt = stripReviewMarker(phraseTable.render(spec.line, lang).display)
             val outcome = service.runConfirmInteraction(
                 overlayCtrl = overlay,
                 client = currentClient,
@@ -92,7 +84,7 @@ internal class AndroidRebuildBridge(
         RebuildTurnEngine(
             debug = debug,
             baseRegistry = CapabilityRegistry.loadFromClasspath(),
-            legs = LegacyNoUiExecutors.legs(LegacyActions(service)),
+            legs = NoUiLegs(service).executors(),
             contacts = contacts,
             packages = packages,
             prefs = prefs,
@@ -107,15 +99,21 @@ internal class AndroidRebuildBridge(
         )
     }
 
-    /** True when a rebuild question is waiting for an answer. */
     fun hasPending(): Boolean = engine.hasPending()
 
-    /**
-     * Runs one legacy turn utterance through the rebuild engine. Returns null when legacy must
-     * handle it (debug off, abstain, non-allowlisted intent) with no speech or side effect.
-     */
+    companion object {
+        private val MULTI_STEP_MARKER = Regex(
+            "போயிட்டு|பிறகு|அப்புறம்|முடிச்சிட்டு|\\band\\s+then\\b|\\bafter\\s+that\\b|\\bthen\\b",
+            RegexOption.IGNORE_CASE,
+        )
+
+        internal fun looksMultiStep(utterance: String): Boolean =
+            MULTI_STEP_MARKER.containsMatchIn(utterance)
+    }
+
     internal fun handle(utterance: String, epoch: Long, ctx: TurnContext): Turn? {
         if (!BuildConfig.DEBUG || !debug) return null
+        if (looksMultiStep(utterance)) return null
         apiKey = ctx.apiKey
         client = ctx.client
         wantsSpeech = ctx.wantsSpeech
@@ -147,7 +145,6 @@ internal class AndroidRebuildBridge(
         installed = packages,
     )
 
-    /** Actual permission/capability grants, mapped conservatively: absence means not granted. */
     private fun grantedPermissions(): Set<Grant> {
         val out = LinkedHashSet<Grant>()
         fun granted(permission: String): Boolean =
@@ -174,7 +171,6 @@ internal class AndroidRebuildBridge(
             }.getOrDefault(false)) {
             out += Grant.DND_ACCESS
         }
-        // This accessibility service is connected, so its own grant is active.
         out += Grant.ACCESSIBILITY
         return out
     }
@@ -186,30 +182,6 @@ internal class AndroidRebuildBridge(
     }
 }
 
-/** Legacy side effects for the debug allowlist legs; returns whether the legacy call succeeded. */
-private class LegacyActions(private val service: MayaService) : RebuildLegacyActions {
-    override fun openApp(pkg: String): Boolean =
-        service.performDeviceStep(PlanStep.OpenApp(pkg))
-
-    override fun setAlarm(hour: Int, minute: Int): Boolean =
-        service.executeQuickIntent(QuickCommand.SetAlarm(hour, minute))?.status == "done"
-
-    override fun setAlarmIn(seconds: Int): Boolean =
-        service.executeQuickIntent(QuickCommand.SetAlarmIn(seconds))?.status == "done"
-
-    override fun setTimer(seconds: Int): Boolean =
-        service.executeQuickIntent(QuickCommand.SetTimer(seconds))?.status == "done"
-
-    override fun openSettings(page: app.maya.contracts.SettingsPage): Boolean =
-        service.executeQuickIntent(
-            QuickCommand.OpenSettings(settingsAction(page), "Opened ${settingsLabel(page)} settings"),
-        )?.status == "done"
-
-    override fun setTorch(on: Boolean): Boolean =
-        service.performDeviceStep(PlanStep.Torch(on))
-}
-
-/** Legacy contacts (name/number/WhatsApp) mapped to `ContactRef`; never logged with names or numbers. */
 private class LegacyContactsPort(private val service: MayaService) : ContactsPort {
     private val contacts: List<ContactRef> by lazy {
         service.loadContacts().mapIndexed { index, entry: ContactEntry ->
@@ -227,7 +199,6 @@ private class LegacyContactsPort(private val service: MayaService) : ContactsPor
     override fun byId(id: Long): ContactRef? = contacts.firstOrNull { it.contactId == id }
 }
 
-/** Legacy launchable apps and PackageManager lookups mapped to `AppRef`. */
 private class LegacyPackagesPort(private val service: MayaService) : PackagesPort {
     override fun launchable(): List<AppRef> =
         service.executor?.listLaunchableApps()?.map { AppRef(it.packageName, it.label, null) } ?: emptyList()

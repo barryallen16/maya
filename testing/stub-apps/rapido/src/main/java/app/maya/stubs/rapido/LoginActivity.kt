@@ -7,11 +7,6 @@ import app.maya.stubs.core.OtpLogin
 import app.maya.stubs.core.StubActivity
 import com.rapido.passenger.R
 
-/**
- * The login wall (`login_wall`, on until a test turns it off): mobile number, then an OTP that
- * never arrives. The Play Store guides describe sign-up as "enter your mobile number to get an
- * OTP"; the exact wording here is a guess.
- */
 class LoginActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

@@ -10,18 +10,6 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
-/**
- * Debug-only stand-in for the microphone. Each listening turn (the command, the answer to a yes/no
- * question, the answer to a follow-up question) reads the next audio file, paced in real time, then
- * silence. From there on the audio takes the microphone's path: Silero VAD, streaming STT and the
- * end-of-speech rules.
- *
- * Turn specs: an absolute path, a file name under `files/voice/` (internal or external app storage),
- * or `silence` (a turn in which the user says nothing).
- *
- * While a session is armed the real microphone is never used: a turn with no file left hears
- * silence. The session ends [SESSION_MS] after it was armed.
- */
 object VoiceInput {
     private class Turn(val label: String, val pcm: ByteArray, val leadMs: Int, val speechEndByte: Int)
 
@@ -34,7 +22,6 @@ object VoiceInput {
     @Volatile
     private var tailNoise = 0
 
-    /** Queues the turns and routes the next recordings to them. Returns an error message, or null. */
     fun arm(context: Context, specs: List<String>, leadMs: Int, noiseAmplitude: Int): String? {
         val loaded = ArrayList<Turn>()
         for (spec in specs) {
@@ -76,10 +63,6 @@ object VoiceInput {
         return PacedInput(n, turn, tailNoise)
     }
 
-    /**
-     * Delivers lead silence, the clip, then silence for as long as the recorder keeps reading, at
-     * 32 bytes per millisecond like a 16 kHz microphone.
-     */
     private class PacedInput(private val n: Int, private val turn: Turn, private val noise: Int) : AudioIO.PcmInput {
         private val leadBytes = turn.leadMs * BYTES_PER_MS
         private var position = 0L
@@ -104,7 +87,6 @@ object VoiceInput {
                 i += 2
             }
             position += count
-            // Block until this audio would have been captured by a real microphone.
             val dueNs = startNs + position * 1_000_000L / BYTES_PER_MS
             val waitNs = dueNs - System.nanoTime()
             if (waitNs > 0) Thread.sleep(waitNs / 1_000_000L, (waitNs % 1_000_000L).toInt())
@@ -120,7 +102,6 @@ object VoiceInput {
             RawLog.log("voice_input", "close turn=$n deliveredMs=${position / BYTES_PER_MS}")
         }
 
-        /** Low noise floor after the clip (0 = digital silence), so the VAD hears a quiet room. */
         private fun dither(): Int {
             if (noise <= 0) return 0
             seed = seed xor (seed shl 13)
@@ -140,7 +121,6 @@ object VoiceInput {
         return candidates.firstOrNull { it.canRead() }
     }
 
-    /** Last sample above a speech-like amplitude, as a byte offset, or -1 for a silent clip. */
     private fun lastVoicedByte(pcm: ByteArray): Int {
         var i = pcm.size - 2
         while (i >= 0) {
@@ -151,7 +131,6 @@ object VoiceInput {
         return -1
     }
 
-    /** PCM WAV (16-bit, any rate, any channel count) to 16 kHz mono PCM16, little endian. */
     internal fun readWavAs16kMono(bytes: ByteArray): ByteArray {
         val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         require(bytes.size >= 12 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&

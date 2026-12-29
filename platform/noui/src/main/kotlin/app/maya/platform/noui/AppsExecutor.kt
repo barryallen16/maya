@@ -16,12 +16,6 @@ import app.maya.contracts.Value
 import app.maya.orchestrator.router.NoUiExecutor
 import app.maya.orchestrator.router.NoUiResult
 
-/**
- * `noui.apps` leg for base design §5.6: `OPEN_APP` launches the resolved package's launcher
- * intent. The launch intent is verified non-null before `startActivity`; a missing package or a
- * launch exception is an honest failure, never a spoken success. `CLOSE_APP` has no API and
- * fails honestly.
- */
 class AppsExecutor(private val context: Context) : NoUiExecutor {
     override val id: ExecutorId = ExecutorId(APP_ID)
 
@@ -47,10 +41,8 @@ class AppsExecutor(private val context: Context) : NoUiExecutor {
     }
 }
 
-/** `noui.apps` rule id named by `policy/capabilities.json`. */
 internal const val APP_ID = "noui.apps"
 
-/** Launch intent for [pkg], or null when the package is empty or has no launcher activity. */
 internal fun launchIntentOrNull(pm: PackageManager, pkg: String): Intent? =
     if (pkg.isEmpty()) null else pm.getLaunchIntentForPackage(pkg)
 

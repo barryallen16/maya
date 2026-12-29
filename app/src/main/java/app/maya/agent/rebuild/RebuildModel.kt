@@ -8,12 +8,7 @@ import app.maya.contracts.Telemetry
 import app.maya.contracts.TelemetryEvent
 import app.maya.contracts.UttSource
 
-/**
- * Debug rebuild bridge model. Pure Kotlin (no `android.*`) so the engine and its hook can be
- * unit-tested with fakes on the JVM; the Android adapters live in `AndroidRebuildLegs.kt`.
- */
 
-/** One utterance offered to the rebuild pipeline; [canSpeak] is false when no API key is set. */
 data class RebuildRequest(
     val text: String,
     val lang: Lang,
@@ -23,7 +18,6 @@ data class RebuildRequest(
     val source: UttSource = UttSource.TYPED_DEBUG,
 )
 
-/** Outcome of one rebuild turn; the caller maps it to a legacy `Turn`. Null means "fall back to legacy". */
 data class RebuildTurnResult(
     val status: String,
     val summary: String,
@@ -34,12 +28,10 @@ data class RebuildTurnResult(
     val trace: String,
 )
 
-/** Metadata-only no-op telemetry sink; the debug rebuild path records nothing with content (PRIV-1). */
 object NoOpTelemetry : Telemetry {
     override fun emit(e: TelemetryEvent) = Unit
 }
 
-/** Monotonic wall clock for the turn scope; pure `System` calls only. */
 class SystemTurnClock : Clock {
     private val startMs = System.nanoTime()
 
@@ -48,7 +40,6 @@ class SystemTurnClock : Clock {
     override fun elapsedMs(): Long = (System.nanoTime() - startMs) / 1_000_000L
 }
 
-/** Cancellation token backed by the legacy `stopped` atomic and the conversation epoch. */
 class LegacyCancelToken(private val isCancelledNow: () -> Boolean) : CancelToken {
     override val isCancelled: Boolean get() = isCancelledNow()
 
@@ -57,7 +48,6 @@ class LegacyCancelToken(private val isCancelledNow: () -> Boolean) : CancelToken
     }
 }
 
-/** The closed allowlist of intents the debug rebuild path may handle. */
 val REBUILD_ALLOWLIST: Set<IntentId> = setOf(
     IntentId.OPEN_APP,
     IntentId.ALARM_SET,
@@ -66,7 +56,6 @@ val REBUILD_ALLOWLIST: Set<IntentId> = setOf(
     IntentId.TORCH,
 )
 
-/** Legacy reply-language code to the contracts [Lang]; anything outside ta/hi is English. */
 fun rebuildLangFor(code: String?): Lang = when (code?.trim()?.lowercase()?.substringBefore('-')) {
     "ta" -> Lang.TA
     "hi" -> Lang.HI

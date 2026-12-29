@@ -21,12 +21,6 @@ import app.maya.stubs.core.WhatsAppChat
 import app.maya.stubs.core.WhatsAppLinks
 import com.whatsapp.R
 
-/**
- * A 1:1 chat, opened by a chat link or a chat-list row. Mirrors what Maya relies on in the real
- * app: the header ids, `entry` pre-filled from the link's text, and a `send` button that exists
- * only while the entry has text (the voice-note button takes its place otherwise). Send records a
- * "sent" event and clears the entry; nothing leaves the device.
- */
 class ChatActivity : StubActivity() {
     private var phone = ""
     private var contact: String? = null
@@ -47,7 +41,6 @@ class ChatActivity : StubActivity() {
             ?: WhatsAppLinks.parse(intent.dataString)
         val number = chat?.phone
         if (chat == null || number == null) {
-            // A link without a number: WhatsApp asks who to send the text to.
             record("chat_picker", "text" to chat?.text)
             startActivity(Intent(this, HomeActivity::class.java).putExtra(HomeActivity.EXTRA_PENDING_TEXT, chat?.text))
             finish()
@@ -142,7 +135,6 @@ class ChatActivity : StubActivity() {
         setContentView(root)
     }
 
-    /** As in WhatsApp: Send only while there is text, the voice-note button otherwise. */
     private fun updateSendButton() {
         val hasText = entry.text.isNotBlank()
         send.visibility = if (hasText) View.VISIBLE else View.GONE
@@ -196,7 +188,6 @@ class ChatActivity : StubActivity() {
         const val EXTRA_PHONE = "app.maya.stubs.whatsapp.PHONE"
         const val EXTRA_TEXT = "app.maya.stubs.whatsapp.TEXT"
 
-        /** Messages sent per number while the process lives, shown when the chat reopens. */
         private val HISTORY = HashMap<String, MutableList<String>>()
     }
 }

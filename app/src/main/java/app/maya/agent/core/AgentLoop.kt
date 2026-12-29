@@ -50,6 +50,7 @@ class AgentLoop(
         }
         val history = ArrayDeque<String>()
         val unchangedActionCounts = HashMap<String, Int>()
+        val verifyTracker = FailureStreakTracker(limit = 3)
         val tapRepeatCounts = HashMap<String, Int>()
         val scrollDirs = ArrayDeque<Pair<String, String>>()
         var lastTypedText: String? = null
@@ -58,15 +59,25 @@ class AgentLoop(
         var lastRepeatWarning: String? = null
         var parseRetryCount = 0
         var truncateRetryCount = 0
+        var ytmDoneRetryCount = 0
         var clarifyCount = 0
         for (step in 1..maxSteps) {
             if (runtime.isStopped() || !runtime.isEpochCurrent()) {
                 return LoopResult("stopped", step - 1, "Stopped")
             }
-            val tree = captureReadableTree()
+            val tree = captureReadableTree(cleanGoal, step)
             onEvent("step=$step pkg=${tree.packageName.ifEmpty { "unknown" }} nodes=${tree.nodes.size} masked=${tree.sensitiveMasked}")
             if (tree.sensitiveMasked) {
                 return LoopResult("masked", step - 1, "Paused on sensitive app")
+            }
+            if (isLoggedOutSpotify(tree, cleanGoal)) {
+                return LoopResult("needs_input", step - 1, "Spotify is logged out")
+            }
+            if (isReadOnlyGoal(cleanGoal) && TasksWidgetReader.isTasksReadGoal(cleanGoal)) {
+                TasksWidgetReader.buildWidgetReadSummary(tree)?.let { summary ->
+                    onEvent("step=$step fast_path=tasks_widget")
+                    return LoopResult("done", step, summary)
+                }
             }
             val fastAction = whatsappFastPathAction(tree, expectedContact, pinnedDraft, lastFastTypedKey)
             var raw = ""
@@ -110,7 +121,7 @@ class AgentLoop(
                         LoopResult("api_error", step, e.message?.take(60) ?: "Request failed")
                     }
                 }
-                action = parseFirstAction(raw, tree)?.let { normalizeAction(raw, it, tree, history) }
+                action = parseFirstAction(raw, tree)?.let { normalizeAction(raw, it, tree, history, cleanGoal) }
                 if (raw.lineSequence().count { it.isNotBlank() } > 1 || raw.length > 96) {
                     lastReplyVerbose = true
                 }
@@ -162,6 +173,13 @@ class AgentLoop(
             truncateRetryCount = 0
             onEvent("step=$step action=${describeActionForLog(action)}")
             if (action is Action.Done) {
+                if (ytmDoneRetryCount == 0 && step < maxSteps && isPrematureYouTubeMusicDone(tree, cleanGoal, history, action)) {
+                    ytmDoneRetryCount++
+                    onEvent("step=$step ytm_done_rejected=not_playing")
+                    history.addLast("Done@${tree.packageName}(NOT_PLAYING)")
+                    if (history.size > MAX_HISTORY) history.removeFirst()
+                    continue
+                }
                 return LoopResult("done", step, action.summary.ifEmpty { "Done" })
             }
             if (action is Action.Ask) {
@@ -224,12 +242,77 @@ class AgentLoop(
                 if (history.size > MAX_HISTORY) history.removeFirst()
                 continue
             }
+            if (action is Action.Type && isReadOnlyGoal(cleanGoal) && !isSearchField(snapshot)) {
+                onEvent("step=$step readonly_type_blocked=${describeAction(action)}")
+                history.addLast("${describeAction(action)}@${tree.packageName}(READ_ONLY_TYPE_BLOCKED)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
             if ((action is Action.Tap || action is Action.LongPress || action is Action.Type || action is Action.Point) &&
                 tree.packageName == "app.maya.agent"
             ) {
                 onEvent("step=$step self_app_blocked")
                 history.addLast("${describeAction(action)}@app.maya.agent(SELF_APP_BLOCKED)")
                 if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
+            if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
+                isSwiggyExtraAddBlocked(tree, snapshot, cleanGoal)
+            ) {
+                onEvent("step=$step swiggy_add_blocked")
+                history.addLast("${describeAction(action)}@$SWIGGY_PACKAGE(ALREADY_IN_CART)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
+            if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
+                isGoogleTasksDeleteListBlocked(tree, snapshot, cleanGoal)
+            ) {
+                onEvent("step=$step tasks_delete_list_blocked")
+                history.addLast("${describeAction(action)}@$GOOGLE_TASKS_PACKAGE(DELETE_LIST_BLOCKED)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
+            if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
+                isGoogleTasksCreateListBlocked(tree, snapshot, cleanGoal)
+            ) {
+                onEvent("step=$step tasks_create_list_blocked")
+                history.addLast("${describeAction(action)}@$GOOGLE_TASKS_PACKAGE(CREATE_LIST_BLOCKED)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
+            if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
+                isGoogleTasksSecondFabBlocked(tree, snapshot, cleanGoal, history)
+            ) {
+                onEvent("step=$step tasks_second_fab_blocked")
+                return LoopResult("done", step, "Task saved.")
+            }
+            if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
+                tree.packageName == GOOGLE_TASKS_PACKAGE &&
+                snapshot != null &&
+                snapshot.viewId?.lowercase()?.endsWith(":id/add_task_done") == true &&
+                !snapshot.enabled
+            ) {
+                onEvent("step=$step tasks_save_disabled")
+                history.addLast("${describeAction(action)}@$GOOGLE_TASKS_PACKAGE(SAVE_DISABLED)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                if (settleMs > 0L && step < maxSteps) runtime.execute(Action.Wait(settleMs), null)
+                continue
+            }
+            if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
+                isWhatsAppPollSendBlocked(tree, snapshot)
+            ) {
+                onEvent("step=$step poll_needs_options_blocked")
+                history.addLast("${describeAction(action)}@${tree.packageName}(POLL_NEEDS_OPTIONS)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
+            if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
+                isGoogleTasksTitleRetapBlocked(tree, snapshot, history)
+            ) {
+                onEvent("step=$step tasks_title_retap_blocked")
+                history.addLast("${describeAction(action)}@$GOOGLE_TASKS_PACKAGE(SAVE_PENDING)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                if (settleMs > 0L && step < maxSteps) runtime.execute(Action.Wait(settleMs), null)
                 continue
             }
             if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
@@ -251,7 +334,7 @@ class AgentLoop(
                 continue
             }
             if (isWrongOpenWhatsAppChat(tree, openChatContact, expectedContact) &&
-                ((action is Action.Type && snapshot?.viewId == "com.whatsapp:id/entry") ||
+                ((action is Action.Type && snapshot?.viewId?.endsWith(":id/entry") == true) ||
                     (needsSafetyCheck(action) && SafetyGate.isMessagingSend(action, snapshot?.toTargetInfo())))
             ) {
                 onEvent("step=$step wrong_open_chat_blocked")
@@ -259,21 +342,37 @@ class AgentLoop(
                 if (history.size > MAX_HISTORY) history.removeFirst()
                 continue
             }
+            if (action is Action.Tap &&
+                tree.packageName in PostTapRules.MUSIC_PACKAGES &&
+                snapshot?.viewId?.lowercase()?.endsWith(":id/search_edit_text") == true &&
+                YOUTUBE_PLAY_GOAL.containsMatchIn(cleanGoal) &&
+                !YOUTUBE_NON_PLAY_GOAL.containsMatchIn(cleanGoal) &&
+                findPlayableMusicRow(tree, cleanGoal) != null
+            ) {
+                onEvent("step=$step music_chrome_blocked vid=${snapshot.viewId}")
+                val labelTag = snapshot.label.let { redactOtpLabel(it).trim().take(24) }
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { " \"$it\"" }
+                    .orEmpty()
+                history.addLast("${describeAction(action)}$labelTag@${tree.packageName}(MUSIC_CHROME)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
             if (action is Action.Type &&
-                tree.packageName == "com.whatsapp" &&
+                tree.packageName in WHATSAPP_PACKAGES &&
                 snapshot?.viewId?.let { it.endsWith(":id/search_src_text") || it.endsWith(":id/search_input") } == true &&
                 !pinnedDraft.isNullOrBlank() &&
                 action.text.trim().equals(pinnedDraft.trim(), ignoreCase = true)
             ) {
                 onEvent("step=$step draft_in_search_blocked")
-                history.addLast("${describeAction(action)}@com.whatsapp(DRAFT_IN_SEARCH)")
+                history.addLast("${describeAction(action)}@${tree.packageName}(DRAFT_IN_SEARCH)")
                 if (history.size > MAX_HISTORY) history.removeFirst()
                 continue
             }
             var execAction = action
             if (execAction is Action.Type &&
-                tree.packageName == "com.whatsapp" &&
-                snapshot?.viewId == "com.whatsapp:id/entry" &&
+                tree.packageName in WHATSAPP_PACKAGES &&
+                snapshot?.viewId?.endsWith(":id/entry") == true &&
                 !pinnedDraft.isNullOrBlank()
             ) {
                 execAction = execAction.copy(text = pinnedDraft)
@@ -298,7 +397,7 @@ class AgentLoop(
                     } else {
                         buildConfirmPrompt(tree.packageName, prompt, cleanGoal, calledPrism && risk == null)
                     }
-                    val canRevise = isSend && allowReviseConfirm && target?.packageName == "com.whatsapp"
+                    val canRevise = isSend && allowReviseConfirm && target?.packageName in WHATSAPP_PACKAGES
                     val outcome = runtime.confirmAction(contextPrompt, autoSend, allowRevise = canRevise)
                     if (runtime.isStopped() || !runtime.isEpochCurrent()) {
                         return LoopResult("stopped", step, "Stopped")
@@ -341,7 +440,9 @@ class AgentLoop(
                     return LoopResult("stuck", step, "Screen did not change")
                 }
                 if (action is Action.Scroll || action is Action.Tap || action is Action.Open || action is Action.Type) {
-                    val tag = if (abortReason == "STALE" || abortReason == "MOVED" || abortReason == "MISMATCH" || abortReason == "MUSIC_CHROME") abortReason else "FAILED"
+                    val tag = if (abortReason == "STALE" || abortReason == "MOVED" || abortReason == "MISMATCH" || abortReason == "MUSIC_CHROME") abortReason
+                        else if (action is Action.Scroll && tree.nodes.none { it.scrollable }) "NO_SCROLLABLE"
+                        else "FAILED"
                     history.addLast("$entry($tag)")
                     if (history.size > MAX_HISTORY) history.removeFirst()
                     if (settleMs > 0L && step < maxSteps) runtime.execute(Action.Wait(settleMs), null)
@@ -387,13 +488,9 @@ class AgentLoop(
                 null
             }
             if (settled != null && settled.matchesContent(tree) && !expectChange && !isSearchTransition && !runtime.isStopped() && runtime.isEpochCurrent()) {
-                // Slow screens often start redrawing after the short poll window. Look once more
-                // before telling the model its action did nothing, or it abandons a working step.
                 runtime.execute(Action.Wait(settleMs), null)
                 settled = runtime.captureTree()
             }
-            // A simple "turn X on/off" goal is finished once the tapped switch shows the wanted
-            // state. Asking the model again invites a second tap that flips the switch back.
             if (action is Action.Tap && snapshot != null && snapshot.checkable &&
                 settled != null && !settled.sensitiveMasked && ToggleCheck.simple(cleanGoal)
             ) {
@@ -409,7 +506,16 @@ class AgentLoop(
                     return LoopResult("done", step, "Done")
                 }
             }
+            if (isYouTubeVideoPlaying(settled, action, snapshot, cleanGoal)) {
+                onEvent("step=$step youtube_playing=true")
+                return LoopResult("done", step, "Playing")
+            }
             val unchanged = settled != null && settled.matchesContent(tree)
+            val outcome = VerifyLoop.classify(tree, settled, action, executed = ok)
+            onEvent("step=$step verify=${outcome.name}")
+            if (verifyTracker.record(outcome, VerifyLoop.targetKey(action, snapshot), VerifyLoop.screenSignature(tree))) {
+                return LoopResult("stuck", step, "Screen did not change")
+            }
             if (unchanged) {
                 val count = (unchangedActionCounts[stuckKey] ?: 0) + 1
                 unchangedActionCounts[stuckKey] = count
@@ -468,6 +574,9 @@ class AgentLoop(
             notes.add("Note: This task is to ask or message someone, not to use YouTube. Emit open whatsapp immediately - do not tap videos or items on YouTube.")
         } else {
             playbooks.forPrompt(goal, tree.packageName)?.let { notes.add("App tip:\n$it") }
+            if (isGoogleTasksCreateListScreen(tree) && (isReadOnlyGoal(goal) || !CREATE_LIST_GOAL.containsMatchIn(goal))) {
+                notes.add("Note: You are on the Create new list screen, which was not requested. Emit back to return to the existing list tabs.")
+            }
             if (inYouTube && tree.nodes.size >= 10) {
                 if (tree.nodes.any { it.role == "SeekBar" } && history.any { it.startsWith("Type(") }) {
                     notes.add("Note: A video player is already open (SeekBar visible). Reply done immediately unless asked to skip or change videos.")
@@ -486,6 +595,8 @@ class AgentLoop(
             notes.add("Note: That field already changed text. Read the fresh screen and tap #send if the draft matches.")
         } else if (last?.startsWith("Type(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous type failed because the target was not editable. Pick an (editable) field, tap Back, or tap the chat/message button first.")
+        } else if (last?.startsWith("Type(") == true && isWhatsAppPollScreen(tree)) {
+            notes.add("Note: Poll screen is open. Fill the empty #poll_option_input (\"+ Add\") fields next and do NOT tap #poll_create_button (\"Send\") until options are filled and the user confirms.")
         } else if (last?.startsWith("Type(") == true) {
             val targetId = Regex("Type\\((\\d+)\\)").find(last)?.groupValues?.getOrNull(1)
             val where = if (targetId != null) " into field $targetId" else ""
@@ -514,7 +625,7 @@ class AgentLoop(
         } else if (last?.endsWith("(SELF_APP_BLOCKED)") == true) {
             notes.add("Note: Never tap or type inside app.maya.agent. Emit open <app> or home immediately.")
         } else if (last?.endsWith("(ALREADY_IN_CHAT)") == true) {
-            val entryId = tree.nodes.firstOrNull { it.editable && it.viewId == WHATSAPP_ENTRY_ID }?.id
+            val entryId = tree.nodes.firstOrNull { it.editable && it.viewId?.endsWith(":id/entry") == true }?.id
             val how = if (entryId != null) "type $entryId <message>" else "type <id> <message> on the #entry field"
             notes.add("Note: The chat header and profile photo open contact info, not the message box. Do not tap them; emit $how, or tap #send if the message is already typed.")
         } else if (last?.endsWith("(WRONG_OPEN_CHAT)") == true) {
@@ -524,6 +635,26 @@ class AgentLoop(
             notes.add("Note: You are already inside ${tree.packageName}. Do not emit open again - tap an element, scroll, or reply done.")
         } else if (last?.endsWith("(USE_SCROLL)") == true) {
             notes.add("Note: Do not tap an unlabeled RecyclerView container. Emit scroll down/up or tap a labeled child item.")
+        } else if (last?.endsWith("(ALREADY_IN_CART)") == true) {
+            notes.add("Note: The item is already in the cart. Do NOT tap Add or Add one more again; view cart, proceed, or reply done.")
+        } else if (last?.endsWith("(DELETE_LIST_BLOCKED)") == true) {
+            notes.add("Note: Deleting a list was not requested. Emit back and never tap Delete list or #more_options_button.")
+        } else if (last?.endsWith("(CREATE_LIST_BLOCKED)") == true) {
+            notes.add("Note: Creating a new list was not requested. Check the existing list tabs at the top (such as My Tasks or Trips), or emit back if on Create new list.")
+        } else if (last?.endsWith("(TASK_ALREADY_CREATED)") == true) {
+            notes.add("Note: A task was already created/saved. Do NOT tap #tasks_fab again - tap the task title row to set date/time/Repeat, or reply done.")
+        } else if (last?.endsWith("(SAVE_DISABLED)") == true) {
+            notes.add("Note: Save is disabled right now. Wait briefly or check that the task title is entered before tapping Save again.")
+        } else if (last?.endsWith("(POLL_NEEDS_OPTIONS)") == true) {
+            notes.add("Note: At least two poll options are still empty. Fill the empty #poll_option_input (\"+ Add\") fields next and do NOT tap #poll_create_button (\"Send\") until options are filled and the user confirms.")
+        } else if (last?.endsWith("(SAVE_PENDING)") == true) {
+            val saveId = tree.nodes.firstOrNull {
+                it.viewId?.endsWith(":id/add_task_done") == true && it.clickable && it.enabled
+            }?.id
+            val how = if (saveId != null) "tap $saveId" else "wait 400ms"
+            notes.add("Note: The task title is already typed. Do NOT tap #add_task_title again - emit $how to save it.")
+        } else if (last?.endsWith("(NOT_PLAYING)") == true) {
+            notes.add("Note: Playback has NOT started - the mini player button still says Play (not Pause). Do NOT reply done for a different or paused song. Tap a song result row directly, or emit look if song rows have blank labels.")
         } else if (last?.endsWith("(WRONG_CHAT_ROW)") == true) {
             val want = expectedContact?.let { " for $it" }.orEmpty()
             notes.add("Note: That chat row does not match the target contact$want. Tap Search, scroll, or emit ask <short question> instead of opening another person's chat.")
@@ -534,7 +665,14 @@ class AgentLoop(
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(MOVED)")) {
             notes.add("Note: That element moved while tapping. Pick from the fresh list above or emit back.")
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(MUSIC_CHROME)")) {
-            notes.add("Note: Mini-player controls are blocked. If the button reads Pause or the requested song is already shown in the mini player, reply done immediately; otherwise tap a song result row.")
+            val row = findPlayableMusicRow(tree, goal)
+            if (row != null) {
+                notes.add("Note: #mini_player_metadata is blocked. Tap [${row.id}] \"${row.label}\" directly to start playback.")
+            } else {
+                notes.add("Note: Mini-player controls are blocked. Only reply done if the button reads Pause AND the mini player shows the requested song; if it reads Play or shows a different song, tap a song result row (or emit look if rows have blank labels).")
+            }
+        } else if (last?.endsWith("(NO_SCROLLABLE)") == true) {
+            notes.add("Note: Do not repeat ${last.substringBefore('@')}. This screen has no scrollable container; tap a visible item or reply done.")
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous tap failed because the screen changed. Pick from the current element IDs or reply done.")
         }
@@ -593,12 +731,31 @@ class AgentLoop(
         parsed: Action,
         tree: ScreenTree,
         history: Collection<String> = emptyList(),
+        goal: String = "",
     ): Action {
         var resolved: Action = parsed
+        if ((resolved is Action.Tap || resolved is Action.Scroll) && isReadOnlyGoal(goal) && !isConfirmationDialog(tree)) {
+            val tapNode = (resolved as? Action.Tap)?.let { tree.findById(it.elementId) }
+            val isTabSwitch = tapNode?.viewId?.let { it.endsWith("_tab") || it.endsWith(":id/tab") } == true ||
+                Regex("\\b(switch|starred|tab)\\b", RegexOption.IGNORE_CASE).containsMatchIn(goal)
+            if (!isTabSwitch) {
+                extractTrailingDone(raw)?.takeUnless { IN_PROGRESS_DONE_SUMMARY.containsMatchIn(it.summary.trim()) }?.let { return it }
+            }
+        }
         if (resolved is Action.Tap) {
             val snap = tree.findById(resolved.elementId)
             if (snap?.editable == true) {
-                resolved = promoteTapOnEditable(raw, resolved, snap)
+                val promoted = promoteTapOnEditable(raw, resolved, snap)
+                resolved = if (promoted === resolved && tree.packageName == GOOGLE_TASKS_PACKAGE &&
+                    snap.viewId?.endsWith(":id/add_task_title") == true &&
+                    history.any { it.startsWith("Type(${resolved.elementId})") }
+                ) {
+                    tree.nodes.firstOrNull {
+                        it.viewId?.endsWith(":id/add_task_done") == true && it.clickable && it.enabled
+                    }?.let { Action.Tap(it.id) } ?: promoted
+                } else {
+                    promoted
+                }
             } else if (snap?.viewId?.endsWith(":id/search_query") == true &&
                 tree.nodes.size >= 10 &&
                 history.isNotEmpty()
@@ -642,6 +799,9 @@ class AgentLoop(
             if (next is Action.Type && (next.elementId == null || next.elementId == tap.elementId)) {
                 return Action.Type(tap.elementId, next.text)
             }
+        }
+        if (snap.viewId?.endsWith(":id/edit_title") == true) {
+            return tap
         }
         val tapPattern = Regex("^tap\\s+\\[?${tap.elementId}\\]?\\s+(.+)$", RegexOption.IGNORE_CASE)
         val inline = cleanedLines.firstNotNullOfOrNull { line ->
@@ -708,7 +868,6 @@ class AgentLoop(
         }
     }
 
-    /** Events go to the raw log, so the model-written app name of an open action is left out. */
     private fun describeActionForLog(action: Action): String =
         if (action is Action.Open) "Open" else describeAction(action)
 
@@ -738,15 +897,8 @@ class AgentLoop(
         }
     }
 
-    /**
-     * In an open WhatsApp chat the header (name, photo, status) opens contact info, a dead end for
-     * a message task; device logs show the model picking it instead of the message box. Rejecting
-     * the tap is stricter than executing it and costs one step. Message tasks are those whose goal
-     * reads like one or that the service pinned to a contact or draft, so other WhatsApp tasks,
-     * such as opening someone's profile, can still use the header.
-     */
     private fun isChatHeaderMisfire(tree: ScreenTree, target: ScreenNode?, goal: String): Boolean {
-        if (tree.packageName != "com.whatsapp" || target == null) return false
+        if (tree.packageName !in WHATSAPP_PACKAGES || target == null) return false
         val vid = target.viewId?.lowercase() ?: return false
         if (WHATSAPP_HEADER_ID_SUFFIXES.none { vid.endsWith(it) }) return false
         return !expectedContact.isNullOrBlank() || !pinnedDraft.isNullOrBlank() || looksLikePersonMessageGoal(goal)
@@ -762,7 +914,7 @@ class AgentLoop(
         draft: String?,
         lastFastTypedKey: String?,
     ): Action? {
-        if (tree.packageName != "com.whatsapp") return null
+        if (tree.packageName !in WHATSAPP_PACKAGES) return null
         val wantContact = targetContact?.trim().orEmpty()
         val wantDraft = draft?.trim().orEmpty()
         if (wantContact.length < 2 || wantDraft.isEmpty()) return null
@@ -787,7 +939,7 @@ class AgentLoop(
     }
 
     private fun currentWhatsAppOpenContact(tree: ScreenTree, snapshot: ScreenNode?): String? {
-        if (tree.packageName != "com.whatsapp") return null
+        if (tree.packageName !in WHATSAPP_PACKAGES) return null
         val fromSnap = snapshot?.activeContact?.trim()?.takeIf { it.isNotEmpty() }
         if (fromSnap != null) return fromSnap
         return tree.nodes.firstOrNull { it.viewId?.endsWith(":id/conversation_contact") == true }
@@ -802,7 +954,7 @@ class AgentLoop(
     private fun isWrongOpenWhatsAppChat(tree: ScreenTree, openContact: String?, targetContact: String?): Boolean {
         val want = targetContact?.trim().orEmpty()
         val cur = openContact?.trim().orEmpty()
-        if (want.length < 2 || cur.isEmpty() || tree.packageName != "com.whatsapp") return false
+        if (want.length < 2 || cur.isEmpty() || tree.packageName !in WHATSAPP_PACKAGES) return false
         return !matchesContactTitle(cur, want)
     }
 
@@ -817,7 +969,7 @@ class AgentLoop(
 
     private fun isWrongWhatsAppChatRow(tree: ScreenTree, snapshot: ScreenNode, targetContact: String?): Boolean {
         val want = targetContact?.trim().orEmpty()
-        if (want.length < 2 || tree.packageName != "com.whatsapp" || !snapshot.activeContact.isNullOrBlank()) return false
+        if (want.length < 2 || tree.packageName !in WHATSAPP_PACKAGES || !snapshot.activeContact.isNullOrBlank()) return false
         val vid = snapshot.viewId?.lowercase().orEmpty()
         val isChatRow = vid.contains("conversations_row") ||
             vid.contains("contact_row_container") ||
@@ -857,19 +1009,144 @@ class AgentLoop(
             (node.viewId?.endsWith(":id/linearLayout") == true || node.viewId?.endsWith(":id/text") == true)
     }
 
-    /**
-     * Right after a launch the active window can have no root or no package yet, and a new screen
-     * can expose only a node or two while it draws. Both mean "still loading", not "sensitive" or
-     * "unreadable", so poll a little longer before deciding. A YouTube player showing only its
-     * SeekBar and an app chooser whose rows have no labels yet are also still drawing. A window
-     * whose package never resolves still ends as masked, so the sensitive-app check stays
-     * fail-closed.
-     */
-    private fun captureReadableTree(): ScreenTree {
+    private fun isSwiggyExtraAddBlocked(tree: ScreenTree, snapshot: ScreenNode?, goal: String): Boolean {
+        if (tree.packageName != SWIGGY_PACKAGE || snapshot == null) return false
+        val label = snapshot.label.lowercase()
+        val isAddTap = label.contains("add button") ||
+            label.contains("add one more") ||
+            label.trim() == "add"
+        if (!isAddTap) return false
+        val alreadyInCart = tree.nodes.any { node ->
+            val t = node.label.lowercase()
+            t.contains("added in cart") ||
+                t.contains("items \u2022 \u20b9") ||
+                t.contains("item \u2022 \u20b9")
+        }
+        if (!alreadyInCart) return false
+        return !SWIGGY_MULTI_QTY_GOAL.containsMatchIn(goal)
+    }
+
+    private fun isGoogleTasksDeleteListBlocked(tree: ScreenTree, snapshot: ScreenNode?, goal: String): Boolean {
+        if (tree.packageName != GOOGLE_TASKS_PACKAGE || snapshot == null) return false
+        val vid = snapshot.viewId?.lowercase().orEmpty()
+        val label = snapshot.label.lowercase()
+        val isDeleteList = vid.endsWith(":id/delete_list_option") || label.trim() == "delete list"
+        if (!isDeleteList) return false
+        return !DELETE_LIST_GOAL.containsMatchIn(goal)
+    }
+
+    private fun isGoogleTasksCreateListBlocked(tree: ScreenTree, snapshot: ScreenNode?, goal: String): Boolean {
+        if (tree.packageName != GOOGLE_TASKS_PACKAGE || snapshot == null) return false
+        val vid = snapshot.viewId?.lowercase().orEmpty()
+        val label = snapshot.label.trim().lowercase()
+        val isCreateList = vid.endsWith(":id/list_creation_tab") ||
+            label == "new list" ||
+            label == "+ new list" ||
+            label == "create new list"
+        if (!isCreateList) return false
+        if (isReadOnlyGoal(goal)) return true
+        return !CREATE_LIST_GOAL.containsMatchIn(goal)
+    }
+
+    private fun isGoogleTasksCreateListScreen(tree: ScreenTree): Boolean {
+        if (tree.packageName != GOOGLE_TASKS_PACKAGE) return false
+        return tree.nodes.any { it.viewId?.lowercase()?.endsWith(":id/edit_list_title") == true }
+    }
+
+    private fun isGoogleTasksSecondFabBlocked(
+        tree: ScreenTree,
+        snapshot: ScreenNode?,
+        goal: String,
+        history: Collection<String>,
+    ): Boolean {
+        if (tree.packageName != GOOGLE_TASKS_PACKAGE || snapshot == null) return false
+        val vid = snapshot.viewId?.lowercase().orEmpty()
+        if (!vid.endsWith(":id/tasks_fab")) return false
+        if (!isGoogleTasksCreateGoal(tree, goal)) return false
+        return history.any { GOOGLE_TASKS_SAVE_HISTORY.matches(it) }
+    }
+
+    private fun isWhatsAppPollScreen(tree: ScreenTree): Boolean {
+        if (tree.packageName !in WHATSAPP_PACKAGES) return false
+        return tree.nodes.any {
+            it.viewId?.lowercase()?.endsWith(":id/poll_option_input") == true ||
+                it.label.trim().equals("create poll", ignoreCase = true)
+        }
+    }
+
+    private fun isWhatsAppPollSendBlocked(tree: ScreenTree, snapshot: ScreenNode?): Boolean {
+        if (tree.packageName !in WHATSAPP_PACKAGES || snapshot == null) return false
+        val vid = snapshot.viewId?.lowercase().orEmpty()
+        if (!vid.endsWith(":id/poll_create_button")) return false
+        val emptyOptions = tree.nodes.count { node ->
+            if (node.viewId?.lowercase()?.endsWith(":id/poll_option_input") != true) return@count false
+            val lbl = node.label.trim()
+            lbl.isEmpty() || lbl.equals("+ add", ignoreCase = true) || lbl.equals("add", ignoreCase = true)
+        }
+        return emptyOptions >= 2
+    }
+
+    private fun isGoogleTasksTitleRetapBlocked(tree: ScreenTree, snapshot: ScreenNode?, history: Collection<String>): Boolean {
+        if (tree.packageName != GOOGLE_TASKS_PACKAGE || snapshot == null) return false
+        val vid = snapshot.viewId?.lowercase().orEmpty()
+        if (!vid.endsWith(":id/add_task_title")) return false
+        return history.any { it.startsWith("Type(${snapshot.id})") }
+    }
+
+    private fun findPlayableMusicRow(tree: ScreenTree, goal: String): ScreenNode? {
+        if (tree.packageName !in PostTapRules.MUSIC_PACKAGES) return null
+        val rows = tree.nodes.filter { node ->
+            if (!node.clickable) return@filter false
+            val lbl = node.label.trim()
+            if (!lbl.startsWith("Play ", ignoreCase = true) && !lbl.startsWith("Resume ", ignoreCase = true)) {
+                return@filter false
+            }
+            val vid = node.viewId?.lowercase().orEmpty()
+            !vid.contains(":id/mini_player_") && !vid.endsWith(":id/player_page")
+        }
+        if (rows.isEmpty()) return null
+        val tokens = ContactResolver.normalize(goal)
+            .split(' ')
+            .filter { it.length >= 4 && it !in MUSIC_GOAL_STOP_WORDS }
+        if (tokens.isNotEmpty()) {
+            val matched = rows.firstOrNull { node ->
+                val norm = ContactResolver.normalize(node.label)
+                tokens.any { token -> norm.contains(token) }
+            }
+            if (matched != null) return matched
+        }
+        return rows.singleOrNull()
+    }
+
+    private fun isPrematureYouTubeMusicDone(
+        tree: ScreenTree,
+        goal: String,
+        history: Collection<String>,
+        action: Action.Done,
+    ): Boolean {
+        if (tree.packageName !in YOUTUBE_MUSIC_PACKAGES) return false
+        if (!YOUTUBE_PLAY_GOAL.containsMatchIn(goal) || YOUTUBE_NON_PLAY_GOAL.containsMatchIn(goal)) return false
+        val buttonLabel = tree.nodes.firstOrNull {
+            it.viewId?.lowercase()?.endsWith(":id/mini_player_play_pause_replay_button") == true
+        }?.label?.lowercase() ?: return false
+        val showsPlayNotPause = buttonLabel.contains("play") && !buttonLabel.contains("pause")
+        if (!showsPlayNotPause) return false
+        val afterChromeBlock = history.lastOrNull()?.endsWith("(MUSIC_CHROME)") == true
+        return afterChromeBlock || YTM_CLAIMS_PLAYING.containsMatchIn(action.summary)
+    }
+
+    private fun isGoogleTasksCreateGoal(tree: ScreenTree, goal: String): Boolean {
+        if (tree.packageName != GOOGLE_TASKS_PACKAGE) return false
+        if (isReadOnlyGoal(goal)) return false
+        return GOOGLE_TASKS_CREATE_GOAL.containsMatchIn(goal)
+    }
+
+    private fun captureReadableTree(goal: String = "", step: Int = 0): ScreenTree {
         var tree = runtime.captureTree()
         if (settleMs <= 0L) return tree
         var unknownPolls = 0
         var sparsePolls = 0
+        var fabPolls = 0
         while (!runtime.isStopped() && runtime.isEpochCurrent()) {
             val unknownWindow = tree.sensitiveMasked && tree.packageName.isEmpty()
             val isLoadingPlayer = !tree.sensitiveMasked &&
@@ -877,9 +1154,14 @@ class AgentLoop(
                 tree.nodes.size <= 4 &&
                 tree.nodes.any { it.role == "SeekBar" }
             val sparse = !tree.sensitiveMasked && (tree.nodes.size <= SPARSE_NODE_LIMIT || isLoadingPlayer || isBlankAndroidChooser(tree))
+            val missingTasksFab = !tree.sensitiveMasked &&
+                step == 1 &&
+                isGoogleTasksCreateGoal(tree, goal) &&
+                tree.nodes.none { it.viewId?.lowercase()?.endsWith(":id/tasks_fab") == true }
             when {
                 unknownWindow && unknownPolls < UNKNOWN_WINDOW_MAX_POLLS -> unknownPolls++
                 sparse && sparsePolls < SPARSE_MAX_POLLS -> sparsePolls++
+                missingTasksFab && fabPolls < SPARSE_MAX_POLLS -> fabPolls++
                 else -> return tree
             }
             runtime.execute(Action.Wait(settleMs), null)
@@ -888,12 +1170,6 @@ class AgentLoop(
         return tree
     }
 
-    /**
-     * Polls until two consecutive captures match (a stable tree) and the screen no longer looks
-     * like it is loading. Launches, chooser picks and searches must produce a new screen, so for
-     * them an unchanged screen only ends the wait once the whole budget is spent; otherwise a slow
-     * app is reported as "did not change" and the model abandons a step that worked.
-     */
     private fun waitUntilSettled(
         previous: ScreenTree,
         expectChange: Boolean,
@@ -923,12 +1199,6 @@ class AgentLoop(
         return latest
     }
 
-    /**
-     * Search results render in two passes: the header (back, query, filters, an empty list) first,
-     * results later. Capturing the header alone made the model re-tap the search bar, so a small
-     * post-search tree counts as loading. YouTube exposes its empty results list as scrollable, so
-     * the scrollable test alone does not catch it there.
-     */
     private fun looksLoading(tree: ScreenTree, isSearchType: Boolean): Boolean {
         if (tree.sensitiveMasked && tree.packageName.isEmpty()) return true
         if (tree.nodes.size < 3) return true
@@ -943,15 +1213,13 @@ class AgentLoop(
         private const val MAX_HISTORY = 8
         private const val SETTLE_POLL_MS = 150L
         private const val SETTLE_MAX_POLLS = 3
-        // Launches and searches on a mid-range phone over mobile data often take 1.5-2.5 s.
         private const val SLOW_SETTLE_MAX_POLLS = 6
         private const val SEARCH_HEADER_NODE_LIMIT = 8
-        // About 2 s at the service's 350 ms settle interval: long enough for a cold app start.
         private const val UNKNOWN_WINDOW_MAX_POLLS = 6
         private const val SPARSE_NODE_LIMIT = 2
         private const val SPARSE_MAX_POLLS = 2
 
-        private const val WHATSAPP_ENTRY_ID = "com.whatsapp:id/entry"
+        private val WHATSAPP_PACKAGES = setOf("com.whatsapp", "com.whatsapp.w4b")
         private val WHATSAPP_HEADER_ID_SUFFIXES = listOf(
             ":id/conversation_contact",
             ":id/conversation_contact_photo",
@@ -960,15 +1228,107 @@ class AgentLoop(
             ":id/contact_photo_view",
         )
 
-        // Chat-template control tokens the model sometimes echoes around its action line.
         private val CHAT_TEMPLATE_TOKEN = Regex(
             "\\[/?INST]|\\[/?SYS]|<</?SYS>>|</?s>|<\\|[a-z_]+\\|>",
             RegexOption.IGNORE_CASE,
         )
 
+        private val READ_ONLY_GOAL = Regex("\\b(read|check|summarize|summary|list|show|last message|last sent|what is|what are|tell me)\\b", RegexOption.IGNORE_CASE)
+        private val MUTATING_GOAL = Regex("\\b(send|reply|create|add|delete|remove|buy|book|check off|mark|complete|pay|toggle|turn on|turn off)\\b", RegexOption.IGNORE_CASE)
+
+        private fun isReadOnlyGoal(goal: String): Boolean =
+            READ_ONLY_GOAL.containsMatchIn(goal) && !MUTATING_GOAL.containsMatchIn(goal)
+
+        private val SEARCH_FIELD = Regex("\\b(search|query|filter|find)\\b", RegexOption.IGNORE_CASE)
+
+        private fun isSearchField(snapshot: ScreenNode?): Boolean {
+            if (snapshot == null) return false
+            val vid = snapshot.viewId.orEmpty()
+            return SEARCH_FIELD.containsMatchIn(vid) || SEARCH_FIELD.containsMatchIn(snapshot.label)
+        }
+
+        private val IN_PROGRESS_DONE_SUMMARY = Regex(
+            "^(discarding|tapping|opening|saving|creating|sending|closing|dismissing)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+
+        private fun isConfirmationDialog(tree: ScreenTree): Boolean {
+            val labels = tree.nodes.map { it.label.trim().lowercase() }
+            if (labels.any { it.contains("discard current") }) return true
+            return labels.any { it == "cancel" } && labels.any { it == "discard" }
+        }
+
+        private fun extractTrailingDone(raw: String): Action.Done? {
+            val segments = raw.split(Regex("[|\\r\\n]+")).map { it.trim() }.filter { it.isNotEmpty() }
+            if (segments.size < 2) return null
+            val trailing = segments.drop(1)
+            for (seg in trailing) {
+                val parsed = Action.parse(seg) ?: continue
+                if (parsed is Action.Done) return parsed.takeIf { it.summary.isNotBlank() }
+                return null
+            }
+            return null
+        }
+
+        private val YOUTUBE_PLAY_GOAL = Regex("\\bplay\\b", RegexOption.IGNORE_CASE)
+        private val YOUTUBE_NON_PLAY_GOAL = Regex("\\b(subscribe|comment|share|like|download|channel|playlist|queue)\\b", RegexOption.IGNORE_CASE)
+        private val YOUTUBE_PLAYING_SEEKBAR = Regex("\\bof\\s+\\d+\\s+(?:hour|hours|minute|minutes|second|seconds)\\b|\\d+:\\d+", RegexOption.IGNORE_CASE)
+        private val YOUTUBE_NON_VIDEO_LABEL = Regex("\\b(skip|share|like|dislike|subscribe|download|cast|menu|clear|navigate up)\\b", RegexOption.IGNORE_CASE)
+
+        private fun isYouTubeVideoPlaying(
+            settled: ScreenTree?,
+            action: Action,
+            snapshot: ScreenNode?,
+            goal: String,
+        ): Boolean {
+            if (settled == null || settled.sensitiveMasked || settled.packageName !in YOUTUBE_PACKAGES) return false
+            if (action !is Action.Tap || snapshot == null || snapshot.role == "SeekBar") return false
+            if (YOUTUBE_NON_VIDEO_LABEL.containsMatchIn(snapshot.label)) return false
+            if (!YOUTUBE_PLAY_GOAL.containsMatchIn(goal) || YOUTUBE_NON_PLAY_GOAL.containsMatchIn(goal)) return false
+            return settled.nodes.any { it.role == "SeekBar" && YOUTUBE_PLAYING_SEEKBAR.containsMatchIn(it.label) }
+        }
+
+        private val SPOTIFY_LOGGED_OUT_GOAL = Regex("\\b(play|queue|song|music|track|search|listen)\\b", RegexOption.IGNORE_CASE)
+
+        private fun isLoggedOutSpotify(tree: ScreenTree, goal: String): Boolean {
+            if (tree.packageName != DeepLinks.SPOTIFY) return false
+            if (!SPOTIFY_LOGGED_OUT_GOAL.containsMatchIn(goal)) return false
+            val labels = tree.nodes.map { it.label.lowercase() }
+            return labels.any { it.contains("sign up for free") } && labels.any { it.contains("log in") }
+        }
+
+        private const val SWIGGY_PACKAGE = "in.swiggy.android"
+        private val SWIGGY_MULTI_QTY_GOAL = Regex(
+            "\\b([2-9]\\d*|two|three|four|five|six|seven|eight|nine|ten|multiple|couple|another|one more|more than one)\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private const val GOOGLE_TASKS_PACKAGE = "com.google.android.apps.tasks"
+        private val DELETE_LIST_GOAL = Regex("\\b(delete|remove)\\b.*\\blist\\b", RegexOption.IGNORE_CASE)
+        private val CREATE_LIST_GOAL = Regex(
+            "\\b(create|make|add)\\s+(?:a\\s+)?(?:new\\s+)?list\\b|\\bnew\\s+list\\b",
+            RegexOption.IGNORE_CASE,
+        )
+        private val GOOGLE_TASKS_SAVE_HISTORY = Regex("""^Tap\(\d+\)\s+"Save"@com\.google\.android\.apps\.tasks$""")
+        private val GOOGLE_TASKS_CREATE_GOAL = Regex(
+            "\\b(add|create|make|put|remind)\\b.*\\b(task|tasks|todo|to-do|list|item|reminder)\\b|\\b(add|create)\\b",
+            RegexOption.IGNORE_CASE,
+        )
         private val YOUTUBE_PACKAGES = setOf(
             "com.google.android.youtube",
             "app.morphe.android.youtube",
+        )
+        private val YOUTUBE_MUSIC_PACKAGES = setOf(
+            "com.google.android.apps.youtube.music",
+            "app.morphe.android.apps.youtube.music",
+        )
+        private val MUSIC_GOAL_STOP_WORDS = setOf(
+            "play", "open", "search", "find", "first", "matching", "result", "results",
+            "song", "songs", "music", "track", "video", "youtube", "spotify", "then",
+            "strategy", "this", "that", "from", "with", "into", "showing", "already",
+        )
+        private val YTM_CLAIMS_PLAYING = Regex(
+            "\\b(playing|played|now playing|already shows|started)\\b",
+            RegexOption.IGNORE_CASE,
         )
 
         const val SYSTEM_PROMPT = "You are Maya, an Android screen agent. " +

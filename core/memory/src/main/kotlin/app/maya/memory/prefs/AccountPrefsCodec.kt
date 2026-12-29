@@ -10,13 +10,8 @@ import app.maya.contracts.TwinChoice
 import app.maya.contracts.WakeMode
 import app.maya.contracts.canonical
 
-/**
- * Canonical JSON codec for [AccountPrefsData]. Base design §3.2 (core JSON helper), §7.
- * Every declared field is encoded; missing fields decode to the contracts defaults.
- */
 internal object AccountPrefsCodec {
 
-    /** Encodes [data] as canonical JSON (sorted keys, no whitespace, NFC strings). */
     fun encode(data: AccountPrefsData): String = JsonValue.Obj(
         linkedMapOf<String, JsonValue>(
             "whatsappAccount" to JsonValue.Str(data.whatsappAccount.name),
@@ -39,7 +34,6 @@ internal object AccountPrefsCodec {
         ),
     ).canonical()
 
-    /** Decodes canonical JSON written by [encode]; malformed input returns null. */
     fun decode(blob: String): AccountPrefsData? {
         val tree = try {
             Json.parse(blob)

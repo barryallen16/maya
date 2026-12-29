@@ -2,14 +2,6 @@ package app.maya.text
 
 import app.maya.contracts.Script
 
-/**
- * Hand-written approximations from Tamil (U+0B80–U+0BFF) and Devanagari (U+0900–U+097F) to Latin.
- * Base design §4.4 (Contacts: "Tamil and Devanagari → Latin"). Not a linguistics-grade scheme: a
- * deterministic, table-driven fallback so a spoken name folds and matches a Latin index.
- * Consonants take an inherent "a" unless a vowel sign, pulli/virama or final consonant follows; a
- * consonant cluster is written with the inherent vowel only where a vowel sign attaches. Latin input
- * is returned unchanged apart from lower-casing.
- */
 object Transliteration {
     private const val TAMIL_PULLI = 0x0BCD
     private const val VIRAMA = 0x094D
@@ -54,16 +46,6 @@ object Transliteration {
         0x0943 to "ri", 0x0947 to "e", 0x0948 to "ai", 0x094B to "o", 0x094C to "au",
     )
 
-    /**
-     * Lower-case Latin approximation of [text]; Latin input is returned lower-cased unchanged.
-     *
-     * A consonant writes its letter; a following vowel sign becomes its vowel (रवि → ravi) and a
-     * virama/pulli closes the consonant bare (अम्मा → ammaa, क्कु → kku). With no vowel sign the
-     * consonant keeps its inherent "a" unless it is in a cluster — a following consonant/virama or a
-     * word that already contains a virama ending in a consonant (विक्रम → vikram).
-     * Independent vowels write themselves; nukta, anusvara and non-letters drop. Goldens:
-     * "अम्मा" → ammaa, "विक्रम" → vikram, "அம்மாவுக்கு" → ammaavukku.
-     */
     fun toLatin(text: String): String = build(text).lowercase()
 
     private fun build(text: String): String {

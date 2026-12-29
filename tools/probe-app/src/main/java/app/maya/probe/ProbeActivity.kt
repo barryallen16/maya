@@ -8,7 +8,6 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Minimal launcher: instructions plus shortcuts to enable the accessibility service and IME. */
 class ProbeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {

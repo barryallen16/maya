@@ -11,10 +11,8 @@ import app.maya.contracts.TurnCtx
 import app.maya.contracts.TypeResult
 import app.maya.contracts.UiAction
 
-/** One scripted action and its result in a sequence step (`on: {act, result}`). */
 data class ScriptedAction(val act: UiAction, val result: ActResult = ActResult.Done)
 
-/** One step of the §9 T0-fix sequence format (`{snapshot, on, next, events}`). */
 data class SequenceStep(
     val snapshot: ScreenSnapshot,
     val on: ScriptedAction? = null,
@@ -22,7 +20,6 @@ data class SequenceStep(
     val events: List<String> = emptyList(),
 )
 
-/** Replays scripted [sequence] steps; an action not listed in the current step fails the replay. */
 class FakeScreenPort(
     private val sequence: List<SequenceStep>,
     startAt: Int = 0,

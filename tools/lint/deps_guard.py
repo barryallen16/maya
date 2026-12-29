@@ -9,7 +9,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import REPO, iter_files, read_text  # noqa: E402
+from common import REPO, iter_files, read_text
 
 ALLOWED_COORDINATES = {
     "junit:junit",
@@ -50,7 +50,7 @@ def findings(base=REPO):
                 continue
             for coord in STRING.findall(line):
                 if coord.startswith(":"):
-                    continue  # project(":module") path
+                    continue
                 if COORDINATE.match(coord) and not allowed(coord, rel):
                     out.append(f'{rel}:{lineno}: external dependency "{coord}" is not in the allowlist')
     return out

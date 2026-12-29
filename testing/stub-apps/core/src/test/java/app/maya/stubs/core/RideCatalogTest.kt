@@ -6,7 +6,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The Rapido stub's places, fares and labels: deterministic, so scenarios can assert exact values. */
 class RideCatalogTest {
     private val here = RideCatalog.CURRENT_LOCATION
     private val cmbt = RideCatalog.byName("Koyambedu CMBT Metro")
@@ -16,7 +15,6 @@ class RideCatalogTest {
         assertEquals(listOf(1, 1, 3, 4, 4), Vehicle.entries.map { it.capacity })
         assertEquals("FASTEST", Vehicle.BIKE.badge)
         assertEquals("Affordable car rides", Vehicle.CAB_ECONOMY.tagline)
-        // The listing's screenshot books Cab Economy with "Book Cab".
         assertEquals("Cab", Vehicle.CAB_ECONOMY.bookLabel)
         assertEquals("Cab", Vehicle.CAB_PREMIUM.bookLabel)
         assertEquals(Vehicle.CAB_ECONOMY, Vehicle.from("cab"))
@@ -31,7 +29,6 @@ class RideCatalogTest {
         val q = RideCatalog.quotes(here, cmbt, surge = false)
         assertEquals(q, RideCatalog.quotes(here, cmbt, surge = false))
         assertEquals(listOf(44, 35, 82, 122, 162), q.map { it.fare })
-        // Bike shows a struck-through pre-discount fare, as in the listing (₹38 next to ₹48).
         assertEquals(listOf(55, null, null, null, null), q.map { it.strikeFare })
         assertEquals("₹44", q[0].fareText)
         assertEquals("₹55", q[0].strikeText)

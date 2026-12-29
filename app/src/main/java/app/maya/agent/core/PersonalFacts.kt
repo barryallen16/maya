@@ -2,25 +2,17 @@ package app.maya.agent.core
 
 import org.json.JSONObject
 
-/** A spoken request to remember or forget something about the user. */
 sealed class FactCommand {
-    /** [key] is "place:home", "place:office", ... or "person:<Name>"; [value] is the place or the relation. */
     data class Teach(val key: String, val value: String) : FactCommand()
     data class Forget(val key: String) : FactCommand()
     data object ForgetAll : FactCommand()
 }
 
-/**
- * What the user told Maya about their life ("en veedu Anna Nagar", "Vikram en friend"). The planner
- * gets these as a short "About the user" block, so "veetukku vazhi kaattu" can become a route to
- * a real place. Kept small and only on the phone.
- */
 class PersonalFacts(initial: Map<String, String> = emptyMap()) {
     private val facts = LinkedHashMap<String, String>(initial)
 
     fun all(): Map<String, String> = LinkedHashMap(facts)
 
-    /** Applies [cmd]; returns false when there was nothing to forget. */
     fun apply(cmd: FactCommand): Boolean = when (cmd) {
         is FactCommand.Teach -> {
             facts.keys.firstOrNull { it.equals(cmd.key, ignoreCase = true) }?.let { facts.remove(it) }
@@ -35,7 +27,6 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
         is FactCommand.ForgetAll -> (facts.isNotEmpty()).also { facts.clear() }
     }
 
-    /** The planner's "About the user" block, or null when nothing was taught. */
     fun promptBlock(): String? {
         if (facts.isEmpty()) return null
         val lines = facts.map { (k, v) ->
@@ -50,10 +41,8 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
         return "About the user (they told Maya; use only when the command refers to it):\n" + lines.joinToString("\n")
     }
 
-    /** Changes whenever the facts do, so plans learned under old facts are not replayed. */
     fun fingerprint(): String = facts.entries.joinToString("|") { "${it.key}=${it.value}" }.hashCode().toString(16)
 
-    /** People the command refers to by relation ("en friend-kku call pannu" -> Vikram). */
     fun mentionedPeople(text: String): List<String> {
         val lower = text.lowercase()
         return facts.filterKeys { it.startsWith(PERSON) }.filter { (_, relation) ->
@@ -100,7 +89,6 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
             "^(?:forget|erase)\\s+(?:about\\s+)?(\\p{L}+(?:\\s+\\p{L}+)?)$|^(\\p{L}+(?:\\s+\\p{L}+)??)(?:-?(?:a|ah|ai|va|vai))?\\s+(?:pathi\\s+)?$FORGET_TA$",
             RegexOption.IGNORE_CASE,
         )
-        // A value with these is a question or a command about the place, not the place itself.
         private val NOT_A_VALUE = Regex(
             "\\b(enga|enna|where|what|which|evlo|kahan|kya|kidhar|vazhi|route|directions?|navigate|kaattu|kaatu|po|poganum|cab|auto|ride|" +
                 "book|call|message|msg|pannu|podu|sollu|anuppu|open|search|play|ku|kku|ukku|irukka)\\b|\\?",
@@ -125,7 +113,6 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
         private fun placeKind(word: String): String? =
             PLACE_WORDS.entries.firstOrNull { (_, words) -> words.any { it.equals(word, ignoreCase = true) } }?.key
 
-        /** Letters, digits and a few separators only: the value goes into a model prompt. */
         private fun value(raw: String): String? {
             val v = raw.replace(FILLER_TAIL, "").replace(Regex("[^\\p{L}\\p{M}\\p{N} .,'/-]"), "").trim().trimEnd(',', '.')
             if (v.length !in 2..MAX_VALUE || NOT_A_VALUE.containsMatchIn(v)) return null
@@ -138,7 +125,6 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
             return n.split(' ').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
         }
 
-        /** Recognises "teach" and "forget" commands; anything else returns null and goes on as usual. */
         fun parseCommand(raw: String): FactCommand? {
             val text = clean(raw)
             if (text.isEmpty() || text.length > 120) return null
@@ -163,7 +149,6 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
             return null
         }
 
-        /** What Maya says back, in the Tamil-with-English style of its other replies. */
         fun reply(cmd: FactCommand, changed: Boolean): String = when (cmd) {
             is FactCommand.Teach -> if (cmd.key.startsWith(PERSON)) {
                 "சரி, ${cmd.key.removePrefix(PERSON)} உங்க ${cmd.value}-னு ஞாபகம் வச்சுக்கிறேன்."

@@ -1,10 +1,18 @@
 # Maya: base design
 
+> Current status (2026-12-30):
+> - Most pure-Kotlin `:core:*` modules and 12 draft JSON models in `core/appmodels/src/main/resources/apps/` exist, but `core/testkit/src/main/resources/fixtures/` has zero real screen fixtures yet.
+> - Commit `86f8f49` added `app/src/main/java/app/maya/agent/rebuild/AndroidRebuildBridge.kt` behind `BuildConfig.DEBUG` for 5 offline intents (`OPEN_APP`, `ALARM_SET`, `TIMER_SET`, `SETTINGS_PAGE`, `TORCH`).
+> - `AndroidRebuildBridge` delegates side effects back to legacy `MayaService` helpers instead of calling `platform/noui`, `platform/screen`, or `platform/flowexec`.
+> - Release builds and all complex workflows (11-language replies, WhatsApp group polls, Rapido, Google Tasks, Chennai One, Bluetooth SCO) still run on legacy `app/src/main/java/app/maya/agent/`.
+> - Code comments are banned repo-wide and enforced by `tools/lint/comments_guard.py`.
+> - See `docs/plans/fix-plan.md` for the prioritized action plan grounded in live OnePlus 7T raw logs and the 2026-12-30 audit.
+
 Maya is an Android accessibility voice agent for elderly and motor-disabled users who speak Tamil, Tanglish, English, Hindi or Hinglish.
 This document is the build contract for the rebuild: every work packet in §11 implements part of it, and nothing is optional unless §13 lists it as open.
 A packet that needs a type, field or behaviour not defined here stops and files a contract amendment first.
 
-Paths are relative to the repository root: `app/` is the current app, `research/` and `testing/` hold prior research and stubs, `a11y-study/<app>/REQUIREMENTS.md` and `a11y-study/NO_UI_PATHS.md` hold the app studies, and `docs/app-model-schema.md` the model schema. This document supersedes `PLAN.md` where they differ.
+Paths are relative to the repository root: `app/` is the current app, `research/` and `testing/` hold prior research and stubs, `a11y-study/<app>/REQUIREMENTS.md` and `a11y-study/NO_UI_PATHS.md` hold the app studies, and `docs/app-model-schema.md` the model schema.
 Execution rules (§5) are grounded in the a11y-study notes and the raw capture dataset; capture-verified anchors and errata to the study requirements are in `docs/capture-anchors.md`.
 **Raw capture data:** if you need the data, go to https://huggingface.co/datasets/barryallen16/maya-whatsapp-a11y-captures/tree/main, which is public and contains the full accessibility dump dataset (xml/txt/png per screen, per app). Download it locally; never commit it (PRIV-7).
 
@@ -685,11 +693,31 @@ Human-operated on D1 and D2 with the K0.0 probe app (after "Allow restricted set
 
 ## 13. Open decisions
 
-Each has a default the swarm builds against until the team decides.
+Each item below records the current default and repo state until the team decides otherwise.
 
-1. **Coroutines:** no; single turn actor with `CancelToken` (interfaces map 1:1 to `suspend`). 2. **SEND_SMS on Play:** `smsto:` + composer model on Play, SmsManager on sideloaded builds (GX-2). 3. **SOS silence:** silence after two asks = no.
-4. **Telugu:** out; `Lang` extensible. 5. **Live calls/messages** between team test SIMs and WhatsApp test accounts (PR-6, PR-13, Leg 3): without approval, A2 under GX-1 and other Leg 3 features unshipped. 6. **Maya IME:** opt-in if PR-2 needs it, else typed Rapido stays Tier C on API 30–32.
-7. **Google Tasks:** UI model, not OAuth. 8. **Dialer role:** not requested. 9. **Turn-by-turn (C7):** ETA only. 10. **Female Tamil voice:** `gokul_ta_narration` until a reviewed female voice passes.
-11. **Planning on partials:** off unless a new EOT model shows plan equality ≥ 50% at ≤ 25% extra calls. 12. **Router:** shadow; per intent at 0.8 after ≥ 98.5% agreement. 13. **Calibrated yes/no:** grammar unless ≤ 1% Tanglish error.
-14. **Voice barge-in:** volume-down and headset always; voice "stop" flagged until AEC is measured. 15. **Thresholds:** §9.3, changed only in `release/thresholds.md`. 16. **Corpus governance:** two named custodians, encrypted team storage, deletion on withdrawal.
-17. **D3 as hard gate:** recommended, not required. 18. **Assistant role:** keep as trigger shims; onboarding 7b optional. 19. **Dialled-number readback** (READ_CALL_LOG, sideloaded): no; A1 uses trace + OFFHOOK.
+1. **Coroutines:** no; single turn actor with `CancelToken` (interfaces map 1:1 to `suspend`).
+2. **SEND_SMS on Play:** `smsto:` + composer model on Play, `SmsManager` on sideloaded builds (GX-2).
+3. **SOS silence:** silence after two asks counts as no.
+4. **Languages and Telugu:** legacy `ReplyLanguage.kt` ships 11 reply languages (`ta-IN`, `en-IN`, `hi-IN`, `te-IN`, `kn-IN`, `ml-IN`, `bn-IN`, `mr-IN`, `gu-IN`, `pa-IN`, `od-IN`) and enables all 11 in `DEFAULT_AUTO_LANGUAGES`.
+   `:core:contracts` `Lang` stays `TA`, `EN`, `HI` for now because `:core:speech` phrase tables, `:core:understand` rule checks, and `:platform:audio` voice mappings only cover those three languages.
+   Expand `Lang` in one change once phrase tables and TTS mappings exist for the other eight languages.
+5. **Live calls/messages** between team test SIMs and WhatsApp test accounts (PR-6, PR-13, Leg 3): without approval, A2 stays under GX-1 and other Leg 3 features stay unshipped.
+6. **Maya IME:** opt-in if PR-2 needs it, else typed Rapido stays Tier C on API 30-32.
+7. **Google Tasks:** UI model, not OAuth.
+8. **Dialer role:** not requested.
+9. **Turn-by-turn (C7):** ETA only.
+10. **Female Tamil voice:** `gokul_ta_narration` until a reviewed female voice passes.
+11. **Planning on partials:** off unless a new EOT model shows plan equality >= 50% at <= 25% extra calls.
+12. **Router:** shadow mode; enable per intent at 0.8 after >= 98.5% agreement.
+13. **Calibrated yes/no:** grammar unless <= 1% Tanglish error.
+14. **Voice barge-in:** volume-down and headset always work; voice "stop" stays flagged until AEC is measured.
+15. **Thresholds:** §9.3, changed only in `release/thresholds.md`.
+16. **Corpus governance:** two named custodians, encrypted team storage, deletion on withdrawal.
+17. **D3 as hard gate:** recommended, not required.
+18. **Assistant role:** keep as trigger shims; onboarding 7b optional.
+19. **Dialled-number readback** (`READ_CALL_LOG`, sideloaded): no; A1 uses trace plus OFFHOOK.
+20. **Rebuild bridge:** `AndroidRebuildBridge` runs behind `BuildConfig.DEBUG` and routes the 5 offline intents (`OPEN_APP`, `ALARM_SET`, `TIMER_SET`, `SETTINGS_PAGE`, `TORCH`) directly to `:platform:noui` (`NoUiLegs`).
+    `:platform:screen` and `:platform:flowexec` stay unwired in `AndroidRebuildBridge` until verified screen fixtures exist.
+21. **Selector linting and fixtures:** `core/testkit/src/main/resources/fixtures/` currently holds only `sequences/README.md` and no captured screen fixtures.
+    Running `uv run python tools/fixtures/lint_selectors.py --models core/appmodels/src/main/resources/apps --fixtures core/testkit/src/main/resources/fixtures` reports 54 schema and selector errors across the 12 draft JSON models (unsupported step ops such as `verify`, `settle`, `launch_link`, `pick_row`, `enter_digits`; unsupported selector atoms `within`, `pkg`, `last`; an invalid regex group `?<d` in `google_maps.json`; and string predicates in `instagram.json`).
+    Do not gate CI on `lint_selectors.py` against `core/appmodels/src/main/resources/apps` until the draft models and linter grammar are reconciled and redacted live fixtures are added.

@@ -25,7 +25,6 @@ internal const val EXTRA_VIDEO_ID = "app.maya.stubs.youtube.VIDEO_ID"
 internal const val EXTRA_TITLE = "app.maya.stubs.youtube.TITLE"
 internal const val EXTRA_CHANNEL = "app.maya.stubs.youtube.CHANNEL"
 
-/** A result row: one accessibility node labelled like YouTube's ("<title> - 4 minutes, 2 seconds - Go to channel - ..."). */
 internal fun StubActivity.videoRow(v: Video, query: String?, list: LinearLayout) {
     list.addView(
         Ui.listRow(
@@ -36,7 +35,6 @@ internal fun StubActivity.videoRow(v: Video, query: String?, list: LinearLayout)
     )
 }
 
-/** Tapping a video: record it, start real playback (silence) and open the watch page. */
 internal fun StubActivity.play(v: Video, query: String?) {
     record("play", "title" to v.title, "channel" to v.channel, "video_id" to v.id, "query" to query)
     PlaybackService.play(this, v.id, v.title, v.channel)
@@ -54,7 +52,6 @@ internal fun Activity.openResults(query: String) {
     startActivity(Intent(this, ResultsActivity::class.java).putExtra(EXTRA_QUERY, query))
 }
 
-/** Routes web links (UrlActivity in the real app) to the matching screen, then closes. */
 class LinkActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,7 +74,6 @@ class LinkActivity : StubActivity() {
     }
 }
 
-/** Home feed with the Search button the screen agent uses when no link was sent. */
 class HomeActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,7 +99,6 @@ class HomeActivity : StubActivity() {
     }
 }
 
-/** The search box with suggestion rows (ids linearLayout/text, as Maya's agent expects). */
 class SearchActivity : StubActivity() {
     private lateinit var input: EditText
     private lateinit var suggestions: LinearLayout
@@ -159,7 +154,6 @@ class SearchActivity : StubActivity() {
     }
 }
 
-/** Search results: the query bar (id search_query), filter chips and five result rows. */
 class ResultsActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -169,7 +163,6 @@ class ResultsActivity : StubActivity() {
     override fun onNewLink(intent: Intent) = show(intent)
 
     private fun show(intent: Intent) {
-        // ACTION_SEARCH and the stub's own screens both carry SearchManager.QUERY ("query").
         val query = (YouTubeLinks.fromSearch(intent.getStringExtra(EXTRA_QUERY)) as? YouTubeTarget.Search)?.query
         if (query == null) {
             startActivity(Intent(this, HomeActivity::class.java))
@@ -203,7 +196,6 @@ class ResultsActivity : StubActivity() {
     }
 }
 
-/** A channel page for /@handle links; Subscribe is recorded (Maya should confirm before it). */
 class ChannelActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -218,7 +210,6 @@ class ChannelActivity : StubActivity() {
     }
 }
 
-/** The watch page. Play/pause drives the real MediaSession, so media keys and the UI agree. */
 class WatchActivity : StubActivity() {
     private lateinit var toggle: View
     private val listener: (Int) -> Unit = { updateToggle() }

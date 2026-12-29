@@ -6,10 +6,6 @@ import app.maya.contracts.ModelId
 import app.maya.contracts.StateId
 import app.maya.contracts.TelemetryEvent
 
-/**
- * Typed flow telemetry events generated from `telemetry/events.json`. Base design §3.3/§3.4,
- * §11.2 flow telemetry. Every field is a closed id or hash: no free-text String exists (PRIV-1).
- */
 sealed interface FlowTelemetryEvent : TelemetryEvent {
     val event: String
     val modelId: ModelId
@@ -139,7 +135,6 @@ sealed interface FlowTelemetryEvent : TelemetryEvent {
     }
 
     companion object {
-        /** Builds the typed event for any of the 12 flow event names; unknown names fail closed. */
         fun forName(
             name: String,
             modelId: ModelId,

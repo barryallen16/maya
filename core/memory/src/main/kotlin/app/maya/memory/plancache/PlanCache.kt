@@ -16,18 +16,6 @@ import app.maya.text.OffsetTokenizer
 import app.maya.text.Placeholder
 import app.maya.text.TemplateNormaliser
 
-/**
- * Learned plan-template cache. Base design §7 ("PlanCache"), §3.4 (`PlanCachePort`).
- *
- * A key is the content hash of the surface template: the normalised utterance with resolver
- * candidate spans replaced by typed placeholders (`{CONTACT}`, `{NUMBER}`, `{TIME}`). The value is
- * `{intent, slotPlaceholders, contentMode}` — no names, numbers or bodies. Written only after
- * `Outcome.Verified`, never for questions, failures, negation, reads or INDIRECT content, and only
- * when the content slot is absent (a placeholder-free tail). A hit re-spans the stored template onto
- * the new utterance; any unmapped placeholder or literal mismatch is a miss. Replay re-resolves and
- * re-confirms is the caller's job; [onReplayFailed] deletes the entry. 64 entries, LRU, persisted
- * under a content-hash key in [store].
- */
 class PlanCache(
     private val store: KeyValueStore,
     private val capacity: Int = CAPACITY,
@@ -37,7 +25,6 @@ class PlanCache(
         require(capacity > 0) { "capacity must be positive" }
     }
 
-    /** The stored template text plus its placeholder kinds in template order. */
     data class Template(val text: String, val placeholders: List<Placeholder.Kind>)
 
     private val entries = LinkedHashMap<Long, CachedPlan>()
@@ -48,10 +35,8 @@ class PlanCache(
         }
     }
 
-    /** Number of cached plan templates. */
     val size: Int get() = entries.size
 
-    /** Keys currently held, least-recently-used first. */
     fun keys(): List<MemoryKey.PlanTemplate> = entries.keys.map { MemoryKey.PlanTemplate(it) }
 
     override fun onVerified(u: Utterance, li: LabelledIntent, o: Outcome.Verified) {
@@ -81,7 +66,6 @@ class PlanCache(
         if (entries.remove(key.hash) != null) PlanCacheStore.save(store, entries.values.toList())
     }
 
-    /** The stored template for [u] when it re-spans; null on a miss. */
     fun storedTemplate(u: Utterance): Template? {
         val normalized = OffsetTokenizer.normalise(u.text)
         for (plan in entries.values) {
@@ -109,7 +93,6 @@ class PlanCache(
         return Template(surface.template, kinds)
     }
 
-    /** Re-spans [template] onto [text]; null when a placeholder cannot be mapped or a literal differs. */
     private fun respan(text: String, template: Template): Map<Slot, Span>? {
         val tokens = OffsetTokenizer.tokenize(text)
         val items = tokeniseTemplate(template)
@@ -129,7 +112,6 @@ class PlanCache(
         return slots
     }
 
-    /** Backtracks template items against utterance tokens; returns the token run per placeholder index. */
     private fun match(items: List<TemplateItem>, tokens: List<app.maya.text.Token>): Map<Int, IntRange>? {
         val runs = HashMap<Int, IntRange>()
         return if (matchFrom(items, 0, tokens, 0, runs)) runs else null
@@ -189,7 +171,6 @@ class PlanCache(
     companion object {
         const val CAPACITY = 64
 
-        /** Slot → typed placeholder; only resolver candidate slots carry placeholders. */
         fun kindOf(slot: Slot): Placeholder.Kind? = when (slot) {
             Slot.RECIPIENT -> Placeholder.Kind.CONTACT
             Slot.NUMBER -> Placeholder.Kind.NUMBER
@@ -197,7 +178,6 @@ class PlanCache(
             else -> null
         }
 
-        /** Typed placeholder → slot. */
         fun slotOf(kind: Placeholder.Kind): Slot = when (kind) {
             Placeholder.Kind.CONTACT -> Slot.RECIPIENT
             Placeholder.Kind.NUMBER -> Slot.NUMBER

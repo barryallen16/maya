@@ -31,7 +31,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
-/** Only what no tool covers reaches the screen agent. */
 internal fun MayaService.runScreenAgent(
     utterance: String,
     agentGoal: String,
@@ -85,11 +84,8 @@ internal fun MayaService.runScreenAgent(
                 name.trim().split(Regex("\\s+")).any { it.lowercase() in setOf("photo", "house") }
         }
     }
-    // A WhatsApp call: the user already said yes, and the window afterwards must stay shut.
     val callTask = callPreApproved
 
-    // The planner already put the right screen in front; guessing an app from the goal's
-    // words ("home", "search") would only move away from it.
     if (!plannerPreparedScreen) preOpenTargetApp(effectiveGoal, currentExecutor, routingContacts)
 
     val playRequest = PLAY_REQUEST.containsMatchIn("$utterance $agentGoal")
@@ -98,12 +94,14 @@ internal fun MayaService.runScreenAgent(
     var localAbortReason: String? = null
     var lastFailedOpenQuery: String? = null
     var failedOpenStreak = 0
+    var lastTree: ScreenTree? = null
     var liveNodes: Map<Int, AccessibilityNodeInfo> = emptyMap()
     val runtime = object : AgentRuntime {
         override fun captureTree(): ScreenTree {
             val prev = liveNodes.values.toList()
             val captured = currentExecutor.captureScreen()
             liveNodes = captured.liveNodes
+            lastTree = captured.tree
             currentExecutor.recycleLiveNodes(prev)
             return captured.tree
         }
@@ -183,17 +181,14 @@ internal fun MayaService.runScreenAgent(
 
         override fun confirmAction(prompt: String, allowAutoSend: Boolean, allowRevise: Boolean): ConfirmOutcome {
             if (debugDryRun) {
-                // Automated tests must never send, call or pay through the screen agent.
                 RawLog.log("confirm", "DRYRUN denied autoSend=$allowAutoSend")
                 return ConfirmOutcome.Deny
             }
-            // The user already said yes to this WhatsApp call; do not ask again at its button.
             if (callPreApproved && SafetyGate.allowsPreApprovedWhatsAppCall(prompt, expectedContact)) {
                 callPreApproved = false
                 RawLog.log("confirm", "pre_approved kind=whatsapp_call")
                 return ConfirmOutcome.Approve
             }
-            // Debug builds on an emulator: the test hook answers screen-agent confirmations too.
             debugConfirm?.let { answer ->
                 RawLog.log("confirm", "debug answer=$answer")
                 return if (answer) ConfirmOutcome.Approve else ConfirmOutcome.Deny
@@ -213,7 +208,6 @@ internal fun MayaService.runScreenAgent(
         }
 
         override fun askUser(question: String): String? {
-            // Test runs answer by text commands or scripted answers, never through the microphone.
             if (debugConfirm != null) return debugAnswers.removeFirstOrNull()
             if (!session.nextClarify()) return null
             session.recordMaya(question)
@@ -239,9 +233,24 @@ internal fun MayaService.runScreenAgent(
             if (action is Action.Tap && PostTapRules.isBlockedMusicChromeTap(pkg, snapshot?.viewId, effectiveGoal, playRequest)) {
                 val vid = snapshot?.viewId.orEmpty()
                 val label = snapshot?.label.orEmpty()
-                if (playRequest && vid.endsWith(":id/mini_player_play_pause_replay_button") && label.contains("pause", ignoreCase = true)) {
+                val miniLabels = lastTree?.nodes.orEmpty()
+                    .filter { node ->
+                        val nvid = node.viewId?.lowercase().orEmpty()
+                        nvid.endsWith(":id/mini_player_metadata") ||
+                            nvid.endsWith(":id/mini_player_play_pause_replay_button")
+                    }
+                    .map { it.label }
+                val playingSummary = PostTapRules.musicAlreadyPlayingSummary(
+                    pkg = pkg,
+                    viewId = vid,
+                    label = label,
+                    goal = effectiveGoal,
+                    playRequest = playRequest,
+                    miniPlayerLabels = miniLabels,
+                )
+                if (playingSummary != null) {
                     RawLog.log("agent", "music_already_playing vid=$vid")
-                    autoExitResult = LoopResult("done", 1, "Playing")
+                    autoExitResult = LoopResult("done", 1, playingSummary)
                     return true
                 }
                 localAbortReason = "MUSIC_CHROME"
@@ -353,14 +362,10 @@ internal fun MayaService.runScreenAgent(
     } ?: agentResult
 
     if (effectiveResult.status == "revise") {
-        // The summary is the user's own words ("change it to ..."): they run as the next turn,
-        // planned with the command they change, and are never logged.
         RawLog.log("agent", "revise chars=${effectiveResult.summary.length}")
         return Turn(effectiveResult, "agent", spoken = true, reenter = effectiveResult.summary)
     }
 
-    // "Done" for a play request must mean something is playing; the model can believe it
-    // tapped a video when it did not.
     val result = if (effectiveResult.status == "done" && playRequest && !waitForPlayback()) {
         RawLog.log("verify", "action=playback_check dry=$debugDryRun playing=false")
         LoopResult("not_verified", effectiveResult.steps, "Playback did not start")

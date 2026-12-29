@@ -8,14 +8,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import app.maya.agent.core.CallCommand
 import app.maya.agent.core.CallControl
 
-/**
- * Carries out a call command without touching audio routing. Telecom is tried first because it
- * does not depend on what is on screen; then the call notification's own button; then the in-call
- * screen's button, which is the only way to reach the speaker, since the call's audio route belongs
- * to the dialer.
- */
 class CallActions(private val service: AccessibilityService) {
-    /** Returns the path that worked ("telecom", "notification", "screen") or "none". */
     fun perform(cmd: CallCommand): String = when {
         viaTelecom(cmd) -> "telecom"
         MessageListener.pressCallAction(cmd) -> "notification"
@@ -53,7 +46,6 @@ class CallActions(private val service: AccessibilityService) {
         if (depth > MAX_DEPTH) return null
         val label = (node.contentDescription ?: node.text)?.toString()
         if (node.isVisibleToUser && CallControl.isButtonFor(cmd, node.viewIdResourceName, label)) return node
-        // Swipe-to-answer screens (AOSP and Google Dialer) expose Answer and Decline as custom actions.
         if (node.actionList.any { a -> a.id != AccessibilityNodeInfo.ACTION_CLICK && CallControl.isButtonFor(cmd, null, a.label?.toString()) }) return node
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue

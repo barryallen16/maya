@@ -1,6 +1,5 @@
 package app.maya.contracts
 
-/** App-private account and preference state; never logged and never sent to the LLM. Base design §5.6 (`AccountPrefsData`). */
 data class AccountPrefsData(
     val whatsappAccount: TwinChoice = TwinChoice.ASK,
     val defaultSim: SimChoice = SimChoice(null),

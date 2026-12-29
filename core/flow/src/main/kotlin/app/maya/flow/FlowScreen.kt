@@ -16,7 +16,6 @@ import app.maya.screen.state.StateMatcher
 import app.maya.screen.state.StateSpec
 import app.maya.screen.state.VariantEnvironment
 
-/** Selector resolution, state matching and tree walks shared by FlowRunner and the hazard gate. [env] selects the variant (OEM/version). */
 internal class FlowScreen(
     private val snapshot: ScreenSnapshot,
     private val model: AppModel,
@@ -32,10 +31,8 @@ internal class FlowScreen(
         snapshot.nodes.groupBy { it.parent ?: NodeKey(-1) }
     private val selectorCache: MutableMap<String, Selector?> = HashMap()
 
-    /** The variant selected for this snapshot, if any. */
     fun variantKey(): String? = variant?.key
 
-    /** Parses [raw], resolving `@name` references through the variant-adjusted model selectors. */
     fun parse(raw: String): Selector? {
         if (!selectorCache.containsKey(raw)) {
             selectorCache[raw] = raw.trim().takeIf { it.isNotEmpty() }?.let(SelectorParser::parse)
@@ -58,14 +55,11 @@ internal class FlowScreen(
 
     fun findByKey(key: NodeKey): Node? = byKey[key]
 
-    /** True when any raw selector in [raws] matches [node]. */
     fun matchesAny(node: Node, raws: List<String>): Boolean =
         raws.any { raw -> findNodes(raw).any { it.key == node.key } }
 
-    /** True when the node is scrollable, used to locate the scroll container. */
     fun scrollableContainer(): Node? = ordered(snapshot.nodes).firstOrNull { it.flags.scrollable && isVisible(it) }
 
-    /** True when the predicate holds (selector count bounds, and the optional visibility gate). */
     fun matches(predicate: Predicate): Boolean {
         val nodes = findNodes(predicate.selector)
         if (nodes.size < predicate.minCount) return false
@@ -77,16 +71,13 @@ internal class FlowScreen(
 
     fun matchesAll(predicates: List<Predicate>): Boolean = predicates.all(::matches)
 
-    /** First state whose markers hold, in declaration order; variant-adjusted states when one applies. */
     fun stateId(states: List<StateSpec> = this.states, resolve: (String) -> String? = ::resolveRaw): String? =
         StateMatcher.match(snapshot, states, resolve)?.stateId
 
     fun systemStateId(specs: List<StateSpec>): String? = StateMatcher.match(snapshot, specs)?.stateId
 
-    /** Resolves a raw `@name` reference to the raw selector text; null for unknown names. */
     fun resolveRaw(name: String): String? = selectors[name]
 
-    /** Root node of [node]'s window subtree, when the forest is reachable through parents. */
     fun rootOf(node: Node): Node {
         var current = node
         var hops = 0
@@ -98,7 +89,6 @@ internal class FlowScreen(
         return current
     }
 
-    /** Strict descendants of [node], document order. */
     fun descendants(node: Node): List<Node> = subtree(node).drop(1)
 
     fun subtree(node: Node): List<Node> {
@@ -113,7 +103,6 @@ internal class FlowScreen(
         return out
     }
 
-    /** Clickable ancestors of [node], nearest first, up to [hops] hops. */
     fun clickableAncestors(node: Node, hops: Int): List<Node> {
         val out = mutableListOf<Node>()
         var current = node.parent
@@ -127,10 +116,8 @@ internal class FlowScreen(
         return out
     }
 
-    /** Visible clickable descendants of [node], document order. */
     fun clickableDescendants(node: Node): List<Node> = descendants(node).filter { it.flags.clickable && isVisible(it) }
 
-    /** True when the node participates in the visibility rules used by predicates (bounds + z-order). */
     fun isVisible(node: Node): Boolean {
         if (!node.bounds.isVisible) return false
         if (node.flags.visibleToUser) return true
@@ -146,16 +133,13 @@ internal class FlowScreen(
         return higher.isEmpty()
     }
 
-    /** Document order within the snapshot used by node searches. */
     fun ordered(nodes: List<Node>): List<Node> = nodes.sortedWith(compareBy({ it.drawOrder }, { index[it.key] ?: 0 }))
 
-    /** Rect intersection, null when either side is empty. */
     companion object {
         fun intersects(a: Rect, b: Rect): Boolean = a.isVisible && b.isVisible && a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t
     }
 }
 
-/** Converts the model's [StateDef]s into neutral [StateSpec]s, in declaration order. */
 internal fun AppModel.stateSpecs(): List<StateSpec> = states.map { it.toSpec() }
 
 private fun StateDef.toSpec(): StateSpec =
@@ -166,7 +150,6 @@ private fun StateDef.toSpec(): StateSpec =
         noneOf = noneOf.map { it.selector },
     )
 
-/** Runtime view of a model [app.maya.appmodels.VariantDef]; markers are the predicate selectors. */
 internal fun app.maya.appmodels.VariantDef.toMarker(): MarkerVariant =
     MarkerVariant(
         key = key,

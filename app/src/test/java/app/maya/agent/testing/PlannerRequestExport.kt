@@ -13,13 +13,6 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 
-/**
- * Writes the planner prompts the app builds for typed commands (the DEBUG_RUN path), so the
- * Sarvam mock's cassettes are recorded from a laptop with exactly the app's prompts. Runs only
- * when MAYA_PLANNER_EXPORT_IN and MAYA_PLANNER_EXPORT_OUT name the input and output files; see
- * testing/sarvam-mock/README.md. Routing mirrors MayaService.runTask (instant rules, taught facts,
- * direct calls, then the planner) and the app list mirrors MayaService.plannerApps.
- */
 class PlannerRequestExport {
     @Test
     fun export() {

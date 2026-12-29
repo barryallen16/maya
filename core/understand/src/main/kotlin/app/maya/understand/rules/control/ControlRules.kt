@@ -10,14 +10,6 @@ import app.maya.understand.rules.RuleFamily
 import app.maya.understand.rules.RuleLabel
 import app.maya.understand.rules.RuleTokens
 
-/**
- * Control frames of base design §4.2 tier 2 (`ControlRules`): the whole utterance is a control word
- * ("cancel", "stop", "podhum", "bas", bare "illa"/"vendaam", "repeat") and becomes a control label.
- *
- * This family mirrors the DialogueExpected whole-utterance pre-check so the rules tier alone still
- * produces the same label shape; the dialogue manager still decides the cancel line. A bare "help"
- * is SOS (§8) and is owned by [SosRules], never by this family.
- */
 internal object ControlRules : RuleFamily {
     private val CONTROL_WORDS: Set<String> = setOf(
         "cancel", "stop", "abort", "quit", "exit", "nevermind", "podhum", "pothum", "bas",
@@ -39,7 +31,6 @@ internal object ControlRules : RuleFamily {
         return listOf(RuleLabel.intent(IntentId.ANSWER_ONLY, spans))
     }
 
-    /** True when every content token is a control word, alone or as an adjacent multi-word phrase. */
     private fun isWholeControl(latin: List<String>): Boolean =
         latin.all { it in CONTROL_WORDS } || MULTI_WORD_CONTROL.any { it == latin }
 }

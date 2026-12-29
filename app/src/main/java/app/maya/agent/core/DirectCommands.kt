@@ -2,15 +2,12 @@ package app.maya.agent.core
 
 import java.text.Normalizer
 
-/** A phone contact with one number. */
 data class ContactEntry(
     val name: String,
     val number: String,
     val starred: Boolean = false,
     val timesContacted: Int = 0,
-    /** The number the user marked as default for this contact. */
     val primary: Boolean = false,
-    /** This number is also registered on WhatsApp, so it is the one the person actually uses. */
     val onWhatsApp: Boolean = false,
     val mobile: Boolean = false,
 )
@@ -19,19 +16,10 @@ data class ContactMatch(val contact: ContactEntry, val score: Double)
 
 sealed class ContactResolution {
     data class Found(val match: ContactMatch, val alternatives: List<ContactMatch>) : ContactResolution()
+    data class Ambiguous(val candidates: List<ContactMatch>) : ContactResolution()
     data object NotFound : ContactResolution()
 }
 
-/**
- * Matches a spoken name against saved contact names. Saved names often carry emoji, symbols or a
- * short form ("Jaya ❤️" for Jayadithya), and speech-to-text spells Indian names in several ways, so
- * this scores prefixes, whole words and close spellings instead of requiring an exact match.
- *
- * Phones list one person several times (one row per number and per account, e.g. Google and
- * WhatsApp), so contacts are grouped by name first and each person is offered once, with their
- * best number. The grouped index is cached per contact list, so resolving is cheap enough to run
- * for every word pair of a command.
- */
 object ContactResolver {
     private const val MIN_SCORE = 0.62
 
@@ -45,10 +33,6 @@ object ContactResolver {
 
     private val cache = java.util.concurrent.atomic.AtomicReference<Pair<List<ContactEntry>, List<Indexed>>?>(null)
 
-    /**
-     * Lowercases, drops emoji and symbols, and strips accents from Latin letters. Vowel signs of
-     * Indic scripts are kept: they are part of the letters there.
-     */
     fun normalize(name: String): String {
         val d = Normalizer.normalize(name, Normalizer.Form.NFKD)
         val sb = StringBuilder(d.length)
@@ -102,7 +86,6 @@ object ContactResolver {
                 best = maxOf(best, tokenScore(sTokens[i], sFolded[i], savedTokens[j], savedFolded[j]))
             }
         }
-        // Every spoken word found in the saved name ("ravi kumar" vs "Ravi Kumar Office").
         if (sTokens.size > 1 && sTokens.indices.all { i ->
                 savedTokens.indices.any { j -> tokenScore(sTokens[i], sFolded[i], savedTokens[j], savedFolded[j]) >= 0.85 }
             }
@@ -116,7 +99,6 @@ object ContactResolver {
         if (a == b) return 0.95
         val shorter = if (a.length <= b.length) a else b
         val longer = if (a.length <= b.length) b else a
-        // A saved short form of a longer spoken name, or the other way round ("jaya" / "jayadithya").
         if (shorter.length >= 3 && longer.startsWith(shorter)) {
             return 0.8 + 0.1 * shorter.length / longer.length
         }
@@ -124,12 +106,10 @@ object ContactResolver {
         return if (sim >= 0.72) sim * 0.9 else 0.0
     }
 
-    /** 1 - (edit distance / longer length), for names whose common spelling variants are already folded. */
     private fun foldedSimilarity(x: String, y: String): Double {
         if (x == y) return 1.0
         val longer = maxOf(x.length, y.length)
         if (longer == 0) return 1.0
-        // The edit distance is at least the length difference; skip names that cannot get close.
         if (1.0 - kotlin.math.abs(x.length - y.length).toDouble() / longer < 0.72) return 0.0
         return 1.0 - editDistance(x, y).toDouble() / longer
     }
@@ -153,7 +133,6 @@ object ContactResolver {
         return prev[b.length]
     }
 
-    /** Which of two numbers saved under the same name to use. */
     private fun better(a: ContactEntry, b: ContactEntry): Boolean {
         return compareValuesBy(a, b, { it.primary }, { it.onWhatsApp }, { it.mobile }, { it.starred }, { it.timesContacted }) > 0
     }
@@ -166,7 +145,6 @@ object ContactResolver {
             if (n.isEmpty()) continue
             val prev = byName[n]
             if (prev == null || better(c, prev)) {
-                // Keep starred/frequency from whichever row has them.
                 byName[n] = c.copy(
                     starred = c.starred || prev?.starred == true,
                     timesContacted = maxOf(c.timesContacted, prev?.timesContacted ?: 0),
@@ -197,22 +175,19 @@ object ContactResolver {
                     .thenByDescending { it.contact.timesContacted },
             )
         if (ranked.isEmpty()) return ContactResolution.NotFound
+        val topScore = ranked.first().score
+        val tied = ranked.takeWhile { it.score == topScore }
+        if (tied.size > 1) return ContactResolution.Ambiguous(tied.take(3))
         return ContactResolution.Found(ranked.first(), ranked.drop(1).take(2))
     }
 }
 
 sealed class DirectCommand {
-    /** "call Jaya", "call Jaya on WhatsApp". */
     data class Call(val name: String, val whatsapp: Boolean) : DirectCommand()
 
-    /** "message Jaya I'm late", "send Jaya on WhatsApp saying I'm late". [rest] still holds name + body. */
     data class Message(val rest: String) : DirectCommand()
 }
 
-/**
- * Recognises call and message commands without a model call. Speech-to-text runs in translate
- * mode, so commands arrive in English ("Call Jaya", "Send a message to Amma that I'm late").
- */
 object DirectCommands {
     private val WAKE_PREFIX = Regex("^(hey|hi|ok|okay)?\\s*maya[,.!]?\\s*", RegexOption.IGNORE_CASE)
     private val CALL = Regex(
@@ -223,9 +198,6 @@ object DirectCommands {
         "^(?:please\\s+)?(?:can you\\s+)?(?:send (?:a )?(?:whatsapp )?(?:message|msg|text)(?: to)?|send|message|msg|text|whatsapp|tell)\\s+(.+)$",
         RegexOption.IGNORE_CASE,
     )
-    // Tanglish / Hinglish word order: the name comes first with a case ending, then the verb.
-    // "Jaya-kku call pannu", "ammakku oru call podu", "Amma kitta phone pannu", "Jaya ko call karo".
-    // Latin (translit) and Tamil-script (codemix) spellings of the same verbs and case endings.
     private const val CALL_VERB =
         "(?:pannu|pannunga|panni vidu|panni|panu|pannuda|pannu da|podu|pottu|poodu|adi|adinga|pannuga|karo|kar do|kardo|karna|lagao|laga do|lagado|milao" +
             "|பண்ணு|பண்ணுங்க|பண்ணி விடு|போடு|போட்டு|அடி|அடிங்க)"
@@ -235,7 +207,6 @@ object DirectCommands {
         "^(.+?)(?:\\s*-\\s*|\\s+)?$CASE_ENDING\\s+(?:oru\\s+|ஒரு\\s+|ek\\s+)?(whatsapp\\s+)?$CALL_WORD(?:\\s+$CALL_VERB)?(?:\\s+(?:please|pls|da|di|ma|pa|now|ippo))?$",
         RegexOption.IGNORE_CASE,
     )
-    // Without a case ending the verb must be there: "Vikram call pannu".
     private val CALL_INDIC_BARE = Regex(
         "^(.+?)\\s+(?:oru\\s+|ஒரு\\s+)?(whatsapp\\s+)?$CALL_WORD\\s+$CALL_VERB(?:\\s+(?:please|pls|da|di|ma|pa|now|ippo))?$",
         RegexOption.IGNORE_CASE,
@@ -266,7 +237,6 @@ object DirectCommands {
                 name = name.replace(CALL_TAIL, "").trim()
             } while (name != prev)
             name = name.removePrefix("to ").trim()
-            // "call pannalama" (shall I call?) has a verb, not a name, after "call".
             val verbOnly = Regex("^(?:pann|podu|pottu|karo|kar |kardo|panu)", RegexOption.IGNORE_CASE).containsMatchIn(name)
             if (name.isNotEmpty() && !verbOnly && name.split(' ').size <= 4) return DirectCommand.Call(name, whatsapp)
         }
@@ -287,10 +257,6 @@ object DirectCommands {
         RegexOption.IGNORE_CASE,
     )
 
-    /**
-     * Splits "Jaya I'm running late" into the contact and the message: tries the first one to three
-     * words as the name and keeps the split whose name matches a contact best.
-     */
     fun splitRecipientAndBody(rest: String, contacts: List<ContactEntry>): Pair<ContactMatch, String>? {
         val words = rest.removePrefix("to ").trim().split(Regex("\\s+"))
         var best: Pair<ContactMatch, String>? = null
@@ -300,8 +266,6 @@ object DirectCommands {
             if (body.isEmpty()) continue
             val found = ContactResolver.resolve(name, contacts) as? ContactResolution.Found ?: continue
             val current = best
-            // A longer name that still points at the same contact wins ("Ravi Kumar" over "Ravi"),
-            // so its words do not end up in the message.
             val lastWordIsName = ContactResolver.score(words[n - 1], found.match.contact.name) >= 0.7
             val sameContactLonger = current != null && found.match.contact == current.first.contact &&
                 found.match.score >= current.first.score - 0.05 && lastWordIsName
@@ -321,10 +285,6 @@ object DirectCommands {
         RegexOption.IGNORE_CASE,
     )
 
-    /**
-     * The words so far stop where more must follow ("... saying", "Vikram-kku message pannu"), so
-     * the recorder should wait longer before treating a pause as the end of the command.
-     */
     fun looksUnfinished(text: String): Boolean {
         val t = clean(text).lowercase()
         if (t.isEmpty()) return false
@@ -332,7 +292,6 @@ object DirectCommands {
         return BARE_MESSAGE.matches(t) || t == "call" || t == "call pannu"
     }
 
-    /** WhatsApp wants an international number without "+". Indian ten-digit numbers get 91. */
     fun whatsappNumber(raw: String, defaultCountryCode: String = "91"): String? {
         val plus = raw.trim().startsWith("+")
         var digits = raw.filter(Char::isDigit)

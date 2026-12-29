@@ -23,9 +23,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from maya_e2e import report, setup  # noqa: E402
-from maya_e2e import runner as R  # noqa: E402
-from maya_e2e.device import PKG, Device, DeviceError  # noqa: E402
+from maya_e2e import report, setup
+from maya_e2e import runner as R
+from maya_e2e.device import PKG, Device, DeviceError
 
 
 def main():
@@ -89,11 +89,8 @@ def main():
     os.makedirs(out_dir, exist_ok=True)
     caps["whatsapp_stub"] = dev.stub_available("com.whatsapp")
     caps["youtube_stub"] = dev.stub_available("com.google.android.youtube")
-    # The real Google apps that ship in Google APIs images (stand-ins cannot replace them there).
     caps["youtube_real"] = bool(caps.get("youtube")) and not caps["youtube_stub"]
     caps["maps_real"] = bool(caps.get("maps")) and not dev.stub_available("com.google.android.apps.maps")
-    # The YouTube bundled in Google APIs images forces an update and cannot play; a Play Store
-    # image with a test account can. Opt in explicitly on such an image.
     caps["youtube_playable"] = caps["youtube_real"] and os.environ.get("MAYA_E2E_YOUTUBE_PLAYABLE") == "1"
     ledger = R.Ledger("" if args.mock else (args.ledger or os.path.join(args.out, "sarvam-ledger.json")),
                       None if args.mock else args.budget)

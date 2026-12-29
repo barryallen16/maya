@@ -25,19 +25,12 @@ internal val PLAN_RED = Color.rgb(222, 38, 64)
 internal fun rounded(color: Int, radiusDp: Int, view: View): GradientDrawable =
     GradientDrawable().apply { setColor(color); cornerRadius = Ui.dp(view.context, radiusDp).toFloat() }
 
-/** A decorative icon (no content description), as most icons inside rows are. */
 internal fun icon(view: View, res: Int, sizeDp: Int = 24): ImageView = ImageView(view.context).apply {
     setImageResource(res)
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     layoutParams = LinearLayout.LayoutParams(Ui.dp(view.context, sizeDp), Ui.dp(view.context, sizeDp))
 }
 
-/**
- * Home, as the Play Store listing's screenshots show it: a recent trip card, the red "Plan your
- * journey / Where are you going?" card with a mic button, Favorites (Home, Work, + Add
- * Favourites), the mode tiles Bus, Train, Metro and Auto/Cab, the ₹1 ticket offer, and the bottom
- * bar Home, Services, Live, Tickets, Profile. With the login wall on, it shows the login instead.
- */
 class HomeActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,7 +60,6 @@ class HomeActivity : StubActivity() {
         val page = Ui.scrollList(this, root)
         val m = Ui.dp(this, 12)
 
-        // A recent trip, as the card above the search in the listing's home screenshot.
         page.addView(Ui.column(this).apply {
             id = R.id.recent_trip
             isClickable = true
@@ -96,7 +88,6 @@ class HomeActivity : StubActivity() {
                 addView(Ui.text(this@HomeActivity, "→ Plan your journey", 15f, color = Color.WHITE))
                 addView(Ui.text(this@HomeActivity, "Where are you going?", 20f, bold = true, color = Color.WHITE))
             })
-            // The mic carries no label, as on the listing's screenshot.
             addView(Ui.iconButton(this@HomeActivity, android.R.drawable.ic_btn_speak_now, null, R.id.voice_search) { record("voice_search") })
             setOnClickListener {
                 record("plan_journey")
@@ -126,7 +117,6 @@ class HomeActivity : StubActivity() {
             }
         }, margins(m))
 
-        // The ₹1 ticket offer from the listing (limited period, powered by BHIM).
         page.addView(Ui.column(this).apply {
             id = R.id.offer_banner
             background = rounded(Color.rgb(255, 214, 51), 16, this)

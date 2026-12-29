@@ -16,7 +16,6 @@ import app.maya.contracts.TurnCtx
 import app.maya.contracts.Understanding
 import app.maya.contracts.Utterance
 
-/** Scripted policy engine returning [result] and recording each decision request. */
 class FakePolicyEngine(
     var result: Decision = Decision.Refuse(RefuseReason.UNGROUNDED, LineSpec(PhraseId("test.refused"))),
 ) : PolicyEngine {
@@ -28,7 +27,6 @@ class FakePolicyEngine(
     }
 }
 
-/** Scripted dialogue manager delegating to the three scripted transitions and recording inputs. */
 class FakeDialogueManager(
     var understandingStep: (DialogueState, Utterance, Understanding) -> DialogueStep = { d, _, x ->
         DialogueStep.Continue(d, (x as? Understanding.Labels)?.items ?: emptyList())

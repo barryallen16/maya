@@ -13,6 +13,9 @@ class CallControlTest {
         assertEquals(CallPhase.RINGING, CallControl.phaseOf(AudioManager.MODE_RINGTONE))
         assertEquals(CallPhase.IN_CALL, CallControl.phaseOf(AudioManager.MODE_IN_CALL))
         assertEquals(CallPhase.IN_CALL, CallControl.phaseOf(AudioManager.MODE_IN_COMMUNICATION))
+        assertEquals(CallPhase.IDLE, CallControl.phaseOf(AudioManager.MODE_IN_COMMUNICATION, ownScoActive = true))
+        assertEquals(CallPhase.IN_CALL, CallControl.phaseOf(AudioManager.MODE_IN_CALL, ownScoActive = true))
+        assertEquals(CallPhase.RINGING, CallControl.phaseOf(AudioManager.MODE_RINGTONE, ownScoActive = true))
         assertEquals(CallPhase.IDLE, CallControl.phaseOf(AudioManager.MODE_NORMAL))
     }
 

@@ -31,6 +31,42 @@ class PlannerTest {
     }
 
     @Test
+    fun parsesNavigationTravelMode() {
+        val bike = Planner.parse("""{"say":"","steps":[{"tool":"navigate","place":"CMBT metro","mode":"bike"}]}""", 0, apps)!!
+        assertEquals(listOf(PlanStep.Navigate("CMBT metro", "l")), bike.steps)
+        val car = Planner.parse("""{"say":"","steps":[{"tool":"navigate","place":"CMBT metro","mode":"car"}]}""", 0, apps)!!
+        assertEquals(listOf(PlanStep.Navigate("CMBT metro", "d")), car.steps)
+        val walk = Planner.parse("""{"say":"","steps":[{"tool":"navigate","place":"CMBT metro","mode":"walking"}]}""", 0, apps)!!
+        assertEquals(listOf(PlanStep.Navigate("CMBT metro", "w")), walk.steps)
+        val defaultMode = Planner.parse("""{"say":"","steps":[{"tool":"navigate","place":"CMBT metro"}]}""", 0, apps)!!
+        assertEquals(listOf(PlanStep.Navigate("CMBT metro", null)), defaultMode.steps)
+    }
+
+    @Test
+    fun routesRecurringReminderToGoogleTasksAndStripsDeclinedRide() {
+        val withTasks = apps + DeepLinks.GOOGLE_TASKS + DeepLinks.RAPIDO
+        val remRaw = """{"say":"ठीक है","steps":[{"tool":"set_alarm","hour":8,"minute":0},{"tool":"call_number","number":"2"}]}"""
+        val remPlan = Planner.parse(
+            remRaw,
+            contactNames = listOf("Amma", "Appa"),
+            appPackages = withTasks,
+            transcript = "रोज़ सुबह मुझे कॉल करने का रिमाइंडर लगा दो",
+        )!!
+        assertTrue(remPlan.steps.any { it is PlanStep.UiTask && it.app == DeepLinks.GOOGLE_TASKS })
+        assertTrue(remPlan.steps.none { it is PlanStep.SetAlarm || it is PlanStep.CallNumber })
+
+        val declineRaw = """{"say":"ಸರಿ, Rapido book ಮಾಡಲ್ಲ.","steps":[{"tool":"book_ride","app":"com.rapido.passenger","to":null}]}"""
+        val declinePlan = Planner.parse(
+            declineRaw,
+            contactNames = emptyList(),
+            appPackages = withTasks,
+            transcript = "ಯಾಕೆ Rapido ಬುಕ್ ಮಾಡ್ತೀಯಾ, ನಾನೇ ಕಾರ್‌ನಲ್ಲಿ ಡ್ರಾಪ್ ಮಾಡ್ತೀನಿ",
+        )!!
+        assertTrue(declinePlan.steps.none { it is PlanStep.AppTask })
+        assertEquals(listOf(PlanStep.Say("ಸರಿ, Rapido book ಮಾಡಲ್ಲ.")), declinePlan.steps)
+    }
+
+    @Test
     fun returnsNullWhenNothingUsable() {
         assertNull(Planner.parse("I cannot help with that", 0, apps))
         assertNull(Planner.parse("""{"say":"x","steps":[{"tool":"fly"}]}""", 0, apps))
@@ -48,7 +84,6 @@ class PlannerTest {
         val plan = Planner.parse(raw, 0, apps)!!
         assertEquals(PlanStep.YouTubeSearch("vj siddhu vlogs"), plan.steps[0])
         val ui = plan.steps[1] as PlanStep.UiTask
-        // The search already opened YouTube on its results; relaunching the app would lose them.
         assertNull(ui.app)
         assertEquals("tap the first video result", ui.hint)
     }
@@ -57,7 +92,6 @@ class PlannerTest {
     fun rejectsOutOfRangeTimesAndUnknownEnums() {
         val raw = """{"say":"x","steps":[{"tool":"media","action":"rewind"},{"tool":"settings","panel":"wifi"}]}"""
         assertEquals(listOf(PlanStep.SettingsPanel("wifi")), Planner.parse(raw, 0, apps)!!.steps)
-        // An impossible time is asked about rather than dropped or guessed.
         val badTime = """{"say":"x","steps":[{"tool":"set_alarm","hour":25,"minute":0}]}"""
         assertEquals(listOf(PlanStep.Ask("எத்தனை மணிக்கு alarm வைக்கணும்?")), Planner.parse(badTime, 0, apps)!!.steps)
     }
@@ -91,7 +125,6 @@ class PlannerTest {
         assertEquals(listOf(PlanStep.Call(2)), plan("""{"steps":[{"tool":"call","contact":"3. Vikram"}]}""")!!.steps)
         assertEquals(listOf(PlanStep.Call(2)), plan("""{"steps":[{"tool":"call","contact":"3"}]}""")!!.steps)
         assertEquals(listOf(PlanStep.Call(1)), plan("""{"steps":[{"tool":"call","contact":"Jaya Akka"}]}""")!!.steps)
-        // An unknown person is asked about, never guessed or handed to the screen agent.
         assertEquals(listOf(PlanStep.Ask("யாருக்கு call பண்ணணும்?")), plan("""{"steps":[{"tool":"call","contact":"Karthik"}]}""")!!.steps)
     }
 
@@ -122,12 +155,10 @@ class PlannerTest {
     @Test
     fun messageThatCopiesTheWholeCommandBecomesAQuestion() {
         val cmd = "Jaya-kku message pannu naan late-aa varen"
-        // The message is cut from the command itself, so a model that copies the whole command still sends only the message.
         val copied = plan("""{"steps":[{"tool":"whatsapp_message","contact":1,"text":"$cmd"}]}""", cmd)!!
         assertEquals(listOf(PlanStep.WhatsAppMessage(0, "naan late-aa varen")), copied.steps)
         val good = plan("""{"steps":[{"tool":"whatsapp_message","contact":1,"text":"naan late-aa varen"}]}""", cmd)!!
         assertEquals(listOf(PlanStep.WhatsAppMessage(0, "naan late-aa varen")), good.steps)
-        // An answer to "what message?" may legitimately be the whole utterance.
         val answer = plan("""{"steps":[{"tool":"whatsapp_message","contact":1,"text":"naan late-aa varen"}]}""", null)!!
         assertEquals(listOf(PlanStep.WhatsAppMessage(0, "naan late-aa varen")), answer.steps)
     }
@@ -165,7 +196,6 @@ class PlannerTest {
             .forEach { assertEquals(it, listOf(PlanStep.Say(Planner.PAYMENT_REFUSAL)), plan(ui, it)!!.steps) }
         val viaChat = """{"steps":[{"tool":"whatsapp_message","contact":3,"text":"1000"}]}"""
         assertEquals(listOf(PlanStep.Say(Planner.PAYMENT_REFUSAL)), plan(viaChat, "Vikram-kku PhonePe la 1000 anuppu")!!.steps)
-        // Messages that only talk about money or times still go through.
         val msg = """{"steps":[{"tool":"whatsapp_message","contact":3,"text":"I'll pay you tomorrow"}]}"""
         assertEquals(listOf(PlanStep.WhatsAppMessage(2, "I'll pay you tomorrow")), plan(msg, "I'll pay you tomorrow nu Vikram-kku anuppu")!!.steps)
         val time = """{"steps":[{"tool":"whatsapp_message","contact":3,"text":"naan 5 manikku varen"}]}"""
@@ -180,6 +210,23 @@ class PlannerTest {
         assertEquals(PlanStep.WebSearch("weather"), asked.steps[0])
         assertEquals(PlanStep.SettingsPanel("internet"), plan("""{"steps":[{"tool":"settings","panel":"airplane mode"}]}""")!!.steps[0])
         assertEquals(PlanStep.SettingsPanel("display"), plan("""{"steps":[{"tool":"settings","panel":"dark_mode"}]}""")!!.steps[0])
+    }
+
+    @Test
+    fun emptyStepsWithValidSayReturnsSayPlan() {
+        val raw = """{"say":"Today is Wednesday, 30 December 2026.","steps":[]}"""
+        val plan = Planner.parse(raw, 0, apps)
+        assertEquals(Plan("", listOf(PlanStep.Say("Today is Wednesday, 30 December 2026."))), plan)
+        assertNull(Planner.parse("""{"say":"","steps":[]}""", 0, apps))
+    }
+
+    @Test
+    fun appOpenOnUnsupportedNonUtilityPackageDowngradesToOpenApp() {
+        val pkgs = apps + "com.apnatime"
+        val raw = """{"say":"","steps":[{"tool":"app_open","app":"com.apnatime","target":"settings"},{"tool":"ui_task","goal":"open the Settings inside the app","app":"com.apnatime"}]}"""
+        val plan = Planner.parse(raw, 0, pkgs)!!
+        assertEquals(PlanStep.OpenApp("com.apnatime"), plan.steps.first())
+        assertTrue(plan.steps[1] is PlanStep.UiTask)
     }
 }
 
@@ -282,29 +329,22 @@ class PlannerMessageOriginTest {
     @Test
     fun messageTextMustComeFromWhatWasJustSaid() {
         val reused = """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"naan late-aa varen"}]}"""
-        // The text the user just dictated is sent, never the earlier one the model reused.
         val p = Planner.parse(reused, names, apps, "send a message to Jaya saying I will be late", "Jaya-kku message pannu naan late-aa varen")!!
         assertEquals(listOf(PlanStep.WhatsAppMessage(0, "I will be late")), p.steps)
-        // An explicit correction may reuse the earlier text.
         val corrected = """{"steps":[{"tool":"whatsapp_message","contact":2,"text":"naan late-aa varen"}]}"""
         val c = Planner.parse(corrected, names, apps, "illa, Jaya Akka-kku anuppu", "Jaya-kku message pannu naan late-aa varen")!!
         assertEquals(listOf(PlanStep.WhatsAppMessage(1, "naan late-aa varen")), c.steps)
-        // Light clean-up by the model is fine.
         val fresh = """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"I will be late"}]}"""
         assertEquals(listOf(PlanStep.WhatsAppMessage(0, "I will be late")), Planner.parse(fresh, names, apps, "send a message to Jaya saying I will be late.")!!.steps)
     }
 
     @Test
     fun aDictatedMessageIsSentInTheUsersOwnWordsNeverTranslated() {
-        // Speech recognition keeps the words as spoken (codemix), so the message must match them;
-        // an English rewrite of a Tamil message becomes a question instead of a send.
         val said = "Jaya-க்கு message பண்ணு, நான் late-ஆ வரேன்"
-        // A translation by the model is replaced by the words as said.
         val translated = """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"I will come late"}]}"""
         assertEquals(listOf(PlanStep.WhatsAppMessage(0, "நான் late-ஆ வரேன்")), Planner.parse(translated, names, apps, said)!!.steps)
         val verbatim = """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"நான் late-ஆ வரேன்"}]}"""
         assertEquals(listOf(PlanStep.WhatsAppMessage(0, "நான் late-ஆ வரேன்")), Planner.parse(verbatim, names, apps, said)!!.steps)
-        // The answer to "what message?" keeps the user's words too, wrappers aside.
         assertEquals("நான் late-ஆ வரேன்", ConversationFlow.stripMessageWrappers("நான் late-ஆ வரேன்-னு அனுப்பு"))
     }
 }
@@ -324,7 +364,6 @@ class PlannerScopeTest {
     fun whatsappMessageWithNobodyNamedAsks() {
         val raw = """{"steps":[{"tool":"ui_task","goal":"send hi on WhatsApp","app":"com.whatsapp","hint":null}]}"""
         assertEquals(listOf(PlanStep.Ask("யாருக்கு அனுப்பணும்?")), Planner.parse(raw, emptyList(), apps, "Appadiye WhatsAppla hi-nu message podu")!!.steps)
-        // Other apps' messages are real screen tasks.
         val insta = """{"steps":[{"tool":"open_app","app":"com.instagram.android"},{"tool":"ui_task","goal":"send hi to naga","app":"com.instagram.android","hint":null}]}"""
         assertEquals(2, Planner.parse(insta, emptyList(), apps, "Instagram la Naga-kku hi message pannu")!!.steps.size)
     }
@@ -355,7 +394,6 @@ class PlannerPlainOpenTest {
             "Amma-ku 500 rupees GPay pannu", "electricity bill pay pannu", "pay 200 rs to ram", "tell me my bank balance",
             "send message to Rahul and pay electricity bill", "current bill kattu", "Vikram-kku 500 rupees anuppu",
         ).forEach { assertTrue(it, Planner.isPaymentRequest(it)) }
-        // Payment words that may be the text of a message go to the planner; parse decides.
         listOf(
             "Vikram-ku message pannu GPay la panam anuppitten", "I'll pay you tomorrow nu Vikram-kku anuppu",
             "Vikram-kku message pannu naalaikku 500 rupees tharen", "open youtube and search tamil songs",
@@ -539,14 +577,14 @@ class PlannerPlainOpenTest {
     fun ignoresTamilVerbsAndHomeWordsInContactCandidates() {
         val contacts = listOf(
             ContactEntry("Paaru", "9999990001"),
-            ContactEntry("Rani Viji New House", "9999990002"),
+            ContactEntry("Contact New House", "9999990002"),
             ContactEntry("Vikram", "9999990003"),
         )
         val notifMatches = Planner.contactCandidates(listOf("Enna notification irukkunnu paaru."), contacts)
         assertTrue(notifMatches.none { it.contact.name == "Paaru" })
 
         val homeMatches = Planner.contactCandidates(listOf("how long to my new house"), contacts)
-        assertTrue(homeMatches.none { it.contact.name == "Rani Viji New House" })
+        assertTrue(homeMatches.none { it.contact.name == "Contact New House" })
 
         val realMatches = Planner.contactCandidates(listOf("Vikram-kku message pannu"), contacts)
         assertEquals(listOf("Vikram"), realMatches.map { it.contact.name })
@@ -555,7 +593,7 @@ class PlannerPlainOpenTest {
     @Test
     fun stripsFromSuffixInNavigateAndIgnoresPhotoAndAppContacts() {
         val nav = Planner.parse(
-            """{"steps":[{"tool":"navigate","place":"Forum from prajwal vaigai"}]}""",
+            """{"steps":[{"tool":"navigate","place":"Forum from sample home"}]}""",
             emptyList(),
             emptySet(),
             "Forum-க்கு எவ்வளவு நேரம் ஆகும்",
@@ -564,7 +602,7 @@ class PlannerPlainOpenTest {
 
         val contacts = listOf(
             ContactEntry("Photo", "9999990001"),
-            ContactEntry("Harish Appa", "9999990002"),
+            ContactEntry("Contact Appa", "9999990002"),
         )
         assertTrue(Planner.contactCandidates(listOf("take a photo in app"), contacts).isEmpty())
     }
@@ -580,13 +618,13 @@ class PlannerPlainOpenTest {
 
     @Test
     fun blocksHomeLabelNavigateWithoutHomeWordAndAllowsExplicitHome() {
-        val raw = """{"say":"சரி, பாத்து சொல்றேன்.","steps":[{"tool":"navigate","place":"prajwal vaigai"}]}"""
+        val raw = """{"say":"சரி, பாத்து சொல்றேன்.","steps":[{"tool":"navigate","place":"sample home"}]}"""
         val blocked = Planner.parse(
             raw,
             emptyList(),
             emptySet(),
             "போற route போக எவ்ளோ distance எடுக்குன்னு பாரு.",
-            homePlaces = setOf("prajwal vaigai"),
+            homePlaces = setOf("sample home"),
         )!!
         assertEquals(listOf(PlanStep.Ask("எந்த இடத்துக்கு போகணும்?")), blocked.steps)
 
@@ -595,9 +633,9 @@ class PlannerPlainOpenTest {
             emptyList(),
             emptySet(),
             "என் வீட்டுக்கு வழி காட்டு",
-            homePlaces = setOf("prajwal vaigai"),
+            homePlaces = setOf("sample home"),
         )!!
-        assertEquals(listOf(PlanStep.Navigate("prajwal vaigai")), allowed.steps)
+        assertEquals(listOf(PlanStep.Navigate("sample home")), allowed.steps)
     }
 
     @Test
@@ -634,5 +672,374 @@ class PlannerPlainOpenTest {
             "YouTube open பண்ணி imagine targets pay பண்ணு.",
         )!!
         assertEquals(listOf(PlanStep.OpenApp(DeepLinks.YOUTUBE_MORPHE)), plan.steps)
+    }
+
+    @Test
+    fun reroutesReelRequestFromWhatsAppToInstagramWhenInstalled() {
+        val raw = """{"steps":[{"tool":"open_app","app":"com.whatsapp"},{"tool":"ui_task","goal":"open reels","app":"com.whatsapp"}]}"""
+        val withInsta = Planner.parse(raw, emptyList(), setOf("com.whatsapp", DeepLinks.INSTAGRAM), "reels podu")!!
+        assertEquals(PlanStep.OpenApp(DeepLinks.INSTAGRAM), withInsta.steps[0])
+        assertEquals(PlanStep.UiTask("open reels", null, null), withInsta.steps[1])
+
+        val uiOnlyRaw = """{"steps":[{"tool":"ui_task","goal":"open reels","app":"com.whatsapp"}]}"""
+        val uiOnly = Planner.parse(uiOnlyRaw, emptyList(), setOf("com.whatsapp", DeepLinks.INSTAGRAM), "reels kaattu")!!
+        assertEquals(DeepLinks.INSTAGRAM, (uiOnly.steps.single() as PlanStep.UiTask).app)
+
+        val withoutInsta = Planner.parse(raw, emptyList(), setOf("com.whatsapp"), "reel podu")!!
+        assertEquals(PlanStep.OpenApp("com.whatsapp"), withoutInsta.steps[0])
+    }
+
+    @Test
+    fun routesInstamartRequestToOpenAppAndInstamartUiTask() {
+        val raw = """{"steps":[{"tool":"app_search","app":"in.swiggy.android","query":"washing powder"}]}"""
+        val plan = Planner.parse(raw, emptyList(), setOf(DeepLinks.SWIGGY), "Instamart la washing powder order pannu")!!
+        assertEquals(2, plan.steps.size)
+        assertEquals(PlanStep.OpenApp(DeepLinks.SWIGGY), plan.steps[0])
+        val task = plan.steps[1] as PlanStep.UiTask
+        assertTrue(task.goal.contains("Instamart"))
+        assertTrue(task.goal.contains("washing powder"))
+    }
+
+    @Test
+    fun dropsHallucinatedBookRideAlongsideNavigateForPureEtaCommand() {
+        val raw = """{"steps":[{"tool":"navigate","place":"Airport"},{"tool":"book_ride","app":"com.ubercab","to":"Airport","only_fares":true}]}"""
+        val eta = Planner.parse(raw, emptyList(), setOf(DeepLinks.MAPS, DeepLinks.UBER), "Airport-க்கு எவ்வளவு நேரம் ஆகும்")!!
+        assertEquals(listOf(PlanStep.Navigate("Airport")), eta.steps)
+
+        val explicitRide = Planner.parse(raw, emptyList(), setOf(DeepLinks.MAPS, DeepLinks.UBER), "Airport cab fare check pannu")!!
+        assertEquals(2, explicitRide.steps.size)
+        assertTrue(explicitRide.steps[1] is PlanStep.AppTask)
+    }
+
+    @Test
+    fun clearsInventedEtasAndPrematurePastTenseSay() {
+        val etaRaw = """{"say":"It will take 30 to 40 minutes.","steps":[{"tool":"navigate","place":"Airport"},{"tool":"say","text":"About 35 minutes"}]}"""
+        val etaPlan = Planner.parse(etaRaw, emptyList(), setOf(DeepLinks.MAPS), "Airport route kaattu")!!
+        assertEquals("", etaPlan.say)
+        assertEquals(listOf(PlanStep.Navigate("Airport")), etaPlan.steps)
+
+        val rangeOnly = """{"say":"30 to 40 minutes ஆகும்.","steps":[{"tool":"open_app","app":"com.google.android.apps.maps"}]}"""
+        assertEquals("", Planner.parse(rangeOnly, emptyList(), setOf(DeepLinks.MAPS), "Maps open")!!.say)
+
+        val pastRaw = """{"say":"Done, added it.","steps":[{"tool":"open_app","app":"com.google.android.apps.tasks"},{"tool":"ui_task","goal":"create a task","app":"com.google.android.apps.tasks"}]}"""
+        assertEquals("", Planner.parse(pastRaw, emptyList(), setOf(DeepLinks.GOOGLE_TASKS), "add milk task")!!.say)
+
+        val pastTamil = """{"say":"சரி, பண்ணிட்டேன்.","steps":[{"tool":"ui_task","goal":"toggle wifi","app":null}]}"""
+        assertEquals("", Planner.parse(pastTamil, emptyList(), emptySet(), "wifi on pannu")!!.say)
+    }
+
+    @Test
+    fun replyMessageWithNullContactAsksInsteadOfKeepingOnlyReadMessages() {
+        val raw = """{"say":"","steps":[{"tool":"read_messages","contact":null},{"tool":"reply_message","contact":null,"text":"ok"}]}"""
+        val plan = Planner.parse(raw, listOf("Vikram"), setOf("com.whatsapp"), "reply ok")!!
+        assertEquals(listOf(PlanStep.Ask("யாருக்கு அனுப்பணும்?")), plan.steps)
+    }
+
+    @Test
+    fun systemPromptHandlesPhaticUtterances() {
+        assertTrue(Planner.SYSTEM_PROMPT.contains("okay da"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("kekudha"))
+    }
+
+    @Test
+    fun parsesVolumePercentAndDropsStraySoundSettingsUiTask() {
+        val raw = """{"say":"Volume set","steps":[{"tool":"volume","direction":"set","percent":50},{"tool":"settings","panel":"sound"},{"tool":"ui_task","goal":"set the volume to 50%","app":"com.android.settings"}]}"""
+        val plan = Planner.parse(raw, emptyList(), setOf("com.android.settings"), "my volume down to 50%")!!
+        assertEquals(listOf(PlanStep.Volume("set", 50)), plan.steps)
+
+        val inferredDir = Planner.parse("""{"steps":[{"tool":"volume","percent":30}]}""", emptyList(), emptySet(), "volume 30%")!!
+        assertEquals(listOf(PlanStep.Volume("set", 30)), inferredDir.steps)
+    }
+
+    @Test
+    fun keepsForegroundMusicAppWhenUserDoesNotNameAnother() {
+        val musicApps = setOf(DeepLinks.YOUTUBE_MUSIC_MORPHE, DeepLinks.SPOTIFY)
+        val raw = """{"steps":[{"tool":"app_open","app":"com.spotify.music","target":"Romancinga"},{"tool":"ui_task","goal":"add Romancinga to queue","app":"com.spotify.music"}]}"""
+        val kept = Planner.parse(
+            raw = raw,
+            contactNames = emptyList(),
+            appPackages = musicApps,
+            transcript = "Add Romancinga to the queue to play next.",
+            foregroundPackage = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+        )!!
+        assertEquals(listOf(PlanStep.UiTask("add Romancinga to queue", DeepLinks.YOUTUBE_MUSIC_MORPHE, null)), kept.steps)
+
+        val explicit = Planner.parse(
+            raw = raw,
+            contactNames = emptyList(),
+            appPackages = musicApps,
+            transcript = "Add Romancinga to the queue on Spotify.",
+            foregroundPackage = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+        )!!
+        assertEquals(listOf(PlanStep.UiTask("add Romancinga to queue", DeepLinks.SPOTIFY, null)), explicit.steps)
+
+        val searchKept = Planner.parse(
+            raw = """{"steps":[{"tool":"app_search","app":"com.spotify.music","query":"Romancinga"}]}""",
+            contactNames = emptyList(),
+            appPackages = musicApps,
+            transcript = "Play Romancinga",
+            foregroundPackage = DeepLinks.YOUTUBE_MUSIC_MORPHE,
+        )!!
+        assertEquals(listOf(PlanStep.AppLink(DeepLinks.YOUTUBE_MUSIC_MORPHE, LinkAction.SEARCH, "Romancinga")), searchKept.steps)
+    }
+
+    @Test
+    fun buildUserPromptIncludesCurrentTimeWhenProvided() {
+        val prompt = Planner.buildUserPrompt(
+            transcript = "ippo time enna",
+            english = null,
+            foregroundPackage = "com.android.launcher",
+            apps = emptyList(),
+            contacts = emptyList(),
+            nowLabel = "Tuesday, 29 Dec 2026, 6:48 PM",
+        )
+        assertTrue(prompt.contains("Current time: Tuesday, 29 Dec 2026, 6:48 PM"))
+    }
+
+    @Test
+    fun convertsMapsSearchIntentToAppLinkAndDropsDuplicateMapsSteps() {
+        val raw = """{"steps":[{"tool":"navigate","place":"petrol bunk near me"},{"tool":"open_app","app":"com.google.android.apps.maps"},{"tool":"ui_task","goal":"search for the petrol bunk and show the results on the map","app":"com.google.android.apps.maps"}]}"""
+        val search = Planner.parse(raw, emptyList(), setOf(DeepLinks.MAPS), "search for petrol bunk near me on Google Maps")!!
+        assertEquals(listOf(PlanStep.AppLink(DeepLinks.MAPS, LinkAction.SEARCH, "petrol bunk near me")), search.steps)
+
+        val navRaw = """{"steps":[{"tool":"navigate","place":"CMBT metro"},{"tool":"open_app","app":"com.google.android.apps.maps"}]}"""
+        val nav = Planner.parse(navRaw, emptyList(), setOf(DeepLinks.MAPS), "navigate to CMBT metro")!!
+        assertEquals(listOf(PlanStep.Navigate("CMBT metro")), nav.steps)
+    }
+
+    @Test
+    fun routesSwiggyGroceryItemsToInstamartTabInsteadOfFoodSearch() {
+        val washingRaw = """{"steps":[{"tool":"app_search","app":"in.swiggy.android","query":"washing powder"}]}"""
+        val washingPlan = Planner.parse(washingRaw, emptyList(), setOf(DeepLinks.SWIGGY), "washing powder on Swiggy")!!
+        assertEquals(2, washingPlan.steps.size)
+        assertEquals(PlanStep.OpenApp(DeepLinks.SWIGGY), washingPlan.steps[0])
+        val washingTask = washingPlan.steps[1] as PlanStep.UiTask
+        assertTrue(washingTask.goal.contains("Instamart"))
+        assertTrue(washingTask.goal.contains("washing powder"))
+        assertTrue(washingTask.goal.contains("without placing the order"))
+        assertTrue(washingTask.hint.orEmpty().contains("never search in Swiggy Food"))
+
+        val soapRaw = """{"steps":[{"tool":"app_search","app":"in.swiggy.android","query":"10 soaps"}]}"""
+        val soapPlan = Planner.parse(soapRaw, emptyList(), setOf(DeepLinks.SWIGGY), "10 soaps on Swiggy")!!
+        assertEquals(2, soapPlan.steps.size)
+        assertEquals(PlanStep.OpenApp(DeepLinks.SWIGGY), soapPlan.steps[0])
+        val soapTask = soapPlan.steps[1] as PlanStep.UiTask
+        assertTrue(soapTask.goal.contains("Instamart"))
+        assertTrue(soapTask.goal.contains("10 soaps"))
+        assertTrue(soapTask.goal.contains("COD"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("For price/ETA questions on Swiggy or Instamart"))
+    }
+
+    @Test
+    fun routesWhatsAppPollRequestsToUiTaskAndDocumentsPromptRule() {
+        assertTrue(Planner.SYSTEM_PROMPT.contains("#input_attach_button"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("Never use whatsapp_message or read_messages to create a poll"))
+
+        val apps = setOf("com.whatsapp")
+        val names = listOf("Trip Group", "Vikram")
+
+        val pollUiRaw = """{"steps":[{"tool":"ui_task","goal":"create a poll in Trip Group asking departure time","app":"com.whatsapp","hint":"tap #input_attach_button then 'Poll'"},{"tool":"call","contact":2}]}"""
+        val pollUi = Planner.parse(pollUiRaw, names, apps, "put a poll message in the trip WhatsApp group asking when to leave, then call Vikram")!!
+        assertEquals(2, pollUi.steps.size)
+        val task = pollUi.steps[0] as PlanStep.UiTask
+        assertEquals("com.whatsapp", task.app)
+        assertTrue(pollUi.steps[1] is PlanStep.Call)
+        assertTrue(pollUi.needsConfirmation)
+
+        val msgMistake = Planner.parse(
+            """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"When should we leave?"}]}""",
+            names,
+            apps,
+            "trip group-ல poll போடு when should we leave",
+        )!!
+        assertTrue(msgMistake.steps.none { it is PlanStep.WhatsAppMessage })
+        val converted = msgMistake.steps.single() as PlanStep.UiTask
+        assertEquals("com.whatsapp", converted.app)
+        assertTrue(converted.goal.contains("Trip Group"))
+        assertTrue(converted.goal.contains("Send poll"))
+
+        val readMistake = Planner.parse(
+            """{"steps":[{"tool":"read_messages","contact":null}]}""",
+            names,
+            apps,
+            "put a poll in the trip WhatsApp group asking who hasn't responded",
+        )!!
+        assertTrue(readMistake.steps.none { it is PlanStep.ReadMessages })
+        assertTrue(readMistake.steps.single() is PlanStep.UiTask)
+        assertEquals("com.whatsapp", (readMistake.steps.single() as PlanStep.UiTask).app)
+    }
+
+    @Test
+    fun dropsHallucinatedCallLogStepOnPollRequest() {
+        assertTrue(Planner.SYSTEM_PROMPT.contains("munnar porom"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("do NOT add a call step"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("do NOT emit ask"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("do NOT check the recent call log"))
+        val raw = """{"steps":[{"tool":"ui_task","goal":"open munnar porom group and create a poll","app":"com.whatsapp"},{"tool":"ui_task","goal":"check the recent call log and tell me who I called last","app":"com.android.contacts"}]}"""
+        val plan = Planner.parse(
+            raw,
+            emptyList(),
+            setOf("com.whatsapp", "com.android.contacts"),
+            "put a poll in the munnar porom WhatsApp group and call those who don't respond",
+        )!!
+        assertEquals(1, plan.steps.size)
+        val task = plan.steps.single() as PlanStep.UiTask
+        assertEquals("com.whatsapp", task.app)
+    }
+
+    @Test
+    fun pollOnlyRequestStripsCallAndAskSteps() {
+        val apps = setOf("com.whatsapp", "com.android.contacts")
+        val names = listOf("munnar porom", "Vikram")
+        val pollWithHallucinatedCalls = """{"steps":[{"tool":"ui_task","goal":"open munnar porom and create a poll","app":"com.whatsapp"},{"tool":"call","contact":2},{"tool":"whatsapp_call","contact":2},{"tool":"call_number","number":"9876543210"},{"tool":"ask","question":"Who should I call?"}]}"""
+        val pollOnly = Planner.parse(
+            pollWithHallucinatedCalls,
+            names,
+            apps,
+            "put a poll in the munnar porom WhatsApp group asking when to leave",
+        )!!
+        assertEquals(1, pollOnly.steps.size)
+        val task = pollOnly.steps.single() as PlanStep.UiTask
+        assertEquals("com.whatsapp", task.app)
+        assertTrue(pollOnly.steps.none { it is PlanStep.Call || it is PlanStep.WhatsAppCall || it is PlanStep.CallNumber || it is PlanStep.Ask })
+        assertFalse(pollOnly.needsConfirmation)
+    }
+
+    @Test
+    fun pollRequestNeverAbortsWithAskOrDropsPollForCallLog() {
+        val apps = setOf("com.whatsapp", "com.android.contacts")
+        val names = listOf("munnar porom")
+
+        val askBeforePoll = Planner.parse(
+            """{"steps":[{"tool":"ask","question":"Who should I call?"},{"tool":"ui_task","goal":"open munnar porom group and create a poll","app":"com.whatsapp"}]}""",
+            names,
+            apps,
+            "put a poll in the munnar porom WhatsApp group and call those who don't respond",
+        )!!
+        assertEquals(1, askBeforePoll.steps.size)
+        assertTrue(askBeforePoll.steps.none { it is PlanStep.Ask })
+        assertEquals("com.whatsapp", (askBeforePoll.steps.single() as PlanStep.UiTask).app)
+
+        val askOnly = Planner.parse(
+            """{"steps":[{"tool":"ask","question":"Who should I call?"}]}""",
+            names,
+            apps,
+            "put a poll in the munnar porom WhatsApp group and call those who don't respond",
+        )!!
+        assertEquals(1, askOnly.steps.size)
+        assertTrue(askOnly.steps.none { it is PlanStep.Ask })
+        val fallbackPoll = askOnly.steps.single() as PlanStep.UiTask
+        assertEquals("com.whatsapp", fallbackPoll.app)
+        assertTrue(fallbackPoll.goal.contains("#input_attach_button"))
+
+        val unknownCallOnly = Planner.parse(
+            """{"steps":[{"tool":"call","contact":"Naga"}]}""",
+            names,
+            apps,
+            "put a poll in the munnar porom WhatsApp group and call those who don't respond",
+        )!!
+        assertEquals(1, unknownCallOnly.steps.size)
+        assertTrue(unknownCallOnly.steps.none { it is PlanStep.Ask || it is PlanStep.Call })
+        assertEquals("com.whatsapp", (unknownCallOnly.steps.single() as PlanStep.UiTask).app)
+
+        val callLogAndAsk = Planner.parse(
+            """{"steps":[{"tool":"ui_task","goal":"check the recent call log and tell me who I called last","app":"com.android.contacts"},{"tool":"ask","question":"Who should I call?"}]}""",
+            names,
+            apps,
+            "put a poll in the munnar porom WhatsApp group asking departure time",
+        )!!
+        assertEquals(1, callLogAndAsk.steps.size)
+        assertTrue(callLogAndAsk.steps.none { it is PlanStep.Ask })
+        assertEquals("com.whatsapp", (callLogAndAsk.steps.single() as PlanStep.UiTask).app)
+    }
+
+    @Test
+    fun catchesHindiWithEnglishReminderAndClearsPrematurePastSay() {
+        val raw = """{"say":"ठीक है, reminder लगा दिया।","steps":[{"tool":"ui_task","goal":"create reminder","app":"com.google.android.apps.tasks"}]}"""
+        val plan = Planner.parse(
+            raw,
+            emptyList(),
+            setOf(DeepLinks.GOOGLE_TASKS),
+            "अरे Maya, ये तो रोज़ भूल जाता है। हर रोज़ सुबह मुझे call करने का reminder लगा दो ना।",
+        )!!
+        assertEquals("", plan.say)
+        assertEquals(1, plan.steps.size)
+        val task = plan.steps[0] as PlanStep.UiTask
+        assertEquals(DeepLinks.GOOGLE_TASKS, task.app)
+        assertTrue(task.hint.orEmpty().contains("#add_task_pick_due_date"))
+        assertTrue(task.hint.orEmpty().contains("'Repeat' -> 'Daily'"))
+        assertTrue(task.hint.orEmpty().contains("#add_task_done"))
+
+        val casualRaw = """{"say":"ठीक है","steps":[{"tool":"say","text":"ok"}]}"""
+        val casual = Planner.parse(
+            casualRaw,
+            emptyList(),
+            setOf(DeepLinks.GOOGLE_TASKS),
+            "मैं रोज़ ये भूल जाता हूँ",
+        )!!
+        assertEquals(listOf(PlanStep.Say("ok")), casual.steps)
+
+        val enReminder = Planner.parse(
+            """{"say":"Done, set it.","steps":[{"tool":"ui_task","goal":"add task","app":"com.google.android.apps.tasks"}]}""",
+            emptyList(),
+            setOf(DeepLinks.GOOGLE_TASKS),
+            "set a daily reminder to drink water",
+        )!!
+        assertEquals("", enReminder.say)
+        assertTrue(enReminder.steps.any { it is PlanStep.UiTask && it.app == DeepLinks.GOOGLE_TASKS })
+    }
+
+    @Test
+    fun stripsHallucinatedRapidoCancelOnKannadaRideDeclineAndReplacesCancelSay() {
+        val raw = """{"say":"ಸರಿ, Rapido cancel ಮಾಡ್ತೀನಿ.","steps":[{"tool":"app_search","app":"com.rapido.passenger","query":"Cancel ride"},{"tool":"ui_task","goal":"cancel the current ride","app":"com.rapido.passenger"}]}"""
+        val plan = Planner.parse(
+            raw,
+            emptyList(),
+            setOf(DeepLinks.RAPIDO),
+            "ಅರೇ, Rapido ಯಾಕೆ book ಮಾಡ್ತೀಯಾ? ನಾನೇ ನನ್ನ car-ನಲ್ಲಿ drop ಮಾಡ್ತೀನಿ ಬಿಡು.",
+        )!!
+        assertEquals("", plan.say)
+        assertEquals(listOf(PlanStep.Say("ಸರಿ, Rapido book ಮಾಡಲ್ಲ.")), plan.steps)
+
+        val explicitCancel = Planner.parse(
+            raw,
+            emptyList(),
+            setOf(DeepLinks.RAPIDO),
+            "cancel my Rapido ride",
+        )!!
+        assertTrue(explicitCancel.steps.any { it is PlanStep.AppLink || it is PlanStep.UiTask })
+    }
+
+    @Test
+    fun preservesNavigateOriginWhenUserSaysFrom() {
+        val withOrigin = Planner.parse(
+            """{"steps":[{"tool":"navigate","place":"Koyambedu Metro parking from Sample Home","mode":"car"}]}""",
+            emptyList(),
+            setOf(DeepLinks.MAPS),
+            "Koyambedu Metro parking from Sample Home",
+        )!!
+        assertEquals(
+            listOf(PlanStep.Navigate("Koyambedu Metro parking", "d", "Sample Home")),
+            withOrigin.steps,
+        )
+
+        val homeCheck = Planner.parse(
+            """{"steps":[{"tool":"navigate","place":"Koyambedu from home"}]}""",
+            emptyList(),
+            setOf(DeepLinks.MAPS),
+            "distance to Koyambedu from home",
+            homePlaces = setOf("sample home"),
+        )!!
+        assertEquals(listOf(PlanStep.Navigate("Koyambedu", null, "home")), homeCheck.steps)
+    }
+
+    @Test
+    fun replyLanguageRuleIncludesEnglish() {
+        assertEquals(
+            "Reply language: English. Write \"say\", \"ask\" and spoken answers in English.",
+            Planner.replyLanguageRule(ReplyLanguages.ENGLISH),
+        )
+        assertNull(Planner.replyLanguageRule(ReplyLanguages.TAMIL))
+        assertNull(Planner.replyLanguageRule(null))
     }
 }

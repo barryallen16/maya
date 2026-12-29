@@ -9,10 +9,8 @@ import app.maya.contracts.Utterance
 import app.maya.contracts.UttSource
 import app.maya.contracts.Word
 
-/** Shared test fixtures for `:core:memory` tests. */
 internal object Tests {
 
-    /** In-memory [KeyValueStore] with no listing API; null writes remove the key. */
     class FakeStore : KeyValueStore {
         val entries = linkedMapOf<String, String>()
         var gets = 0
@@ -29,7 +27,6 @@ internal object Tests {
     }
 }
 
-/** A single-utterance fixture whose words sit on the utterance text. */
 internal fun utterance(text: String): Utterance = Utterance(
     text = text,
     words = text.split(' ').filter { it.isNotEmpty() }.mapIndexed { i, w ->

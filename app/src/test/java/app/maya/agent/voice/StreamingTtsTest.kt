@@ -19,7 +19,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 class StreamingTtsTest {
     private fun pcm(n: Int): ByteArray = ByteArray(n) { (it * 7 + 3).toByte() }
 
-    /** Feeds [input] in the given chunk sizes and returns every emitted piece. */
     private fun feed(assembler: PcmStreamAssembler, input: ByteArray, sizes: List<Int>): List<ByteArray> {
         val out = ArrayList<ByteArray>()
         var off = 0
@@ -74,7 +73,6 @@ class StreamingTtsTest {
         val input = pcm(1_001)
         val parts = feed(PcmStreamAssembler(), input, listOf(3, 1, 7, 2, 513))
         assertTrue(parts.all { it.size % 2 == 0 })
-        // The trailing odd byte cannot form a sample and is held back.
         assertArrayEquals(input.copyOf(1_000), joined(parts))
     }
 
@@ -94,7 +92,6 @@ class StreamingTtsTest {
         val list = ByteBuffer.allocate(8 + 6).order(ByteOrder.LITTLE_ENDIAN)
             .put("LIST".toByteArray()).putInt(5).put(byteArrayOf(1, 2, 3, 4, 5, 0)).array()
         val plain = AudioIO.wrapWav(body, 24_000, 1, 16)
-        // RIFF header and fmt chunk (36 bytes), then LIST (odd size, padded), then data.
         val wav = plain.copyOfRange(0, 36) + list + plain.copyOfRange(36, plain.size)
         val assembler = PcmStreamAssembler()
         assertArrayEquals(body, joined(feed(assembler, wav, listOf(9))))
@@ -176,7 +173,6 @@ class StreamingTtsTest {
         assertEquals("linear16", p.getString("output_audio_codec"))
         assertEquals(24_000, p.getInt("speech_sample_rate"))
         assertEquals(2.0, p.getDouble("pace"), 0.0)
-        // The wire name, not the constant: changing the voice model must be a visible decision.
         assertEquals("bulbul:v4-flash", p.getString("model"))
         assertEquals("gokul_ta_narration", p.getString("speaker"))
         assertFalse(StreamingTts.buildPayload("hi", "ta-IN", null, 1.0, 24_000).has("speaker"))
@@ -215,7 +211,6 @@ class StreamingTtsTest {
         assertTrue(StreamingTts.isDrained(playbackHeadFrames = 0, framesWritten = 0))
     }
 
-    /** The base URL seam the debug mock relies on, and the metadata-only log the latency tools parse. */
     @Test
     fun requestGoesToTheGivenOriginAndAnErrorIsLoggedAsMetadataOnly() {
         val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
@@ -223,7 +218,6 @@ class StreamingTtsTest {
         server.createContext("/text-to-speech/stream") { ex ->
             val body = JSONObject(ex.requestBody.readBytes().toString(Charsets.UTF_8))
             seen.add("${ex.requestMethod} ${ex.requestURI.path} key=${ex.requestHeaders.getFirst("api-subscription-key")} text=${body.getString("text")}")
-            // An error body that echoes the request, as real APIs do.
             val reply = """{"error":"cannot speak: Jaya-kku message pannu"}""".toByteArray()
             ex.sendResponseHeaders(503, reply.size.toLong())
             ex.responseBody.use { it.write(reply) }
@@ -288,6 +282,79 @@ class StreamingTtsTest {
             assertFalse(result.startedAudio)
             assertEquals(-1L, result.firstAudioMs)
             assertTrue(logs.toString(), logs.any { it.contains("first_audio_timeout ms=200") })
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun ioExceptionFallsBackCleanlyWithoutStartingAudio() {
+        val logs = CopyOnWriteArrayList<String>()
+        val tts = StreamingTts(
+            apiKey = "test-key",
+            baseUrl = "http://127.0.0.1:1",
+            onLog = { logs.add(it) },
+        )
+        var beforeFirstAudioCalled = false
+        val result = tts.speak("hello", beforeFirstAudio = { beforeFirstAudioCalled = true })
+        assertNull(result.pcm)
+        assertFalse(result.startedAudio)
+        assertFalse(beforeFirstAudioCalled)
+        assertEquals(-1L, result.firstAudioMs)
+    }
+
+    @Test
+    fun cloneStreamRejectsUnsupportedLanguageWithoutCallingServer() {
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        val seen = CopyOnWriteArrayList<String>()
+        server.createContext("/voices/clone/stream") { ex ->
+            seen.add(ex.requestURI.path)
+            ex.sendResponseHeaders(200, 0)
+            ex.responseBody.close()
+        }
+        server.start()
+        try {
+            val logs = CopyOnWriteArrayList<String>()
+            val tts = StreamingTts(
+                apiKey = "test-key",
+                baseUrl = "http://127.0.0.1:${server.address.port}",
+                onLog = { logs.add(it) },
+            )
+            val result = tts.speak("hello", languageCode = "ur-IN", speaker = "svc-test-voice", useCloneEndpoint = true)
+            assertNull(result.pcm)
+            assertFalse(result.startedAudio)
+            assertTrue(seen.isEmpty())
+            assertTrue(logs.contains("clone_unsupported_lang"))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun cloneStreamSplitsLongTextOver1000CharsAndOmitsPace() {
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        val bodies = CopyOnWriteArrayList<String>()
+        server.createContext("/voices/clone/stream") { ex ->
+            bodies.add(ex.requestBody.readBytes().toString(Charsets.UTF_8))
+            ex.sendResponseHeaders(503, 0)
+            ex.responseBody.close()
+        }
+        server.start()
+        try {
+            val tts = StreamingTts(
+                apiKey = "test-key",
+                baseUrl = "http://127.0.0.1:${server.address.port}",
+            )
+            val first = tts.speak("a".repeat(120), languageCode = "ta-IN", speaker = "svc-test-voice", pace = 1.5, useCloneEndpoint = true)
+            assertNull(first.pcm)
+            assertEquals(1, bodies.size)
+            assertFalse(bodies[0].contains("name=\"pace\""))
+            assertTrue(bodies[0].contains("name=\"language_code\""))
+            assertTrue(bodies[0].contains("ta-IN"))
+
+            val longChunks = SarvamClient.chunkTextForClone("${"a".repeat(650)}. ${"b".repeat(650)}.")
+            assertEquals(2, longChunks.size)
+            assertTrue(longChunks.all { it.length <= SarvamClient.CLONE_MAX_CHARS })
         } finally {
             server.stop(0)
         }

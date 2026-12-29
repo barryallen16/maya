@@ -11,7 +11,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import REPO, iter_files, read_text  # noqa: E402
+from common import REPO, iter_files, read_text
 
 ALLOWED_FIELD_TYPES = {"enum", "int", "long", "bool", "hash", "closed-id"}
 TELEMETRY_EVENTS = os.path.join("telemetry", "events.json")

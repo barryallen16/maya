@@ -8,16 +8,9 @@ import app.maya.contracts.TwinChoice
 import app.maya.contracts.Value
 import app.maya.text.PhoneticFold
 
-/**
- * App alias, equivalent-package and web-link table. Base design §4.4 ("Live labels + model aliases +
- * equivalent packages (Morphe, Maps forks); enabled official → enabled equivalent → web link; no
- * hardcoded packages; twins via `whatsappAccount`; missing → NotInstalled, never a substitute").
- */
 object AppCatalog {
-    /** One app family: official package first, equivalents in fallback order, spoken aliases and web link. */
     class Family(val key: String, val aliases: List<String>, val packages: List<String>, val webLink: String?)
 
-    /** Known families; official packages and Morphe/Maps fork equivalents live here only, never in callers. */
     val FAMILIES: List<Family> = listOf(
         Family("youtube", listOf("youtube", "yt", "youtube morphe", "morphe youtube"),
             listOf("com.google.android.youtube", "app.morphe.android.youtube"), "https://www.youtube.com/"),
@@ -44,7 +37,6 @@ object AppCatalog {
             listOf("com.rapido.passenger"), null),
     )
 
-    /** Family whose alias folds to [query], if any. */
     fun familyFor(query: String): Family? {
         val key = compact(query)
         if (key.isEmpty()) return null
@@ -52,39 +44,27 @@ object AppCatalog {
             ?: FAMILIES.firstOrNull { compact(it.key) == key }
     }
 
-    /** Folded, space-free spoken key; a trailing `app` word is dropped. */
     fun compact(spoken: String): String =
         PhoneticFold.fold(spoken.trim().lowercase().replace(Regex("\\s+app$"), "")).replace(" ", "")
 
-    /** Web-link intent for a family, used to check for a browser handler via [PackagesPort.resolves]. */
     fun webLinkIntent(webLink: String): IntentSpec =
         IntentSpec("android.intent.action.VIEW", webLink, null, setOf("android.intent.category.BROWSABLE"))
 }
 
-/** Result of resolving an APP span. Base design §4.4. */
 sealed interface AppMatch {
-    /** A launchable app: enabled official or enabled equivalent. */
     data class Resolved(val app: AppRef) : AppMatch
 
-    /** No launchable package, but the web link has a handler; [app] names the official app. */
     data class WebLink(val app: AppRef) : AppMatch
 
-    /** Several launchable apps match equally; ask the user. */
     data class Ambiguous(val candidates: List<Candidate>) : AppMatch
 
-    /** No app and no web-link handler; the app name is read back. */
     data class NotFound(val appName: String) : AppMatch
 }
 
-/**
- * Resolves an APP span against live `PackagesPort.launchable()` labels, the alias table and the
- * equivalence table; disabled packages are skipped; twins follow `whatsappAccount`. Base design §4.4.
- */
 class AppResolver(
     private val packages: PackagesPort,
     private val whatsappAccount: () -> TwinChoice,
 ) {
-    /** Resolves [query] to a launchable app, a web link, an ambiguity or NotFound. */
     fun resolve(query: String): AppMatch {
         val key = AppCatalog.compact(query)
         if (key.isEmpty()) return AppMatch.NotFound(query.trim())
@@ -120,7 +100,6 @@ class AppResolver(
         return AppMatch.NotFound(family.key)
     }
 
-    /** MAIN/ASK keeps the main twin first; CLONE picks the twin-clone label when one is launchable. */
     private fun twins(pool: List<AppRef>): List<AppRef> {
         val wantClone = whatsappAccount() == TwinChoice.CLONE
         val isClone = { app: AppRef -> AppCatalog.compact(app.label).contains("clon") }

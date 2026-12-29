@@ -9,31 +9,13 @@ import app.maya.contracts.Utterance
 import app.maya.text.Fillers
 import app.maya.text.ScriptDetector
 
-/**
- * Enforces SPAN-1..SPAN-4 of base design §4.3 (U7).
- *
- * SPAN-1 every span is in range (`0 <= start < end <= raw.length`) and per intent no two spans
- * overlap. SPAN-2 a CONTENT span is `raw.substring(start, end)` verbatim, only trimmed of edge
- * quote markers ("nu", "appadinnu", "apdinu", "-nu", "ன்னு") and fillers: the bounds must sit on the
- * quoted characters, not include the marker; the RECIPIENT envelope also never covers a framing
- * verb or particle ("call", "message", "to", "kitta", "sollu", "vidu", "-ku", "-kku"). SPAN-3 an
- * INDIRECT label needs a non-empty `rephrase` in the utterance's script class (`ScriptDetector`),
- * else the content falls back to VERBATIM with read-back. SPAN-4 a NUMBER span is digits only,
- * optionally prefixed by a single leading `+` for an E.164 number.
- *
- * `raw` is never rewritten: every finding points at bounds into `utterance.text` and the utterance
- * stays the caller's object. SPAN-5..7 (verb scope, negation, multi-intent order) belong to the
- * rules and resolver, not to span bounds, so they are not checked here.
- */
 object SpanValidator {
-    /** All SPAN-1..4 findings, in slot order per intent, with one spot per failed slot. */
     fun validate(utterance: Utterance, items: List<LabelledIntent>): List<SpanViolation> {
         val out = ArrayList<SpanViolation>()
         items.forEachIndexed { index, item -> validateItem(utterance, item, index, out) }
         return out
     }
 
-    /** Throws [IllegalStateException] with every finding when SPAN-1..4 fails; returns [items]. */
     fun assertValid(utterance: Utterance, items: List<LabelledIntent>): List<LabelledIntent> {
         val violations = validate(utterance, items)
         check(violations.isEmpty()) { "SPAN violations: $violations" }
@@ -72,7 +54,6 @@ object SpanValidator {
         }
     }
 
-    /** SPAN-2: the span's leading or trailing whole word is a quote marker or a filler. */
     private fun includesEdgeMarker(raw: String, span: Span): Boolean {
         val text = raw.substring(span.start, span.end)
         val markers = SpanTools.QUOTE_MARKERS.map { it.lowercase() }.toSet()
@@ -81,16 +62,11 @@ object SpanValidator {
         return first in markers || last in markers || Fillers.isFiller(first) || Fillers.isFiller(last)
     }
 
-    /** First (or last) whitespace-delimited word of [text], lowercased and punctuation-trimmed. */
     private fun edgeWord(text: String, fromEnd: Boolean): String {
         val word = if (fromEnd) text.takeLastWhile { !it.isWhitespace() } else text.takeWhile { !it.isWhitespace() }
         return word.lowercase().trim('-', ',', '.', '?', '!')
     }
 
-    /**
-     * SPAN-2: a RECIPIENT span's raw text contains a framing verb or particle, either as a whole
-     * word or as the Tamil dative ending ("-ku", "-kku") glued to a name.
-     */
     private fun spansFramingWords(raw: String, span: Span): Boolean {
         val text = raw.substring(span.start, span.end)
         for (word in text.split(' ', '\t').map { it.lowercase().trim(',', '.', '?', '!') }) {
@@ -101,14 +77,12 @@ object SpanValidator {
         return false
     }
 
-    /** SPAN-3: an INDIRECT rephrase is non-empty and in the utterance's script class. */
     private fun indirectRephraseMatchesScript(u: Utterance, rephrase: String?): Boolean {
         if (rephrase.isNullOrBlank()) return false
         val utteranceScript = ScriptDetector.detect(u.text)
         return ScriptDetector.detect(rephrase) == utteranceScript
     }
 
-    /** SPAN-4: digits only, optionally prefixed by a single leading `+` (E.164, matches CallMessageRules). */
     private fun isDigitsOnly(text: String): Boolean {
         if (text.isEmpty()) return false
         val digits = if (text[0] == '+') text.substring(1) else text

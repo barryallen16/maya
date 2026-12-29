@@ -26,7 +26,7 @@
     "book_now_btn": "id:fe_book_now_btn",
     "bargain_btn": "id:fe_bargain_book_btn",
     "cant_find_banner": "text~:\"can't find you\"",
-    "address_row": "id~:/^address_list_item_/",
+    "address_row": "id~:/^address_list_item_?\\d*/",
     "favourite_star": "desc:\"Favourite\""
   },
   "states": [
@@ -37,7 +37,7 @@
           "selector": "@loc_deny"
         },
         {
-          "selector": "pkg:com.google.android.gms"
+          "selector": "id:message"
         }
       ]
     },
@@ -127,6 +127,7 @@
         {
           "id": "open",
           "op": "open_app",
+          "skipIfState": "trip_search",
           "expectState": "home",
           "timeoutMs": 8000
         },
@@ -301,11 +302,12 @@
           "id": "booking_confirmed",
           "allOf": [
             {
-              "selector": "@book_now_btn"
+              "selector": "@root_fare_estimate"
             },
             {
-              "selector": "@fare_row",
-              "minCount": 1
+              "selector": "@book_now_btn",
+              "minCount": 0,
+              "maxCount": 0
             }
           ],
           "evidence": "screen"

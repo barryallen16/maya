@@ -42,12 +42,7 @@ class AudioIO {
         object Cancelled : RecordResult()
     }
 
-    /**
-     * Audio that stands in for the microphone, for tests: PCM16 mono 16 kHz, delivered at the pace a
-     * microphone would deliver it.
-     */
     interface PcmInput {
-        /** Blocks like [AudioRecord.read] until [size] bytes are ready; returns the count, or -1 on failure. */
         fun read(buffer: ByteArray, size: Int): Int
 
         fun close() {}
@@ -80,7 +75,7 @@ class AudioIO {
         }
     }
 
-    private fun awaitBtTeardown() {
+    fun awaitBtTeardown() {
         val deadline = System.currentTimeMillis() + 500L
         synchronized(btLock) {
             while (btTeardownCount > 0) {
@@ -330,9 +325,7 @@ class AudioIO {
         onStats: ((String) -> Unit)? = null,
         onPcm: ((ByteArray) -> Unit)? = null,
         externalStop: () -> Boolean = { false },
-        /** Overrides [silenceStopMs] while recording, e.g. to wait longer after an unfinished sentence. */
         silenceStopProvider: (() -> Long)? = null,
-        /** Called as soon as capture stops, before AudioRecord/BT teardown finishes. */
         onStop: ((reason: String) -> Unit)? = null,
     ): RecordResult {
         stopFlag.set(false)
@@ -427,7 +420,6 @@ class AudioIO {
                     stopReason = "speech_end"
                     break
                 }
-                // The caller already knows the turn is over, e.g. streaming STT has the whole command.
                 if (externalStop()) {
                     stopReason = "external_stop"
                     break
@@ -449,8 +441,6 @@ class AudioIO {
                     }
                     onPcm?.invoke(processed)
                     val isSpeech = if (vad != null) {
-                        // Sustained speech only: one loud frame (a click, a tap on the phone) must
-                        // neither start the turn nor hold the microphone open after the user stopped.
                         val stats = vad.updateBytesDetailed(processed, processed.size, vadThreshold)
                         if (stats.maxProb > maxVadSeen) maxVadSeen = stats.maxProb
                         sumVadMean += stats.meanProb
@@ -459,12 +449,7 @@ class AudioIO {
                     } else {
                         rmsPcm16(processed, processed.size) >= rmsThreshold
                     }
-                    // Silence before the first speech stays out of the uploaded clip, apart from a
-                    // short pre-roll that keeps the onset the VAD confirms only a frame or two late.
-                    // Streaming STT still gets every chunk through onPcm.
                     if (!heardSpeech) {
-                        // Never less than the whole chunk: on a phone whose recorder buffer is longer
-                        // than the pre-roll, the speech can start early in the chunk that confirms it.
                         appendPreRoll(preRoll, chunk, read, maxOf(PRE_ROLL_BYTES, read))
                         if (isSpeech) {
                             heardSpeech = true
@@ -493,7 +478,12 @@ class AudioIO {
                 return RecordResult.Failed
             }
             if (!heardSpeech) {
-                notifyStop(if (stopFlag.get()) "cancelled" else "no_speech")
+                if (stopFlag.get() || isCancelled()) {
+                    notifyStop("cancelled")
+                    onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=cancelled elapsedMs=${System.currentTimeMillis() - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null} swAgc=$useSwAgc vadThr=${"%.2f".format(vadThreshold)}")
+                    return RecordResult.Cancelled
+                }
+                notifyStop("no_speech")
                 onStats?.invoke("bt=$btRouted scoWaitMs=${btResult.waitMs} audioMs=0 reason=no_speech elapsedMs=${System.currentTimeMillis() - startMs} byFlag=${stopFlag.get()} vad=${vad != null} agc=${agc != null} swAgc=$useSwAgc vadThr=${"%.2f".format(vadThreshold)}")
                 return RecordResult.NoSpeech
             }
@@ -677,17 +667,25 @@ class AudioIO {
                     val bt = am.availableCommunicationDevices.firstOrNull { isBtCommunicationDevice(it) }
                         ?: return@runCatching false
                     chosenDevice = bt
+                    ownCommunicationMode = true
                     am.mode = AudioManager.MODE_IN_COMMUNICATION
                     val ok = am.setCommunicationDevice(bt)
-                    if (!ok) am.mode = AudioManager.MODE_NORMAL
+                    if (!ok) {
+                        am.mode = AudioManager.MODE_NORMAL
+                        ownCommunicationMode = false
+                    }
                     ok
                 } else {
+                    ownCommunicationMode = true
                     am.mode = AudioManager.MODE_IN_COMMUNICATION
                     am.startBluetoothSco()
                     am.isBluetoothScoOn = true
                     true
                 }
-            }.getOrDefault(false)
+            }.getOrElse {
+                ownCommunicationMode = false
+                false
+            }
             if (!routeRequested) return BtRouteResult(false, 0L)
             if (!alreadyConnected) {
                 val deadline = waitStart + SCO_CONNECT_TIMEOUT_MS
@@ -717,22 +715,28 @@ class AudioIO {
 
     @Suppress("DEPRECATION")
     private fun disableBtMic(am: AudioManager) {
-        runCatching {
-            val mode = am.mode
+        val wasOwn = ownCommunicationMode
+        try {
+            val mode = runCatching { am.mode }.getOrDefault(AudioManager.MODE_NORMAL)
             if (mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE ||
                 (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mode == AudioManager.MODE_CALL_SCREENING)
             ) {
                 return
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                am.clearCommunicationDevice()
+                if (wasOwn || mode == AudioManager.MODE_IN_COMMUNICATION) {
+                    runCatching { am.mode = AudioManager.MODE_NORMAL }
+                }
+                runCatching { am.clearCommunicationDevice() }
             } else {
-                am.isBluetoothScoOn = false
-                am.stopBluetoothSco()
+                runCatching { am.isBluetoothScoOn = false }
+                runCatching { am.stopBluetoothSco() }
+                if (wasOwn || mode == AudioManager.MODE_IN_COMMUNICATION) {
+                    runCatching { am.mode = AudioManager.MODE_NORMAL }
+                }
             }
-            if (am.mode == AudioManager.MODE_IN_COMMUNICATION) {
-                am.mode = AudioManager.MODE_NORMAL
-            }
+        } finally {
+            ownCommunicationMode = false
         }
     }
 
@@ -823,15 +827,15 @@ class AudioIO {
     data class PcmStats(val rms: Double, val peak: Int, val gain: Double)
 
     companion object {
-        /**
-         * Test hook, set only by debug builds: when it returns an input, the next recording reads it
-         * instead of the microphone, through the same VAD and end-of-speech logic. Null otherwise.
-         */
         @Volatile
         var inputOverride: (() -> PcmInput?)? = null
 
-        /** A phone call (ringing, active or screening) or a VoIP call such as WhatsApp is in progress. */
-        fun isCallActive(am: AudioManager): Boolean = isCallAudioMode(am.mode)
+        @Volatile
+        internal var ownCommunicationMode: Boolean = false
+
+        fun isOwnScoActive(): Boolean = ownCommunicationMode
+
+        fun isCallActive(am: AudioManager): Boolean = isCallAudioMode(am.mode, ownCommunicationMode)
 
         fun isCallActive(context: Context): Boolean {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
@@ -867,16 +871,16 @@ class AudioIO {
             runCatching { am.abandonAudioFocusRequest(req) }
         }
 
-        internal fun isCallAudioMode(mode: Int): Boolean = when (mode) {
+        internal fun isCallAudioMode(mode: Int, ownScoActive: Boolean = false): Boolean = when (mode) {
             AudioManager.MODE_IN_CALL,
-            AudioManager.MODE_IN_COMMUNICATION,
             AudioManager.MODE_RINGTONE,
             -> true
+            AudioManager.MODE_IN_COMMUNICATION -> !ownScoActive
             else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mode == AudioManager.MODE_CALL_SCREENING
         }
 
         private const val SAMPLE_RATE = 16_000
-        private const val TONE_BT_PRE_ROLL_MS = 220
+        private const val TONE_BT_PRE_ROLL_MS = 300
         private const val CHANNEL_IN = AudioFormat.CHANNEL_IN_MONO
         private const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
         private const val SPEECH_RMS_THRESHOLD = 350.0
@@ -884,22 +888,15 @@ class AudioIO {
         private const val VAD_SPEECH_THRESHOLD = 0.50f
         private const val BT_VAD_SPEECH_THRESHOLD = 0.35f
         private const val BT_WARM_TTL_MS = 4_000L
-        // Default end-of-turn silence. The command turn passes its own value and a
-        // silenceStopProvider, which waits longer after an unfinished sentence.
         private const val SILENCE_STOP_MS = 1_100L
-        /** 250 ms of audio before the first speech is kept, so the first syllable is never clipped. */
         private const val PRE_ROLL_BYTES = SAMPLE_RATE * 2 * 250 / 1000
         private const val NO_SPEECH_TIMEOUT_MS = 4_000L
         private const val SCO_CONNECT_TIMEOUT_MS = 1_200L
-        // Bluetooth headset microphones can deliver much quieter speech than the phone's own, so
-        // speech down to RMS 95 is still boosted; gain above 8x is allowed only while the loudest
-        // sample stays under MAX_NORMALIZE_PEAK, which leaves headroom below clipping.
         private const val MIN_NORMALIZE_RMS = 95.0
         private const val TARGET_NORMALIZE_RMS = 6_000.0
         private const val TARGET_BT_AGC_RMS = 3_500.0
         private const val BT_AGC_ATTACK = 0.5
         private const val BT_AGC_RELEASE = 0.85
-        private const val BASE_NORMALIZE_GAIN = 8.0
         private const val MAX_NORMALIZE_GAIN = 16.0
         private const val MAX_NORMALIZE_PEAK = 28_000.0
         private const val MAX_PLAYBACK_WAIT_MS = 15_000L
@@ -958,10 +955,8 @@ class AudioIO {
             return out to nextGain
         }
 
-        /** An injected input is read in the chunk size most phones get: 4096 bytes, 128 ms. */
         private const val INPUT_OVERRIDE_MIN_BUFFER = 2_048
 
-        /** Appends a chunk to [buffer] and keeps only its newest [maxBytes] bytes. */
         internal fun appendPreRoll(buffer: ByteArrayOutputStream, chunk: ByteArray, length: Int, maxBytes: Int) {
             if (length <= 0 || maxBytes <= 0) return
             buffer.write(chunk, 0, length)
@@ -988,9 +983,9 @@ class AudioIO {
             val rms = kotlin.math.sqrt(sumSq / samples)
             val gain = if (rms >= MIN_NORMALIZE_RMS && rms < TARGET_NORMALIZE_RMS) {
                 val rawGain = (TARGET_NORMALIZE_RMS / rms).coerceAtMost(MAX_NORMALIZE_GAIN)
-                if (rawGain > BASE_NORMALIZE_GAIN && peak > 0) {
-                    val peakCap = MAX_NORMALIZE_PEAK / peak.toDouble()
-                    rawGain.coerceAtMost(maxOf(BASE_NORMALIZE_GAIN, peakCap))
+                if (peak > 0) {
+                    val peakCap = (MAX_NORMALIZE_PEAK / peak.toDouble()).coerceAtLeast(1.0)
+                    rawGain.coerceAtMost(peakCap)
                 } else {
                     rawGain
                 }

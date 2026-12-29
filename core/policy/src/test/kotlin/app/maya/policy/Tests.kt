@@ -117,7 +117,6 @@ internal object PolicyTestSupport {
         installed = FakePackages(launchable),
     )
 
-    /** Repository root found by walking up from the test working directory until `settings.gradle.kts`. */
     fun repoRoot(): File {
         var dir: File? = File("").absoluteFile
         while (dir != null) {

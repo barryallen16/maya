@@ -11,10 +11,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * U1–U4 control acceptance of base design §11.2: "don't call Amma" negated, bare "help" → SOS,
- * noise floor, and "ml-IN" Tamil still accepted.
- */
 class ControlRulesTest {
     private fun labels(text: String, lang: Lang = Lang.EN, sttTag: String? = null): List<LabelledIntent> =
         RuleTestSupport.labels(text, lang, sttTag)
@@ -52,7 +48,6 @@ class ControlRulesTest {
 
     @Test
     fun helpWithACallIsNotSos() {
-        // SOS is the exact phrase plus fillers only; a phrase with a command word is not optional SOS.
         val result = labels("help me call Amma")
         assertTrue(result.none { it.intent == IntentId.SOS })
     }
@@ -106,7 +101,6 @@ class ControlRulesTest {
 
     @Test
     fun mlInTaggedTamilIsAccepted() {
-        // ScriptDetector decides the script, not the STT tag: Tamil script tagged ml-IN still labels.
         val label = labels("டார்ச் ஏத்து", Lang.TA, sttTag = "ml-IN").single()
         assertEquals(IntentId.TORCH, label.intent)
     }

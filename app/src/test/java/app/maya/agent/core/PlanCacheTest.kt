@@ -26,7 +26,6 @@ class PlanCacheTest {
         assertEquals(listOf(PlanStep.WhatsAppMessage(0, "saapadu ready")), same.plan.steps)
         assertEquals("Vikram", same.candidates.single().contact.name)
         val other = c.lookup("Naga-kku message pannu Office-la irukken", contacts)!!
-        // The message keeps the user's own spelling and case.
         assertEquals(listOf(PlanStep.WhatsAppMessage(0, "Office-la irukken")), other.plan.steps)
         assertEquals("Naga \u2764\uFE0F", other.candidates.single().contact.name)
         assertTrue(other.plan.needsConfirmation)
@@ -55,7 +54,6 @@ class PlanCacheTest {
     @Test
     fun textThePlannerRewroteIsNotCached() {
         val c = cache()
-        // The body is not in the spoken words, so it cannot be a slot and is never stored.
         assertFalse(c.learn("Vikram-kku sollu naan varala", messagePlan("I am not coming"), listOf("Vikram"), "done"))
         assertFalse(c.learn("veetukku vazhi kaattu", Plan("", listOf(PlanStep.Navigate("Anna Nagar"))), emptyList(), "done"))
         assertFalse(c.toJson().contains("coming"))
@@ -76,7 +74,6 @@ class PlanCacheTest {
         assertTrue(c.learn("5 minute timer vai", Plan("சரி, 5 நிமிஷம்.", listOf(PlanStep.SetTimer(300))), emptyList(), "done"))
         val replay = c.lookup("12 minute timer vai", contacts)!!
         assertEquals(listOf(PlanStep.SetTimer(720)), replay.plan.steps)
-        // The learned confirmation named the old number, so a neutral one is spoken instead.
         assertEquals(PlanCache.GENERIC_SAY, replay.plan.say)
         assertNull(c.lookup("timer vai", contacts))
 
@@ -129,7 +126,6 @@ class PlanCacheTest {
     @Test
     fun tooFewCommandWordsIsNeverATemplate() {
         val c = cache()
-        // "Vikram <anything>" would swallow every command that starts with a name.
         assertFalse(c.learn("Vikram hi da", messagePlan("hi da"), listOf("Vikram"), "done"))
     }
 
@@ -164,5 +160,58 @@ class PlanCacheTest {
         assertEquals(0, c.size)
         val legacy = """{"entries":[{"p":["read","screen"],"say":"","steps":[{"tool":"read_screen"}],"ctx":"","used":1,"hits":1}]}"""
         assertEquals(0, PlanCache.fromJson(legacy).size)
+    }
+
+    @Test
+    fun refusesToCacheNavigateWithNonNavTaskWords() {
+        val c = cache()
+        assertFalse(
+            c.learn(
+                "Koyambedu la poyittu ennenna dress list eduthuttu poganum",
+                Plan("", listOf(PlanStep.Navigate("Koyambedu"))),
+                emptyList(),
+                "done",
+            ),
+        )
+        assertEquals(0, c.size)
+        assertTrue(
+            c.learn(
+                "CMBT Metro ku vazhi kaattu",
+                Plan("", listOf(PlanStep.Navigate("CMBT Metro"))),
+                emptyList(),
+                "done",
+            ),
+        )
+        assertEquals(1, c.size)
+    }
+
+    @Test
+    fun refusesToCacheTimeQueryOpenAppAndCrossScriptSay() {
+        val c = cache()
+        assertFalse(
+            c.learn(
+                "ఇప్పుడు సమయం ఎంత అయింది?",
+                Plan("", listOf(PlanStep.OpenApp("com.google.android.deskclock"))),
+                emptyList(),
+                "done",
+            ),
+        )
+        assertFalse(
+            c.learn(
+                "ಇಂದು ದಿನಾಂಕ ಏನು?",
+                Plan("ಸರಿ.", listOf(PlanStep.OpenApp("com.google.android.deskclock"))),
+                emptyList(),
+                "done",
+            ),
+        )
+        assertFalse(
+            c.learn(
+                "ನನ್ನ ಆಪ್ ಓಪನ್ ಮಾಡು",
+                Plan("சரி.", listOf(PlanStep.OpenApp("com.example.app"))),
+                emptyList(),
+                "done",
+            ),
+        )
+        assertEquals(0, c.size)
     }
 }

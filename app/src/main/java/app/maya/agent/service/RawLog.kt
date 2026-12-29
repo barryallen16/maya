@@ -21,13 +21,17 @@ object RawLog {
     private val fileFmt = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US)
 
     @Volatile
+    var debugLoggingEnabled: Boolean = false
+
+    @Volatile
     private var logFile: File? = null
 
     @Volatile
     private var voiceDir: File? = null
 
-    fun init(context: Context) {
+    fun init(context: Context, debugEnabled: Boolean = false) {
         synchronized(lock) {
+            debugLoggingEnabled = debugEnabled
             logFile = File(context.filesDir, FILE_NAME)
             voiceDir = File(context.filesDir, VOICE_DIR_NAME).apply { mkdirs() }
         }
@@ -42,6 +46,7 @@ object RawLog {
     }
 
     fun saveVoiceAudio(label: String, wav: ByteArray): String? {
+        if (!debugLoggingEnabled) return null
         if (wav.isEmpty()) return null
         val dir = voiceDir ?: return null
         val safeLabel = label.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24).ifEmpty { "clip" }
@@ -60,6 +65,7 @@ object RawLog {
     }
 
     fun log(stage: String, detail: String) {
+        if (!debugLoggingEnabled) return
         val compact = detail.replace(Regex("[\\r\\n]+"), " | ")
         var offset = 0
         while (offset < compact.length || (offset == 0 && compact.isEmpty())) {

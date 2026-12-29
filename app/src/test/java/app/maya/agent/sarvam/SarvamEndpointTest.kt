@@ -81,8 +81,6 @@ class SarvamEndpointTest {
 
     @Test
     fun jsonModeRetryStaysOnTheMockWithThePlaceholderKey() {
-        // The planner's JSON-mode call retries without response_format on HTTP 400; a retry that
-        // escaped to the public API would spend real credits and send the saved key from a test run.
         SarvamEndpoint.configure("http://10.0.2.2:8787")
         val seen = mutableListOf<Request>()
         val http = OkHttpClient.Builder()

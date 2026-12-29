@@ -90,8 +90,8 @@ class FlowExecutorFactoryTest {
         val flowIds = capabilityFlowIds(capabilities)
         assertEquals(
             listOf(
-                "flow.incall.speaker", "flow.ytmusic.play", "flow.maps.route", "flow.tasks.check",
-                "flow.tasks.read", "flow.swiggy.cart", "flow.maps.navigation",
+                "flow.incall.speaker", "flow.ytmusic.play", "flow.maps.route",
+                "flow.swiggy.cart", "flow.maps.navigation",
                 "flow.connectivity.toggle", "flow.metro.ticket", "flow.whatsapp.media_send",
             ),
             wired.unresolved.map { it.v },
@@ -102,7 +102,7 @@ class FlowExecutorFactoryTest {
         }
         for (id in listOf(
             "flow.youtube.play", "flow.whatsapp.call", "flow.rapido.fares", "flow.rapido.book",
-            "flow.instagram.dm",
+            "flow.instagram.dm", "flow.tasks.read", "flow.tasks.check",
         )) {
             assertNotNull(wired.executors[ExecutorId(id)])
         }

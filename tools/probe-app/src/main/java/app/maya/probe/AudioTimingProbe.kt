@@ -10,7 +10,6 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.Build
 
-/** Audio latency probes: capture first buffer/audible sample, playback first head position. No audio saved. */
 internal object AudioTimingProbe {
 
     private const val CAPTURE_MAX_MS = 3000L
@@ -51,7 +50,6 @@ internal object AudioTimingProbe {
         else -> AudioAttributes.USAGE_MEDIA
     }
 
-    /** Applies the requested communication device on API 31+; returns whether it was applied. */
     private fun applyRoute(am: AudioManager, route: String): Boolean {
         if (route != "earpiece" && route != "speaker" && route != "bluetooth") return false
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false

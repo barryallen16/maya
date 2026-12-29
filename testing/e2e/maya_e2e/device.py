@@ -16,7 +16,6 @@ SERVICE_FULL = PKG + "/app.maya.agent.service.MayaService"
 LISTENER = PKG + "/app.maya.agent.service.MessageListener"
 RAW_LOG = "files/maya_raw.log"
 RAW_LOG_PREV = "files/maya_raw.prev.log"
-# A serial the harness must never touch (a physical phone that belongs to someone else).
 DENY_SERIALS = {s for s in os.environ.get("MAYA_E2E_DENY_SERIALS", "d49a4890").split(",") if s}
 
 
@@ -44,7 +43,6 @@ class Device:
         self.serial = serial
         self.adb_path = adb or tool("adb")
 
-    # ---- transport -------------------------------------------------------------------------
     def adb(self, *args, timeout=60, input_bytes=None, check=False):
         cmd = [self.adb_path, "-s", self.serial, *args]
         try:
@@ -68,7 +66,6 @@ class Device:
         out = self.adb("emu", *command.split(), timeout=timeout)
         return out.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n")
 
-    # ---- identity and safety ---------------------------------------------------------------
     def is_emulator(self):
         if self.serial.startswith("emulator-"):
             return True
@@ -104,7 +101,6 @@ class Device:
         except ValueError:
             return float(raw.split(".")[0] or 0)
 
-    # ---- apps and processes ----------------------------------------------------------------
     def installed(self, pkg):
         return f"package:{pkg}" in self.sh(f"pm list packages {pkg}").split()
 
@@ -154,7 +150,6 @@ class Device:
     def keyguard_showing(self):
         return bool(re.search(r"(isKeyguardShowing|mShowingLockscreen|showing)=true", self.sh("dumpsys window policy") or ""))
 
-    # ---- telephony (emulator modem) --------------------------------------------------------
     def gsm_calls(self):
         """Calls known to the emulator modem: [{'dir': 'outbound'|'inbound', 'number': ..., 'state': ...}]."""
         calls = []
@@ -172,7 +167,6 @@ class Device:
     def hang_up_all(self):
         for call in self.gsm_calls():
             self.emu(f"gsm cancel {call['number']}")
-        # ENDCALL ends a live call; with no call it would put the screen to sleep, so check first.
         for _ in range(3):
             if self.call_state() in (0, -1):
                 break
@@ -210,7 +204,6 @@ class Device:
                 return True
         return False
 
-    # ---- audio, torch, media ---------------------------------------------------------------
     def stream_volume(self, stream="STREAM_MUSIC"):
         out = self.sh("dumpsys audio")
         block = re.search(r"- " + stream + r":(.*?)(?:\n- STREAM_|\Z)", out, re.S)
@@ -288,7 +281,6 @@ class Device:
     def stub_clear(self, pkg):
         self.sh(f"content delete --uri content://{pkg}.stub.events/events")
 
-    # ---- clock -----------------------------------------------------------------------------
     def next_alarm_clock(self):
         """Next AlarmClockInfo (what the status bar shows): {'epoch_ms', 'local'} or None."""
         out = self.sh("dumpsys alarm")
@@ -329,7 +321,6 @@ class Device:
                           "ongoing": bool(flags and int(flags.group(1), 16) & 0x2)})
         return found
 
-    # ---- artifacts -------------------------------------------------------------------------
     def screenshot(self, path):
         out = self.adb("exec-out", "screencap", "-p", timeout=30)
         if out.returncode == 0 and out.stdout.startswith(b"\x89PNG"):
@@ -342,7 +333,6 @@ class Device:
         out = self.adb("logcat", "-d", "-v", "threadtime", "-T", f"{since_epoch:.3f}", *extra, timeout=60)
         return out.stdout.decode("utf-8", errors="replace")
 
-    # ---- Maya's raw log (files/maya_raw.log, debug builds through run-as) --------------------
     def raw_log_size(self):
         out = self.sh(f"run-as {PKG} stat -c %s {RAW_LOG} 2>/dev/null").strip()
         return int(out) if out.isdigit() else 0
@@ -365,7 +355,6 @@ class Device:
         self.sh("uiautomator dump /data/local/tmp/e2e_ui.xml >/dev/null 2>&1", timeout=40)
         return self.sh("cat /data/local/tmp/e2e_ui.xml", timeout=20)
 
-    # ---- input -----------------------------------------------------------------------------
     def key(self, code):
         self.sh(f"input keyevent {code}")
 

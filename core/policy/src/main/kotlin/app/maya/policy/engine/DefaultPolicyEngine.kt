@@ -26,7 +26,6 @@ import app.maya.contracts.Value
 import app.maya.policy.PolicyLines
 import app.maya.policy.registry.CapabilityRegistry
 
-/** Default PolicyEngine: §3.5 precedence rows in order, first match wins, plus §4.5 feasibility. */
 class DefaultPolicyEngine(private val registry: CapabilityRegistry) : PolicyEngine {
     override fun decide(
         r: Resolution,
@@ -35,27 +34,19 @@ class DefaultPolicyEngine(private val registry: CapabilityRegistry) : PolicyEngi
         d: DialogueState,
         env: DeviceEnv,
     ): Decision = when (r) {
-        // (1) The label is negated before the resolution is used.
         is Resolution.Resolved -> decideResolved(r.ri, g, env)
         is Resolution.Missing, is Resolution.NotFound, is Resolution.Ambiguous, is Resolution.NotInstalled ->
             decideUnresolved(r, u, env)
     }
 
     private fun decideResolved(ri: ResolvedIntent, g: Grounding?, env: DeviceEnv): Decision {
-        // (1) negated → Refuse(NEGATED)
         if (ri.label.negated) return Decision.Refuse(RefuseReason.NEGATED, PolicyLines.refuse(RefuseReason.NEGATED))
-        // (2) unknown intent → Refuse(NOT_A_CAPABILITY)
         val cap = registry.capabilityOrNull(ri.intent)
             ?: return Decision.Refuse(RefuseReason.NOT_A_CAPABILITY, PolicyLines.refuse(RefuseReason.NOT_A_CAPABILITY))
-        // (2) risk REFUSE or unknown intent → Refuse(MONEY|DESTRUCTIVE|SELF_DISABLE|NOT_A_CAPABILITY)
         refuseForRisk(cap, ri.intent)?.let { return it }
-        // (3) grounding violation → Refuse(UNGROUNDED)
         if (g is Grounding.Violation) return Decision.Refuse(RefuseReason.UNGROUNDED, PolicyLines.refuse(RefuseReason.UNGROUNDED))
-        // (4) unshipped / NotInstalled → Refuse(NOT_SHIPPED|NOT_INSTALLED)
         if (!registry.isShipped(ri.intent)) return Decision.Refuse(RefuseReason.NOT_SHIPPED, PolicyLines.refuse(RefuseReason.NOT_SHIPPED))
-        // (7) feasibility failure → Refuse(NEEDS_GRANT|NO_NETWORK|LOCKED|NOT_INSTALLED)
         feasibility(cap, ri, env)?.let { return it }
-        // (8) Proceed, confirm per riskRule on env.speakerOn
         val risk = confirmRisk(cap, env)
         val confirm = if (risk == Risk.CONFIRM_EACH) confirmSpec(cap, ri) else null
         return Decision.Proceed(ri, confirm)
@@ -69,12 +60,9 @@ class DefaultPolicyEngine(private val registry: CapabilityRegistry) : PolicyEngi
             is Resolution.NotInstalled -> r.label
             is Resolution.Resolved -> error("handled by decideResolved")
         }
-        // (2) unknown intent → Refuse(NOT_A_CAPABILITY)
         val cap = registry.capabilityOrNull(label.intent)
             ?: return Decision.Refuse(RefuseReason.NOT_A_CAPABILITY, PolicyLines.refuse(RefuseReason.NOT_A_CAPABILITY))
-        // (2) a REFUSE row never asks or clarifies.
         refuseForRisk(cap, label.intent)?.let { return it }
-        // (4) an unshipped capability refuses rather than asking.
         if (!registry.isShipped(label.intent)) {
             return Decision.Refuse(RefuseReason.NOT_SHIPPED, PolicyLines.refuse(RefuseReason.NOT_SHIPPED))
         }
@@ -88,7 +76,6 @@ class DefaultPolicyEngine(private val registry: CapabilityRegistry) : PolicyEngi
                 )
                 Decision.Ask(r.slot, line, expectedFor(r.slot))
             }
-            // (6) Ambiguous → Clarify (≤ 3 candidates)
             is Resolution.Ambiguous -> {
                 val candidates = r.candidates.sortedByDescending { it.score }.take(3)
                 val line = LineSpec(
@@ -105,7 +92,6 @@ class DefaultPolicyEngine(private val registry: CapabilityRegistry) : PolicyEngi
         }
     }
 
-    /** Row 2: REFUSE capabilities map to their refusal reason. */
     private fun refuseForRisk(cap: Capability, intent: IntentId): Decision.Refuse? {
         val refused = when (val rule = cap.riskRule) {
             is RiskRule.Always -> rule.risk == Risk.REFUSE
@@ -120,7 +106,6 @@ class DefaultPolicyEngine(private val registry: CapabilityRegistry) : PolicyEngi
         return Decision.Refuse(reason, PolicyLines.refuse(reason))
     }
 
-    /** §4.5 feasibility in order: shipped → installed → grants → network → unlock → location. */
     private fun feasibility(cap: Capability, ri: ResolvedIntent, env: DeviceEnv): Decision.Refuse? {
         if (!registry.isShipped(ri.intent)) return Decision.Refuse(RefuseReason.NOT_SHIPPED, PolicyLines.refuse(RefuseReason.NOT_SHIPPED))
         val app = (ri.args[Slot.APP]?.value as? Value.App)?.ref
@@ -143,13 +128,11 @@ class DefaultPolicyEngine(private val registry: CapabilityRegistry) : PolicyEngi
         return null
     }
 
-    /** Confirm risk per capability rule on `env.speakerOn`; WhenSpeakerOn resolves both arms. */
     private fun confirmRisk(cap: Capability, env: DeviceEnv): Risk = when (val rule = cap.riskRule) {
         is RiskRule.Always -> rule.risk
         is RiskRule.WhenSpeakerOn -> if (env.speakerOn) rule.onSpeaker else rule.base
     }
 
-    /** §4.5 ConfirmSpec: reads back the args and the policy defaults, per target. */
     private fun confirmSpec(cap: Capability, ri: ResolvedIntent): ConfirmSpec {
         val readBack = ri.args.keys.toList() + cap.policyDefaults.keys.filter { it !in ri.args }
         val card = ConfirmCard(
@@ -174,10 +157,6 @@ class DefaultPolicyEngine(private val registry: CapabilityRegistry) : PolicyEngi
         return (ri.args[Slot.NUMBER]?.value as? Value.Number)?.n?.e164
     }
 
-    /**
-     * PRIV-5: the card shows a real app display name, never an internal IntentId name. The resolved
-     * app label wins; a message channel names its app; the rest come from the capability's app.
-     */
     private fun appDisplayName(ri: ResolvedIntent): String {
         (ri.args[Slot.APP]?.value as? Value.App)?.ref?.label?.let { return it }
         (ri.args[Slot.CHANNEL]?.value as? Value.Channel)?.let { return channelApp(it.c) }
@@ -216,7 +195,6 @@ class DefaultPolicyEngine(private val registry: CapabilityRegistry) : PolicyEngi
     }
 
     companion object {
-        /** Confirmation window for a CONFIRM_EACH capability. Base design §6.3. */
         const val CONFIRM_WINDOW_MS = 8000
     }
 }

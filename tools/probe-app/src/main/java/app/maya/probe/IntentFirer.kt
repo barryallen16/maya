@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 
-/** Intent probes: fire alarm/activity intents and query what resolves them (component names only). */
 internal object IntentFirer {
 
     private fun buildIntent(

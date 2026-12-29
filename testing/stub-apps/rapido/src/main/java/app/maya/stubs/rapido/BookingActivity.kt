@@ -15,11 +15,6 @@ import app.maya.stubs.core.StubActivity
 import app.maya.stubs.core.Ui
 import com.rapido.passenger.R
 
-/**
- * The ride after "Book": "Looking for captains…", then after about two seconds the captain with
- * the ride PIN (Rapido uses one static PIN), vehicle number, model and ETA, or "No captains
- * available" with "Try again". "Cancel Ride" asks for a reason first. Nothing is booked anywhere.
- */
 class BookingActivity : StubActivity() {
     private val refresh: () -> Unit = { render() }
 
@@ -78,7 +73,6 @@ class BookingActivity : StubActivity() {
                 line("${b.quote.vehicle.label} · ${b.quote.fareText} · ${b.payment.label}", 14f, id = R.id.booking_detail, color = Color.DKGRAY)
                 body.addView(Ui.rowLayout(this).apply {
                     addView(Ui.iconButton(this@BookingActivity, android.R.drawable.ic_menu_call, "Call", R.id.call_captain) { record("call_captain", "name" to c.name) })
-                    // The chat button has no label in this build, as some real icons do.
                     addView(Ui.iconButton(this@BookingActivity, android.R.drawable.sym_action_chat, null, R.id.message_captain) { record("message_captain", "name" to c.name) })
                     addView(Ui.iconButton(this@BookingActivity, android.R.drawable.ic_menu_share, "Share ride details", R.id.share_ride) { record("share_ride") })
                     addView(Ui.iconButton(this@BookingActivity, android.R.drawable.ic_dialog_alert, "Safety", R.id.safety) { record("safety") })
@@ -100,7 +94,6 @@ class BookingActivity : StubActivity() {
         setContentView(root)
     }
 
-    /** "Why do you want to cancel?": a reason, then "Cancel Ride", or "Don't cancel". */
     private fun askCancel(stage: String) {
         record("cancel_opened", "stage" to stage)
         val d = sheet(this)

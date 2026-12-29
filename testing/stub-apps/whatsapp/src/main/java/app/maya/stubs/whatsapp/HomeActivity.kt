@@ -13,11 +13,6 @@ import app.maya.stubs.core.Ui
 import app.maya.stubs.core.WhatsAppLinks
 import com.whatsapp.R
 
-/**
- * The chat list (launcher screen). Rows come from the phonebook, so the screen agent can open a
- * chat by name the way it does in the real app. With a pending text (a link with no number) the
- * list acts as WhatsApp's "Send to" picker.
- */
 class HomeActivity : StubActivity() {
     private var pendingText: String? = null
     private lateinit var list: LinearLayout

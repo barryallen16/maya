@@ -41,11 +41,14 @@ class PhrasesTest {
             "Done" to "முடிஞ்சிடுச்சு.",
             "Playback did not start" to "Play ஆகல, திரும்ப சொல்லுங்க.",
             "ஏதோ ஒன்னு" to "ஏதோ ஒன்னு",
+            "Chennai One-ൽ ഇത് പൂർത്തിയാക്കാൻ കഴിഞ്ഞില്ല." to "Chennai One-ൽ ഇത് പൂർത്തിയാക്കാൻ കഴിഞ്ഞില്ല.",
+            "रापिडो में यह पूरा नहीं हो पाया।" to "रापिडो में यह पूरा नहीं हो पाया।",
+            "చెన్నై వన్ లో ఇది పూర్తి కాలేదు." to "చెన్నై వన్ లో ఇది పూర్తి కాలేదు.",
+            "ಚೆನ್ನೈ ಒನ್ ನಲ್ಲಿ ಇದು ಪೂರ್ಣವಾಗಲಿಲ್ಲ." to "ಚೆನ್ನೈ ಒನ್ ನಲ್ಲಿ ಇದು ಪೂರ್ಣವಾಗಲಿಲ್ಲ.",
             "Wi-Fi turned on" to "Wi-Fi turned on, முடிஞ்சிடுச்சு.",
         )
         for ((summary, expected) in cases) {
             assertEquals(summary, expected, Phrases.tamilOutcome(summary))
-            // Tamil speakers hear the line exactly as written.
             assertEquals(Spoken(expected), Phrases.say(expected, tamil))
         }
         assertEquals("முடிஞ்சிடுச்சு.", Phrases.tamilOutcome("  Done  "))
@@ -93,7 +96,6 @@ class PhrasesTest {
         assertEquals("Jaya: $body. Shall I send it?", Phrases.say(ta, english).plain())
         assertEquals("Jaya को, $body, भेजूँ?", Phrases.say(ta, hindi).plain())
         val other = Phrases.say(ta, bengali)
-        // Only Maya's own question is translated; the name and the message are never sent to Mayura.
         val translated = other.parts.filterIsInstance<SpokenPart.Translate>()
         assertEquals(listOf("Shall I send it?"), translated.map { it.text })
         assertTrue(other.parts.filterIsInstance<SpokenPart.Text>().joinToString("") { it.text }.contains(body))
@@ -136,14 +138,12 @@ class PhrasesTest {
 
     @Test
     fun everyTamilLineTheServiceSpeaksIsKnown() {
-        // Literal Tamil lines in the service and core replies must have written English and Hindi.
         val sources = listOf(
             "src/main/java/app/maya/agent/service/MayaService.kt",
             "src/main/java/app/maya/agent/core/CallControl.kt",
             "src/main/java/app/maya/agent/core/PlanCache.kt",
             "src/main/java/app/maya/agent/core/PersonalFacts.kt",
         )
-        // Built from parts whose shapes sendCardPreviewKeepsTheBody covers.
         val composed = setOf("\$recipient-க்கு: \$body\$sep\$choices")
         val literal = Regex("\"((?:[^\"\\\\]|\\\\.)*)\"")
         val unknown = mutableListOf<String>()
@@ -156,7 +156,6 @@ class PhrasesTest {
                     val text = m.groupValues[1]
                     if (!hasTamilScript(text) || text.contains("|")) continue
                     if (text == "அக்கா" || text in composed) continue
-                    // Fill string templates with a sample value.
                     val sample = text.replace(Regex("\\$\\{[^}]*\\}|\\$[A-Za-z]+"), "Jaya")
                     val spoken = Phrases.say(sample, hindi)
                     if (spoken.needsTranslation || hasTamilScript(spoken.plain())) unknown += "$path: $text"

@@ -7,36 +7,17 @@ import app.maya.contracts.LineArg
 import app.maya.contracts.LineSpec
 import app.maya.contracts.PhraseId
 
-/** One rendered row: the spoken form, the on-screen form and the TTS locale. Base design §6.2. */
 data class RenderedPhrase(val tts: String, val display: String, val ttsLang: String)
 
-/** One phrase row as stored in `resources/phrases/{ta,en,hi}.json`. Base design §6.2. */
 data class PhraseEntry(val id: String, val lang: Lang, val tts: String, val display: String, val ttsLang: String)
 
-/** One phrase id's declared argument types in `phrases/ids.json`. Base design §3.3, §6.2. */
 data class PhraseArgs(val id: String, val args: List<String>, val owner: String)
 
-/**
- * Renders every [LineSpec] into [RenderedPhrase]. Base design §6.2 (PhraseTable).
- *
- * The table is the sole place that turns a phrase id into text, so no literal reaches
- * `Speaker` or `OverlayPort` outside this module (lint `speaker_literal_guard`). Entries are
- * loaded from `phrases/{ta,en,hi}.json` on the classpath; the reply language is the caller's
- * turn [lang], never the device locale.
- *
- * Placeholder syntax: the design text names the entry shape but not the placeholder grammar, so
- * this table uses `{name}` keyed by the key the caller passes in [LineSpec.args] (`{slot}`,
- * `{n}`, `{name}`, `{grant}`). The registry row's argument list is the set of *types* a phrase
- * accepts, in order; [render] validates the supplied values against those declared types (so
- * `POLICY_CLARIFY_CHOICE` takes one `Name` and one `Num`). A wrong type, a missing argument or
- * an undeclared key throws [IllegalArgumentException] with `<id>: <arg>: <reason>`.
- */
 class PhraseTable internal constructor(
     private val rows: Map<Pair<String, Lang>, PhraseEntry>,
     private val registry: Map<String, PhraseArgs>,
 ) {
 
-    /** Renders [spec] in turn language [lang]. Base design §6.2: reply language = turn language. */
     fun render(spec: LineSpec, lang: Lang): RenderedPhrase {
         val id = spec.id.v
         val declared = registry[id]
@@ -65,16 +46,13 @@ class PhraseTable internal constructor(
         )
     }
 
-    /** Missing `(id, lang)` rows across the registry ids; empty means complete. Base design §6.2. */
     fun checkComplete(): List<String> =
         registry.keys.sorted().flatMap { id ->
             Lang.entries.filter { lang -> rows[id to lang] == null }.map { lang -> "$id: ${lang.name}" }
         }
 
-    /** Phrase ids loaded from the resources, in sorted order. */
     fun ids(): List<String> = rows.keys.map { it.first }.toSortedSet().toList()
 
-    /** The registry ids that have no row in [lang]. */
     fun missingIn(lang: Lang): List<String> =
         registry.keys.filter { id -> rows[id to lang] == null }.sorted()
 
@@ -115,7 +93,6 @@ class PhraseTable internal constructor(
     companion object {
         private val LANGS = listOf(Lang.TA, Lang.EN, Lang.HI)
 
-        /** Loads the table from the classpath phrase resources and `phrases/ids.json`. */
         fun load(): PhraseTable {
             val rows = HashMap<Pair<String, Lang>, PhraseEntry>()
             for (lang in LANGS) {
@@ -127,7 +104,6 @@ class PhraseTable internal constructor(
             return PhraseTable(rows, loadRegistry())
         }
 
-        /** Parses one `phrases/<lang>.json` document. Base design §6.2. */
         fun parse(lang: Lang, document: String): List<PhraseEntry> {
             val root = Json.parse(document)
             require(root is JsonValue.Arr) { "phrases/${lang.name.lowercase()}.json must be a JSON array" }

@@ -6,13 +6,14 @@ import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import arch_android_guard  # noqa: E402
-import arch_version_label_guard  # noqa: E402
-import deps_guard  # noqa: E402
-import pii_guard  # noqa: E402
-import priv1_guard  # noqa: E402
-import size_guard  # noqa: E402
-import speaker_literal_guard  # noqa: E402
+import arch_android_guard
+import arch_version_label_guard
+import comments_guard
+import deps_guard
+import pii_guard
+import priv1_guard
+import size_guard
+import speaker_literal_guard
 
 
 def write(base, rel, text):
@@ -155,6 +156,22 @@ class SpeakerLiteralGuardTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as base:
             write(base, "core/flow/A.kt", "speaker.say(PhraseId.ASK_CONFIRM)\nval text = \"hi\"\n")
             self.assertEqual([], speaker_literal_guard.findings(base))
+
+
+class CommentsGuardTest(unittest.TestCase):
+    def test_kotlin_and_python_comments_fail(self):
+        with tempfile.TemporaryDirectory() as base:
+            write(base, "core/foo/A.kt", "val x = 1 // nope\n")
+            write(base, "core/foo/B.kt", "/* block */\nval y = 2\n")
+            write(base, "tools/foo/a.py", "x = 1 # nope\n")
+            found = comments_guard.findings(base)
+            self.assertEqual(3, len(found))
+
+    def test_strings_urls_and_shebangs_pass(self):
+        with tempfile.TemporaryDirectory() as base:
+            write(base, "core/foo/A.kt", 'val url = "https://example.com//x"\nval raw = """/* ok */ // ok"""\n')
+            write(base, "tools/foo/a.py", '#!/usr/bin/env python3\nurl = "https://example.com/#x"\n')
+            self.assertEqual([], comments_guard.findings(base))
 
 
 if __name__ == "__main__":

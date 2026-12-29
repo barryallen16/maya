@@ -5,7 +5,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The Chennai One stub's stations, CMRL fares and Journey Planner routes. */
 class TransitCatalogTest {
     private fun s(name: String) = MetroCatalog.byName(name)!!
 
@@ -29,7 +28,6 @@ class TransitCatalogTest {
         assertEquals(MetroCatalog.AIRPORT, MetroCatalog.search("airport").first().name)
         assertEquals(MetroCatalog.STATIONS, MetroCatalog.search(" "))
         assertEquals(s("Guindy"), MetroCatalog.strongMatch("guindy"))
-        // A loose word match (T Nagar ~ Anna Nagar Tower) is not a station the user named.
         assertNull(MetroCatalog.strongMatch("T Nagar"))
     }
 

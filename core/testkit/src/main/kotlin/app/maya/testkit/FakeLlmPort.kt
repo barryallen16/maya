@@ -6,7 +6,6 @@ import app.maya.contracts.LlmResult
 import app.maya.contracts.TurnCtx
 import app.maya.contracts.VisionRequest
 
-/** Records LLM requests and returns queued results in order, else the scripted defaults. */
 class FakeLlmPort(
     var defaultChat: LlmResult = LlmResult.Ok("{}", 0),
     var defaultVision: LlmResult = LlmResult.Ok("{}", 0),

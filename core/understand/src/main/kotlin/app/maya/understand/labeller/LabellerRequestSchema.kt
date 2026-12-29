@@ -6,12 +6,7 @@ import app.maya.contracts.JsonValue
 import app.maya.contracts.Slot
 import app.maya.contracts.canonical
 
-/**
- * The strict `json_schema` of base design §4.3 for the labeller response, built from the generated
- * closed registries ([IntentId], [Slot]) so the schema and the parser cannot drift.
- */
 object LabellerResponseSchema {
-    /** Schema text sent as `LlmRequest.schemaJson`; strict object, closed intent enum, fixed spans. */
     val text: String = JsonValue.obj(
         "name" to JsonValue.str("label_command"),
         "strict" to JsonValue.bool(true),
@@ -56,7 +51,6 @@ object LabellerResponseSchema {
         ),
     ).canonical()
 
-    /** Closed `spans` object: one `[start,end]` pair per generated [Slot], no extra keys. */
     private fun spanSchema(): JsonValue.Obj {
         val properties = LinkedHashMap<String, JsonValue>()
         for (slot in Slot.entries) {

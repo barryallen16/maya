@@ -2,13 +2,6 @@ package app.maya.buildlogic.codegen
 
 import java.io.File
 
-/**
- * Deterministic generator for the closed contract enums in `:core:contracts`.
- *
- * Sources of truth: `policy/intents.json` (`IntentId` and `Slot`) and
- * `policy/settings_pages.json` (`SettingsPage`). Generated files carry no timestamps,
- * preserve registry order, and reject unknown slot references and unknown settings page ids.
- */
 object ContractCodegen {
     const val GENERATED_PACKAGE = "app.maya.contracts"
 
@@ -16,7 +9,6 @@ object ContractCodegen {
     private val risks = setOf("NONE", "CONFIRM_EACH", "REFUSE")
     private val tiers = setOf("A", "B", "C")
 
-    // Closed SettingsPage values from base design §3.3.
     private val knownSettingsPages = linkedSetOf(
         "BATTERY_SAVER",
         "LOCATION",
@@ -32,7 +24,6 @@ object ContractCodegen {
         "ACCESSIBILITY",
     )
 
-    /** Returns generated source paths (relative to the generated source root) mapped to file contents. */
     fun generate(intentsJson: String, settingsPagesJson: String): Map<String, String> {
         val intentsRoot = parseRoot(intentsJson, "policy/intents.json")
         val slots = parseSlots(intentsRoot)
@@ -61,11 +52,6 @@ object ContractCodegen {
         )
     }
 
-    /**
-     * Writes generated sources, skipping files whose bytes already match (idempotent).
-     * When a generated enum file already exists, ids present in the previous file must remain
-     * (append-only registry check), otherwise generation fails.
-     */
     fun write(outputDir: File, files: Map<String, String>): List<File> {
         outputDir.mkdirs()
         val written = ArrayList<File>()

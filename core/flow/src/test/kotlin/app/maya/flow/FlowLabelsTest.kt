@@ -6,7 +6,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Flow phrase arguments are human-facing words, never raw identifiers or enum names. */
 class FlowLabelsTest {
     @Test
     fun humanizeTurnsIdsIntoSentencesWithoutUnderscores() {

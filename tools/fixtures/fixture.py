@@ -17,9 +17,9 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import normalise  # noqa: E402
-import redact  # noqa: E402
-import snapshot as snapshot_mod  # noqa: E402
+import normalise
+import redact
+import snapshot as snapshot_mod
 
 
 def redact_snapshot(snap, mapping=None):

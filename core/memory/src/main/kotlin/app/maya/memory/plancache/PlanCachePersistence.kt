@@ -9,13 +9,11 @@ import app.maya.contracts.canonical
 import app.maya.memory.ContentHash
 import app.maya.text.Placeholder
 
-/** A template item in a cached surface template: a literal token or a typed placeholder. */
 internal sealed interface TemplateItem {
     data class Literal(val text: String) : TemplateItem
     data class Placeholder(val index: Int) : TemplateItem
 }
 
-/** One persisted plan template; matches the `{intent, slotPlaceholders, contentMode}` value in §7. */
 internal data class CachedPlan(
     val template: String,
     val intent: IntentId,
@@ -23,24 +21,16 @@ internal data class CachedPlan(
     val contentMode: ContentMode,
 )
 
-/**
- * Persistence for [PlanCache]. Base design §7 ("content-hash file key").
- * The blob lives under `plancache.<contentHash>` and `plancache.index` points at it, so the file
- * key is a content hash and the previous blob is deleted on write. Entries carry only the template,
- * intent, placeholder kinds and content mode — never a name, number or body (PRIV-1).
- */
 internal object PlanCacheStore {
     private const val KEY_PREFIX = "plancache."
     private const val INDEX_KEY = "plancache.index"
 
-    /** Reads all entries, or an empty list when absent or malformed. */
     fun load(store: KeyValueStore): List<CachedPlan> {
         val hash = store.get(INDEX_KEY) ?: return emptyList()
         val blob = store.get(KEY_PREFIX + hash) ?: return emptyList()
         return parse(blob)
     }
 
-    /** Writes [entries] under their content-hash key and drops the previous blob when different. */
     fun save(store: KeyValueStore, entries: List<CachedPlan>) {
         val blob = encode(entries)
         val key = ContentHash.hex(blob)
@@ -50,7 +40,6 @@ internal object PlanCacheStore {
         store.put(INDEX_KEY, key)
     }
 
-    /** Encodes [entries] as canonical JSON. */
     fun encode(entries: List<CachedPlan>): String {
         val array = JsonValue.Arr(
             entries.map { entry ->
@@ -69,7 +58,6 @@ internal object PlanCacheStore {
         return array.canonical()
     }
 
-    /** Parses a blob written by [encode]; malformed content is discarded rather than throwing. */
     fun parse(blob: String): List<CachedPlan> {
         val tree = try {
             Json.parse(blob)
@@ -94,9 +82,7 @@ internal object PlanCacheStore {
         return CachedPlan(template, intent, placeholders, contentMode)
     }
 
-    /** The KV key holding the blob for [hash], for tests and inspection. */
     fun blobKey(hash: String): String = KEY_PREFIX + hash
 
-    /** The index KV key. */
     fun indexKey(): String = INDEX_KEY
 }

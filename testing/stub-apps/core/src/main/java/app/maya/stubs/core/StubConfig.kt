@@ -6,15 +6,9 @@ import android.content.Intent
 import android.os.Build
 import java.util.Locale
 
-/**
- * One test switch: its [name] and allowed [values], the first being the default. A [numeric]
- * switch takes a whole number of at least 0 instead (for example a delay in milliseconds), with
- * [numericDefault] when unset.
- */
 data class Switch(val name: String, val values: List<String> = ON_OFF, val numeric: Boolean = false, val numericDefault: Long = 0) {
     val default: String get() = if (numeric) numericDefault.toString() else values.first()
 
-    /** The stored form of [raw], or null when it is not allowed. "true", "1" and "yes" mean "on". */
     fun normalize(raw: String): String? {
         val v = raw.trim().lowercase(Locale.ROOT)
         if (numeric) return v.toLongOrNull()?.takeIf { it >= 0 }?.toString()
@@ -33,10 +27,6 @@ data class Switch(val name: String, val values: List<String> = ON_OFF, val numer
     }
 }
 
-/**
- * The switches and one-shot actions a stub accepts, and the parsing rules for a config broadcast,
- * free of Android classes so they are unit tested. `reset` clears every switch first.
- */
 class ConfigSpec(val switches: List<Switch>, val actions: Set<String> = emptySet()) {
     data class Update(val set: Map<String, String>, val reset: Boolean, val actions: List<String>, val errors: List<String>)
 
@@ -44,7 +34,6 @@ class ConfigSpec(val switches: List<Switch>, val actions: Set<String> = emptySet
 
     fun switch(name: String): Switch? = byName[name]
 
-    /** Parses broadcast extras; the update applies nothing when [Update.errors] is not empty. */
     fun parse(extras: Map<String, Any?>): Update {
         val set = LinkedHashMap<String, String>()
         val actionsRun = ArrayList<String>()
@@ -69,7 +58,6 @@ class ConfigSpec(val switches: List<Switch>, val actions: Set<String> = emptySet
         return Update(set, reset, actionsRun, errors)
     }
 
-    /** The switches that differ from their defaults, in declaration order. */
     fun nonDefault(stored: Map<String, String>): Map<String, String> =
         switches.mapNotNull { sw -> stored[sw.name]?.takeIf { it != sw.default }?.let { sw.name to it } }.toMap(LinkedHashMap())
 
@@ -78,10 +66,6 @@ class ConfigSpec(val switches: List<Switch>, val actions: Set<String> = emptySet
     }
 }
 
-/**
- * Test switches, stored per app until a `reset`, so they survive `am force-stop`. Screens read
- * them when they open. Set them with the app's [ConfigReceiver]; see the README.
- */
 object StubConfig {
     private const val PREFS = "stub-config"
 
@@ -96,7 +80,6 @@ object StubConfig {
     fun stored(context: Context): Map<String, String> =
         prefs(context).all.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
 
-    /** Writes synchronously, so a force-stop right after the broadcast keeps the values. */
     fun apply(context: Context, update: ConfigSpec.Update) {
         val edit = prefs(context).edit()
         if (update.reset) edit.clear()
@@ -105,21 +88,9 @@ object StubConfig {
     }
 }
 
-/**
- * Receives `<package>.stub.CONFIG`. The manifest entry requires android.permission.DUMP, which
- * only the shell and the system hold, and it acts only on an emulator:
- *
- *   adb shell am broadcast -a com.rapido.passenger.stub.CONFIG -p com.rapido.passenger \
- *       --include-stopped-packages --es promo on --es surge on
- *
- * The reply is `result=1` and the switches that differ from their defaults as JSON, or
- * `result=2` and the reason when nothing was applied. Each applied broadcast is also recorded
- * as a `config` event.
- */
 abstract class ConfigReceiver : BroadcastReceiver() {
     abstract val spec: ConfigSpec
 
-    /** Runs a one-shot action such as `mark_paid` and returns a short outcome for the reply. */
     protected open fun runAction(context: Context, action: String): String = "unsupported"
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -150,7 +121,6 @@ abstract class ConfigReceiver : BroadcastReceiver() {
     }
 }
 
-/** True only on the Android emulator, so test switches never act on a real phone. */
 object Emulator {
     fun isEmulator(): Boolean = looksLikeEmulator(Build.HARDWARE, Build.PRODUCT, Build.FINGERPRINT, Build.MODEL)
 

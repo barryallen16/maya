@@ -17,11 +17,6 @@ import app.maya.contracts.Value
 import app.maya.orchestrator.router.NoUiExecutor
 import app.maya.orchestrator.router.NoUiResult
 
-/**
- * `noui.media` leg for base design §5.6: `TORCH` on the back flash through `CameraManager`.
- * An unavailable camera, a missing `DIRECTION` or a failed `setTorchMode` is an honest failure,
- * never a spoken success; volume and transport are not implemented here and fail honestly.
- */
 class MediaExecutor(private val context: Context) : NoUiExecutor {
     override val id: ExecutorId = ExecutorId(MEDIA_ID)
 
@@ -41,12 +36,10 @@ class MediaExecutor(private val context: Context) : NoUiExecutor {
             manager.setTorchMode(cameraId, on)
             verified(NoUiEvidence.TORCH, LineSpec(if (on) NoUiLines.TORCH_ON else NoUiLines.TORCH_OFF))
         } catch (e: Exception) {
-            // An in-use camera or a busy torch throws; an honest failure beats a false success.
             failed(FailReason.EXCEPTION, "the torch did not switch")
         }
     }
 
-    /** The id of the back camera whose flash exists, else any flash camera; null when none. */
     private fun torchCameraId(): String? {
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return null
         return try {
@@ -63,13 +56,8 @@ class MediaExecutor(private val context: Context) : NoUiExecutor {
     }
 }
 
-/** `noui.media` rule id named by `policy/capabilities.json`. */
 internal const val MEDIA_ID = "noui.media"
 
-/**
- * Torch direction from `Slot.DIRECTION`: the resolver keeps the spoken on/off word as
- * `Value.Text`; `Value.Flag` is honoured when a caller supplies one. Null when unrecognised.
- */
 internal fun torchOn(ri: ResolvedIntent): Boolean? = when (val v = ri.args[Slot.DIRECTION]?.value) {
     is Value.Flag -> v.b
     is Value.Text -> when (v.s.lowercase()) {

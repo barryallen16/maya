@@ -11,7 +11,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** U1–U4 device acceptance of base design §11.2: "awaaz kam karo", PAGE values, reads never send. */
 class DeviceRulesTest {
     private fun labels(text: String, lang: Lang = Lang.EN): List<LabelledIntent> =
         RuleTestSupport.labels(text, lang)

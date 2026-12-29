@@ -32,15 +32,14 @@ internal fun MayaService.readTrustedContacts(): Set<String> {
         .toSet()
 }
 
-/**
- * Words the speech recogniser should expect: app names, then the people this user actually
- * calls or messages through Maya, starred contacts and trusted contacts (names only, emoji
- * removed). Sarvam accepts up to 50.
- */
 internal fun MayaService.buildSttKeyterms(savedContacts: Set<String>): List<String> {
-    val people = recentPeople() +
-        loadContacts().filter { it.starred }.map { it.name } +
-        savedContacts
+    val contacts = loadContacts()
+    val starred = contacts.filter { it.starred }.map { it.name }
+    val frequent = contacts
+        .filter { !it.starred && it.timesContacted > 0 }
+        .sortedByDescending { it.timesContacted }
+        .map { it.name }
+    val people = recentPeople() + starred + savedContacts + frequent
     val names = people.map { spokenName(it) }.filter { it.length in 2..40 }
     return (STT_KEYTERMS + names).distinctBy { it.lowercase() }.take(50)
 }
@@ -50,7 +49,6 @@ internal fun MayaService.recentPeople(): List<String> {
     return raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
 }
 
-/** Remembers who the user called or messaged, most recent first, to help the recogniser next time. */
 internal fun MayaService.rememberPerson(name: String) {
     val clean = spokenName(name)
     if (clean.none { it.isLetter() }) return
@@ -59,7 +57,6 @@ internal fun MayaService.rememberPerson(name: String) {
         .putString(KEY_RECENT_PEOPLE, list.joinToString("\n")).apply()
 }
 
-/** Contact names for matching misheard names in the command; cached for a minute. */
 internal fun MayaService.readDeviceContacts(): List<String> {
     if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
         return emptyList()
@@ -93,7 +90,6 @@ internal fun MayaService.readDeviceContacts(): List<String> {
     return list
 }
 
-/** The phonetic index over trusted and device contacts, rebuilt only when either list changes. */
 internal fun MayaService.readContactIndex(savedContacts: Set<String>, deviceContacts: List<String>): ContactMatcher.ContactIndex {
     val savedKey = savedContacts.sortedBy { it.lowercase() }.joinToString("|")
     val existing = cachedContactIndex
@@ -117,10 +113,8 @@ internal fun MayaService.writeMemory(name: String, text: String) {
     runCatching { File(filesDir, name).writeText(text) }.onFailure { RawLog.log("memory", "write_failed type=${it.javaClass.simpleName}") }
 }
 
-/** Plans learned under other facts may carry an old place, so they are not replayed. */
 internal fun MayaService.memoryContext(): String = synchronized(personalFacts) { personalFacts.fingerprint() }
 
-/** Remembers or forgets a fact the user taught by voice and says so. */
 internal fun MayaService.runFactCommand(cmd: FactCommand, client: SarvamClient, apiKey: String, overlayCtrl: OverlayController?): LoopResult {
     if (cmd is FactCommand.ForgetAll && !askYesNo("எல்லாத்தையும் மறக்கட்டுமா?", client, apiKey, overlayCtrl)) {
         speakBlocking(apiKey, "சரி, cancel பண்ணிட்டேன்.", cacheKey = "cancelled")
@@ -135,13 +129,10 @@ internal fun MayaService.runFactCommand(cmd: FactCommand, client: SarvamClient, 
     return LoopResult("done", if (changed) 1 else 0, if (changed) "Remembered" else "Nothing saved")
 }
 
-/** Contacts with phone numbers, cached for a few minutes. */
 internal fun MayaService.loadContacts(): List<ContactEntry> {
     contactsCache?.let { (at, list) -> if (System.currentTimeMillis() - at < CONTACTS_TTL_MS) return list }
     if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return emptyList()
     val start = System.currentTimeMillis()
-    // One row per number per account (Google, WhatsApp, ...). Merge rows of the same number and
-    // remember whether WhatsApp also has it: that is the number the person really uses.
     val merged = LinkedHashMap<String, ContactEntry>()
     runCatching {
         val phone = ContactsContract.CommonDataKinds.Phone::class.java.simpleName
@@ -204,12 +195,16 @@ internal fun MayaService.executeDirect(
     val resolveStart = System.currentTimeMillis()
     val resolution = ContactResolver.resolve(cmd.name, contacts)
     RawLog.log("direct", "call nameChars=${cmd.name.length} result=${describeResolution(resolution)} ms=${System.currentTimeMillis() - resolveStart}")
-    if (resolution !is ContactResolution.Found) {
-        // Not a known contact: let the planner (which can ask) handle it.
+    if (resolution is ContactResolution.NotFound) {
         return null
     }
-    if (cmd.whatsapp) return null // WhatsApp calls go through the planner and screen agent
-    val chosen = pickContactByVoice(resolution, client, apiKey, overlayCtrl) { m ->
+    if (cmd.whatsapp) return null
+    val candidates = when (resolution) {
+        is ContactResolution.Found -> listOf(resolution.match) + resolution.alternatives
+        is ContactResolution.Ambiguous -> resolution.candidates
+        is ContactResolution.NotFound -> return null
+    }
+    val chosen = pickContactByVoice(candidates, client, apiKey, overlayCtrl) { m ->
         "${spokenName(m.contact.name)}-க்கு call பண்ணட்டுமா?"
     }
     if (chosen == null) {
@@ -222,29 +217,24 @@ internal fun MayaService.executeDirect(
 
 internal fun MayaService.describeResolution(r: ContactResolution): String = when (r) {
     is ContactResolution.NotFound -> "none"
-    // Scores only: contact names are personal data and stay out of the logs.
+    is ContactResolution.Ambiguous -> "ambiguous:" + r.candidates.joinToString(",") { "%.2f".format(it.score) }
     is ContactResolution.Found -> (listOf(r.match) + r.alternatives).joinToString(",") { "%.2f".format(it.score) }
 }
 
-/** Offers the best match, then the next ones, until the user says yes to one or no to all. */
 internal fun MayaService.pickContactByVoice(
-    resolution: ContactResolution.Found,
+    candidates: List<ContactMatch>,
     client: SarvamClient,
     apiKey: String,
     overlayCtrl: OverlayController?,
     question: (ContactMatch) -> String,
 ): ContactMatch? {
-    for (candidate in listOf(resolution.match) + resolution.alternatives) {
+    for (candidate in candidates) {
         if (stopped.get()) return null
         if (askYesNo(question(candidate), client, apiKey, overlayCtrl)) return candidate
     }
     return null
 }
 
-/**
- * One structured line per action Maya takes, or would take in a dry run, so the device test
- * suite can check what really happened. Names and texts are hashed, never written out.
- */
 internal fun MayaService.verify(action: String, vararg fields: Pair<String, Any?>) {
     val detail = fields.joinToString(" ") { (k, v) -> "$k=$v" }
     RawLog.log("verify", "action=$action dry=$debugDryRun $detail".trim())
@@ -255,7 +245,6 @@ internal fun MayaService.tag(text: String): String {
     return digest.joinToString("") { "%02x".format(it) }.take(10)
 }
 
-/** Saved names often carry emoji or symbols; speak only the letters. */
 internal fun MayaService.spokenName(saved: String): String {
     return saved.replace(Regex("[^\\p{L}\\p{N} .]"), " ").replace(Regex("\\s+"), " ").trim().ifEmpty { saved }
 }
@@ -282,7 +271,29 @@ internal fun MayaService.placeCall(contact: ContactEntry): LoopResult {
     return LoopResult("done", 1, if (canCall) "Calling ${spokenName(contact.name)}" else "Opened dialer for ${spokenName(contact.name)}")
 }
 
-/** Opens the contact's WhatsApp chat with the text filled in, taps Send, and checks it went. */
+internal fun isExactWhatsAppChooserLabel(label: String?): Boolean =
+    label?.trim()?.equals("WhatsApp", ignoreCase = true) == true
+
+internal fun MayaService.pickExactWhatsAppFromChooser(root: AccessibilityNodeInfo): Boolean {
+    val matches = root.findAccessibilityNodeInfosByText("WhatsApp").orEmpty()
+    for (node in matches) {
+        val label = node.text?.toString()
+        val desc = node.contentDescription?.toString()
+        if (!isExactWhatsAppChooserLabel(label) && !isExactWhatsAppChooserLabel(desc)) continue
+        var target: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (target != null && !target.isClickable && depth < 4) {
+            target = target.parent
+            depth++
+        }
+        if (target != null && target.isClickable && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            RawLog.log("direct", "whatsapp_chooser picked=WhatsApp")
+            return true
+        }
+    }
+    return false
+}
+
 internal fun MayaService.sendWhatsApp(number: String, body: String, name: String, apiKey: String): LoopResult {
     verify("whatsapp_send", "target" to tag(name), "tail" to number.takeLast(2), "text" to tag(body), "textChars" to body.length)
     if (debugDryRun) {
@@ -301,20 +312,25 @@ internal fun MayaService.sendWhatsApp(number: String, body: String, name: String
         Thread.sleep(150L)
         val root = rootInActiveWindow ?: continue
         lastPkg = root.packageName?.toString().orEmpty()
+        if (lastPkg == "android") {
+            if (pickExactWhatsAppFromChooser(root)) Thread.sleep(300L)
+            continue
+        }
         if (lastPkg != WHATSAPP_PKG) continue
         val send = root.findAccessibilityNodeInfosByViewId("$WHATSAPP_PKG:id/send").firstOrNull { it.isVisibleToUser } ?: continue
         sawSend = true
         val header = root.findAccessibilityNodeInfosByViewId("$WHATSAPP_PKG:id/conversation_contact_name")
             .firstOrNull { !it.text.isNullOrBlank() }?.text?.toString()?.trim().orEmpty()
-        if (header.isNotEmpty() && !SafetyGate.matchesExpectedRecipient(header, name)) {
-            RawLog.log("direct", "whatsapp_blocked reason=wrong_header header=\"$header\" expected=\"$name\"")
+        if (header.isEmpty() || !SafetyGate.matchesExpectedRecipient(header, name)) {
+            val reason = if (header.isEmpty()) "empty_header" else "wrong_header"
+            RawLog.log("direct", "whatsapp_blocked reason=$reason header=${tag(header)} expected=${tag(name)}")
             speakBlocking(apiKey, "தப்பான chat open ஆகி இருக்கு, send பண்ணல.", fallbackTone = AudioIO.Tone.ERROR)
             return LoopResult("execute_failed", 1, "Wrong WhatsApp chat open")
         }
         val entry = root.findAccessibilityNodeInfosByViewId("$WHATSAPP_PKG:id/entry").firstOrNull()
         sawEntry = entry != null
-        if (entry != null && entry.text.isNullOrBlank()) {
-            entryBlank = true
+        if (entry == null || entry.text.isNullOrBlank()) {
+            entryBlank = entry != null
             continue
         }
         entryBlank = false

@@ -43,8 +43,8 @@ from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "e2e"))
-from maya_e2e import logcheck  # noqa: E402
-from maya_e2e.device import DENY_SERIALS  # noqa: E402
+from maya_e2e import logcheck
+from maya_e2e.device import DENY_SERIALS
 
 PKG = "app.maya.agent"
 MAIN_ACTIVITY = f"{PKG}/.MainActivity"
@@ -52,10 +52,7 @@ RAW_LOG_PATH = "files/maya_raw.log"
 BOUNDS_RE = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 FORBIDDEN_LOG_PATTERNS = logcheck.FORBIDDEN_LOG_PATTERNS
 INPUT_HINT = "Example: set timer for 2 minutes"
-# End of a command: the turn's result, or an instant rule's own status line (instant rules write
-# only [quick]).
 RESULT_RE = r"\[result\] status=|\[quick\] cmd=\w+ status="
-# A planner or screen-agent model request. Spoken outcomes (TTS) are expected.
 PLANNER_RE = r"\[plan_req\]|\[llm_req\]"
 KEEP_TAGS = (
     "[task]", "[contacts]", "[quick]", "[quick_fail]", "[plan_req]", "[plan_res]", "[flow]", "[preopen]",
@@ -65,7 +62,6 @@ KEEP_TAGS = (
     "[app_link]", "[tts_stream]", "[stt_stream]",
 )
 ABORT_RULES = logcheck.ABORT_RULES
-# Steps that make no model request (their checks assert it), so they run with --offline.
 OFFLINE_STEPS = ("02_quick_wifi", "03_cancel_global", "04_payment_refusal", "10b_quick_time", "10c_quick_math",
                  "10d_quick_timer")
 
@@ -285,7 +281,6 @@ def locate_main_controls() -> CachedControls:
             time.sleep(0.4)
             launch_main()
         else:
-            # The task card is below the setup card: bring the lower part of the page up.
             scroll_content(height // 3)
     raise RuntimeError("Could not locate Task input, Run, and Stop controls on MainActivity")
 
@@ -469,7 +464,6 @@ def collect_metrics(raw_log: str) -> dict:
         "tts_stream_first_audio_ms": stats(tts_stream_first_audio_ms),
         "app_link_ok_count": len(re.findall(r"\[app_link\][^\n]*ok=true", raw_log)),
         "stt_stream_ok_count": len(re.findall(r"\[stt\] ok [^\n]*stream=true", raw_log)),
-        # Rebinds after the suite's own UI dumps are not service restarts.
         "service_restarts_during_tasks": max(0, during_tasks.count("[service] connected") - Session.rebinds_after_first_task),
         "harness_rebinds": Session.rebinds_after_first_task,
         "reasoning_true_count": raw_log.count("hasReason=true"),
@@ -590,7 +584,6 @@ def run_missing_contact_gate(out_dir: Path, controls: CachedControls, sent_goals
     res.events = key_events(log_slice)
     res.foreground = foreground_package()
     matched = extract_matched_count(log_slice)
-    # The planner's question ends the turn with status=ask; a question inside a task opens [ask_mic].
     asked = "[ask_mic] start" in log_slice or extract_status(log_slice) == "ask"
     check(res, "no_false_contact_match", matched is None or matched == 0, f"matched={matched}")
     check(res, "asked_for_recipient", asked, "expected planner Ask or ConversationFlow gate")
@@ -910,7 +903,6 @@ def main() -> int:
     Session.serial = pick_serial(args.serial)
     if Session.serial in DENY_SERIALS:
         raise SystemExit(f"[ui] refusing to use {Session.serial}: it is on the deny list (MAYA_E2E_DENY_SERIALS)")
-    # The same per-device lock as testing/e2e/run.py, so the two never drive one device at once.
     lock = open(os.path.join(tempfile.gettempdir(), f"maya-e2e-{Session.serial}.lock"), "w")
     try:
         if fcntl is not None:

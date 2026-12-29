@@ -10,10 +10,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * U7 SPAN-1..4 acceptance of base design §11.2: verbatim slices, in-range bounds, quote-marker
- * trimming, the RECIPIENT envelope, NUMBER digits-only and overlapping spans, with `raw` untouched.
- */
 class SpanValidatorTest {
     private fun span(raw: String, start: Int, end: Int) = Span(start, end).substringOf(raw)
 
@@ -67,7 +63,6 @@ class SpanValidatorTest {
 
     @Test
     fun quoteMarkerTrimmedFromSpanBoundsForSolliVidu() {
-        // SPAN-2: "saapadu ready nu solli vidu" sends "saapadu ready", marker excluded.
         val raw = "Ravi kitta sollu saapadu ready nu"
         val start = raw.indexOf("saapadu ready")
         val end = start + "saapadu ready".length
@@ -95,7 +90,6 @@ class SpanValidatorTest {
 
     @Test
     fun recipientSpanExcludesFramingVerbsAndParticles() {
-        // SPAN-2 envelope trim: RECIPIENT spans never cover "call", "message", "to", "kitta", "sollu", "vidu", "-ku".
         val raw = "call Amma"
         val bad = SpanTestSupport.label(spans = mapOf(Slot.RECIPIENT to Span(0, raw.length)))
         val v = SpanValidator.validate(SpanTestSupport.utterance(raw), listOf(bad))
@@ -122,7 +116,6 @@ class SpanValidatorTest {
 
     @Test
     fun indirectContentNeedsNonEmptyRephraseInUtteranceScript() {
-        // SPAN-3: INDIRECT needs a non-empty rephrase in the utterance's script class.
         val raw = "call Amma and tell her I am late"
         val span = Span(raw.indexOf("tell"), raw.length)
         val ok = SpanTestSupport.label(
@@ -142,7 +135,6 @@ class SpanValidatorTest {
 
     @Test
     fun indirectRephraseInWrongScriptClassIsFlagged() {
-        // SPAN-3: a Latin utterance's INDIRECT rephrase must be Latin, not Tamil script.
         val raw = "message ravi I am late"
         val span = Span(raw.indexOf("I am late"), raw.length)
         val bad = SpanTestSupport.label(
@@ -157,7 +149,6 @@ class SpanValidatorTest {
 
     @Test
     fun numberSpanIsDigitsOnly() {
-        // SPAN-4: "call me after 6" yields no number; a raw number keeps its digits.
         val raw = "call +919000000004"
         val start = raw.indexOf("+919000000004")
         val good = SpanTestSupport.label(intent = IntentId.CALL, spans = mapOf(Slot.NUMBER to Span(start, raw.length)))

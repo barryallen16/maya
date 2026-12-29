@@ -9,25 +9,14 @@ enum class MetroLine(val label: String) {
     GREEN("Green Line"),
 }
 
-/**
- * A Chennai Metro station. [name] is the official CMRL name, [shortName] the one people say
- * ("Chennai Central" for the M.G. Ramachandran Central station), [aliases] extra search words.
- */
 data class MetroStation(val name: String, val shortName: String, val lines: List<MetroLine>, val aliases: List<String> = emptyList()) {
     val linesLabel: String get() = lines.joinToString(" · ") { it.label }
 
-    /** The picker row's second line: the common name when it differs, then the lines. */
     val subtitle: String get() = if (shortName != name) "$shortName · $linesLabel" else linesLabel
 }
 
 data class MetroFare(val km: Double, val perPerson: Int, val total: Int, val returnJourney: Boolean, val passengers: Int)
 
-/**
- * The CMRL network the stub sells tickets for: the Blue Line (Wimco Nagar Depot to Chennai
- * International Airport) and the Green Line (Central to St. Thomas Mount), which meet at Central
- * and Alandur. Fares follow CMRL's distance slabs, ₹10 to ₹50 per person, doubled for a return
- * journey and multiplied by the passengers.
- */
 object MetroCatalog {
     const val CENTRAL = "Puratchi Thalaivar Dr. M.G. Ramachandran Central"
     const val CMBT = "Puratchi Thalaivi Dr. J. Jayalalithaa CMBT"
@@ -35,7 +24,6 @@ object MetroCatalog {
     const val AIRPORT = "Chennai International Airport"
     const val MAX_PASSENGERS = 6
 
-    /** Station positions along each line in km from its first station, north to south. */
     private val BLUE: List<Pair<String, Double>> = listOf(
         "Wimco Nagar Depot" to 0.0, "Wimco Nagar" to 0.9, "Thiruvotriyur" to 1.9, "Thiruvotriyur Theradi" to 2.9,
         "Kaladipet" to 3.9, "Tollgate" to 5.0, "New Washermanpet" to 6.0, "Tondiarpet" to 7.0,
@@ -72,7 +60,6 @@ object MetroCatalog {
     private val blueKm = BLUE.toMap()
     private val greenKm = GREEN.toMap()
 
-    /** Every station once, Blue Line order first, then the Green Line's own stations. */
     val STATIONS: List<MetroStation> = (BLUE.map { it.first } + GREEN.map { it.first }).distinct().map { name ->
         val lines = listOfNotNull(MetroLine.BLUE.takeIf { name in blueKm }, MetroLine.GREEN.takeIf { name in greenKm })
         MetroStation(name, SHORT[name] ?: name, lines, ALIASES[name].orEmpty())
@@ -81,16 +68,11 @@ object MetroCatalog {
     fun normalize(text: String): String =
         text.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
-    /** The station with this official or common name, ignoring case and punctuation. */
     fun byName(name: String): MetroStation? {
         val n = normalize(name)
         return STATIONS.firstOrNull { normalize(it.name) == n || normalize(it.shortName) == n }
     }
 
-    /**
-     * Stations matching what was typed, best first: an exact name or alias, then names starting
-     * with it, then names or aliases with a word starting with it. A blank query lists them all.
-     */
     fun search(query: String): List<MetroStation> {
         val q = normalize(query)
         if (q.isEmpty()) return STATIONS
@@ -116,14 +98,12 @@ object MetroCatalog {
         }
     }
 
-    /** The station free text clearly names: its name, common name or an alias, or the start of a name. */
     fun strongMatch(text: String): MetroStation? {
         val q = normalize(text)
         if (q.isEmpty()) return null
         return ranked(q).firstOrNull()?.takeIf { it.first <= 1 }?.second
     }
 
-    /** Track distance in km along the shortest way, changing lines at Central or Alandur. */
     fun distanceKm(a: MetroStation, b: MetroStation): Double {
         if (a.name == b.name) return 0.0
         val direct = listOfNotNull(
@@ -139,19 +119,16 @@ object MetroCatalog {
         else -> abs(greenKm.getValue(s.name) - greenKm.getValue(interchange))
     }
 
-    /** The interchange a trip changes lines at, or null when one line serves both stations. */
     fun interchange(a: MetroStation, b: MetroStation): String? {
         if (a.lines.any { it in b.lines }) return null
         return INTERCHANGES.minBy { x -> onLine(a, x) + onLine(b, x) }
     }
 
-    /** "Green Line", or "Green Line, change at Alandur for Blue Line". */
     fun lineSummary(a: MetroStation, b: MetroStation): String {
         val x = interchange(a, b) ?: return (a.lines.firstOrNull { it in b.lines } ?: a.lines.first()).label
         return "${a.lines.first().label}, change at ${SHORT[x] ?: x} for ${b.lines.first().label}"
     }
 
-    /** CMRL's slabs: up to 2 km ₹10, 5 km ₹20, 12 km ₹30, 21 km ₹40, beyond that ₹50. */
     fun farePerPerson(km: Double): Int = when {
         km <= 2.0 -> 10
         km <= 5.0 -> 20
@@ -168,16 +145,11 @@ object MetroCatalog {
     }
 }
 
-/** One leg chip on a route row: "Walk" "350m", "52A" "₹15", "Metro" "₹30". */
 data class Leg(val mode: String, val detail: String) {
     val text: String get() = "$mode $detail"
     val isWalk: Boolean get() = mode == "Walk"
 }
 
-/**
- * One Route Options row, as the Play Store listing shows them: "15.1km Trip", a tag (EARLIEST,
- * AFFORDABLE or HYBRID), "Starting in 5 mins", the total fare and the leg chips.
- */
 data class JourneyRoute(
     val km: Double,
     val tag: String,
@@ -193,21 +165,13 @@ data class JourneyRoute(
     val fareText: String get() = "₹$fare"
     val transfers: Int get() = (legs.count { !it.isWalk } - 1).coerceAtLeast(0)
     val walkMeters: Int get() = legs.filter { it.isWalk }.sumOf { it.detail.removeSuffix("m").toIntOrNull() ?: 0 }
-    /** "Bus + Metro", as the ticket names the modes. */
     val modes: String get() = legs.filter { !it.isWalk }.map { if (it.mode == "Metro") "Metro" else "Bus" }.distinct().joinToString(" + ")
     val summary: String get() = "$title $tag $fareText"
 }
 
-/**
- * Deterministic Journey Planner routes between two typed places. A place that names a metro
- * station starts or ends there; a known landmark uses its nearest station and a walk; any other
- * place gets a central station its name hashes to. Each search gives an EARLIEST metro route, an
- * AFFORDABLE bus route and a HYBRID bus plus metro route, in that order.
- */
 object JourneyPlanner {
     private val BUS_ROUTES = listOf("21G", "27C", "70V", "15B", "47A", "5C", "M70", "12B", "29C", "52A", "D70", "49")
 
-    /** Well-known places and the station nearest to each, with the walk in minutes. */
     private val LANDMARKS: Map<String, Pair<String, Int>> = mapOf(
         "kodambakkam" to ("Vadapalani" to 12),
         "olympia cyberspace guindy" to ("Guindy" to 10),
@@ -229,7 +193,6 @@ object JourneyPlanner {
         "besant nagar beach" to ("Little Mount" to 20),
     )
 
-    /** Stations near the middle of the city, where a place the planner does not know is put. */
     private val CITY_STATIONS = listOf(
         "Thousand Lights", "Teynampet", "Nandanam", "Saidapet", "Guindy", "Vadapalani",
         "Ashok Nagar", "Anna Nagar East", "Egmore", "Kilpauk Medical College", "Arumbakkam", "Little Mount",
@@ -239,7 +202,6 @@ object JourneyPlanner {
         val walkMeters: Int get() = walkMinutes * 80
     }
 
-    /** Where a typed place starts or ends on the metro: the station it names, or the nearest one and a walk. */
     fun resolve(text: String): End? {
         val t = text.trim()
         val n = MetroCatalog.normalize(t)
@@ -251,7 +213,6 @@ object JourneyPlanner {
         return End(t, station, 5 + Math.floorMod(h / 7, 10L).toInt())
     }
 
-    /** The routes for a search, or an empty list when a place is blank or both are the same station. */
     fun routes(fromText: String, toText: String): List<JourneyRoute> {
         val from = resolve(fromText) ?: return emptyList()
         val to = resolve(toText) ?: return emptyList()
@@ -266,7 +227,6 @@ object JourneyPlanner {
         val walkMinutes = from.walkMinutes + to.walkMinutes
         val walkKm = (from.walkMeters + to.walkMeters) / 1000.0
 
-        // EARLIEST arrives first, AFFORDABLE costs least, HYBRID mixes a feeder bus with the metro.
         val earliestMinutes = 4 + (metroKm * 2.0).roundToInt() + walkMinutes
         val earliest = JourneyRoute(
             round1(metroKm + walkKm), "EARLIEST", 5, earliestMinutes, metroFare,
@@ -291,7 +251,6 @@ object JourneyPlanner {
 
     private fun round1(v: Double): Double = Math.round(v * 10) / 10.0
 
-    /** MTC ordinary bus fares by distance. */
     fun busFare(km: Double): Int = when {
         km <= 3.0 -> 5
         km <= 6.0 -> 10

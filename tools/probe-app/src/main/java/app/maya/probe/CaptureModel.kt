@@ -1,6 +1,5 @@
 package app.maya.probe
 
-/** Pure capture model and hand-written JSON encoder. No android imports so tests run on the JVM. */
 
 data class ProbeRect(val l: Int, val t: Int, val r: Int, val b: Int)
 
@@ -70,15 +69,9 @@ data class ProbeSnapshot(
     val masked: Boolean,
 )
 
-/**
- * Schema is the service dump format of `tools/fixtures/snapshot.py`: exact key names in the order
- * listed by the brief, BR-§5.1.
- * Fingerprint hash is FNV-1a 64-bit over the UTF-8 bytes of pkg + "\n" + (activityHint ?: "") +
- * "\n" + markers joined by "\n" (deterministic).
- */
 object DumpJson {
 
-    private const val FNV_OFFSET = -0x340d631b7bdddcdbL // 0xcbf29ce484222325
+    private const val FNV_OFFSET = -0x340d631b7bdddcdbL
     private const val FNV_PRIME = 0x100000001b3L
 
     fun encode(s: ProbeSnapshot): String = buildString {
@@ -101,10 +94,6 @@ object DumpJson {
         append('}')
     }
 
-    /**
-     * FNV-1a 64-bit over pkg + "\n" + (activityHint ?: "") + "\n" + markers joined by "\n".
-     * Documented above; deterministic for a given input.
-     */
     fun encodeFingerprintHash(pkg: String, activityHint: String?, markers: List<String>): Long {
         val material = pkg + "\n" + (activityHint ?: "") + "\n" + markers.joinToString("\n")
         var hash = FNV_OFFSET
@@ -200,7 +189,6 @@ object DumpJson {
         if (value == null) append("null") else appendString(value)
     }
 
-    /** JSON string: quotes and backslash escaped, and every control char as \n \r \t \b \f or \uXXXX. */
     private fun StringBuilder.appendString(value: String) {
         append('"')
         for (ch in value) {

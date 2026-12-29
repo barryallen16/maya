@@ -9,12 +9,11 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import REPO, iter_files, read_text  # noqa: E402
+from common import REPO, iter_files, read_text
 
 SCOPE = ("core", "platform", "build-logic")
 ALLOWLIST = os.path.join("tools", "lint", "external_ids.txt")
 EXEMPT_BASENAME = "ExternalIds.kt"
-# A token carrying a version label, e.g. v2, ModelV2, flow_v1_0, v2.5, model-v2.
 VERSION_LABEL = re.compile(r"[A-Za-z0-9_]*[vV]\d+(?:[._]\d+)*[A-Za-z0-9_]*|\b[vV]\d+(?:\.\d+)*\b")
 WORD = re.compile(r"[A-Za-z0-9_.:-]+")
 

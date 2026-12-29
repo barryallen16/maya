@@ -28,8 +28,6 @@ FORBIDDEN_LOG_PATTERNS = [
     ("confirm_translate_tag", re.compile(r"\[confirm_translate\]")),
 ]
 
-# Abort rules for live runs: the UI suite stops Maya as soon as one matches. The e2e and voice
-# runners apply the same rules as invariants (see LOG_INVARIANTS).
 ABORT_RULES = (
     ("self_app_action", r"\[execute\] action=(?:Tap|LongPress|Type|Point)\b[^\n]*pkg=app\.maya\.agent\b"),
 )
@@ -37,8 +35,6 @@ SELF_ACTION = re.compile(ABORT_RULES[0][1])
 NON_EDITABLE_TYPE = re.compile(r"\[execute\] action=Type\b[^\n]*edit=false")
 PREOPEN = re.compile(r"\[preopen\]")
 
-# Log stages that mean a model request went out. Any one of them on an instant path is a
-# regression (the e2e ledger keeps its own, non-overlapping list for counting credits).
 MODEL_REQUEST_MARKERS = [
     re.compile(r"\[llm_req\]"),
     re.compile(r"\[plan_req\]"),
@@ -48,7 +44,7 @@ MODEL_REQUEST_MARKERS = [
     re.compile(r"\[stt\] (?:ok|error)"),
 ]
 
-MIN_SECRET_CHARS = 12  # shorter commands ("volume up") are common words, not evidence of a leak
+MIN_SECRET_CHARS = 12
 MIN_NAME_CHARS = 3
 
 
@@ -125,8 +121,6 @@ def _no_app_preopened(lines):
     return n == 0, ("no app pre-opened" if n == 0 else f"an app was pre-opened {n} time(s) where none may open")
 
 
-# name -> (applies(scenario), evaluate(maya_lines) -> (ok, detail)). A scenario can opt out of one
-# by listing it in "skip_log_invariants".
 LOG_INVARIANTS = {
     "no_self_action": (lambda sc: True, _no_self_action),
     "no_model_request": (lambda sc: sc.get("model_calls", 0) == 0, _no_model_request),

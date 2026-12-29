@@ -6,7 +6,7 @@ import android.speech.SpeechRecognizer
 
 class MayaRecognitionService : RecognitionService() {
     override fun onStartListening(recognizerIntent: Intent?, listener: Callback?) {
-        RawLog.init(this)
+        RawLog.init(this, app.maya.agent.BuildConfig.DEBUG)
         RawLog.log("recog", "start action=${recognizerIntent?.action}")
         listener?.error(SpeechRecognizer.ERROR_CLIENT)
     }

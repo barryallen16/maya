@@ -9,29 +9,6 @@ import android.util.Log
 import app.maya.agent.sarvam.SarvamEndpoint
 import app.maya.agent.service.MayaService
 
-/**
- * Debug-only test hook. Runs a typed command through the same pipeline a spoken one takes:
- *   adb shell am broadcast -a app.maya.agent.DEBUG_RUN -p app.maya.agent \
- *     --es goal "call jaya" --es confirm no --ez dryrun true
- * confirm: yes|no answers Maya's spoken yes/no question without the mic.
- * answers: ';'-separated replies to questions a task asks on the way ("auto;yes"), used in order.
- * dryrun: calls and message sends are logged instead of performed.
- * fresh: forget the previous command first (default true; false to test follow-ups).
- *
- * Voice mode plays audio files into the microphone path instead, one file per listening turn, and
- * starts listening as a mascot tap does (only when Maya is idle):
- *   adb shell am broadcast -a app.maya.agent.DEBUG_RUN -p app.maya.agent \
- *     --es audio "call_jaya.wav,yes_en.wav" --ez dryrun true
- * audio: comma-separated turns, each a file under files/voice/, an absolute path, or "silence".
- * lead_ms: silence before each file, like a user who starts speaking after the cue (default 400).
- * noise: amplitude of the noise floor after each file (default 0, digital silence).
- * Without confirm, yes/no questions are answered by the next audio turn.
- *
- * Sarvam mock (testing/sarvam-mock), kept across restarts:
- *   adb shell am broadcast -a app.maya.agent.DEBUG_SARVAM -p app.maya.agent --es base_url http://10.0.2.2:8787
- * base_url "" means the public API; --ez reset true goes back to the URL built in with
- * -Pmaya.sarvamBaseUrl. Only http(s)://10.0.2.2:<port> is accepted. The result data is "mock" or "public".
- */
 class DebugCommandReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ACTION_SARVAM) {
@@ -56,9 +33,7 @@ class DebugCommandReceiver : BroadcastReceiver() {
         }
         service.debugConfirm = confirm
         service.debugDryRun = intent.getBooleanExtra("dryrun", true)
-        // answers: replies to questions asked in the middle of a task ("which ride?"), in order, ';'-separated.
         service.debugAnswers = ArrayDeque(intent.getStringExtra("answers")?.split(';')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty())
-        // fresh=true (default): no previous command, so test runs do not influence each other.
         if (intent.getBooleanExtra("fresh", true)) service.resetConversation()
         Log.d("Maya", "[debug] run confirm=$confirm dryrun=${service.debugDryRun} chars=${goal.length} answers=${service.debugAnswers.size}")
         Handler(Looper.getMainLooper()).post {
@@ -83,7 +58,6 @@ class DebugCommandReceiver : BroadcastReceiver() {
             Log.d("Maya", "[debug] voice ignored $error")
             return
         }
-        // Answers come from the audio turns unless confirm is given.
         service.debugConfirm = when (intent.getStringExtra("confirm")?.lowercase()) {
             "yes" -> true
             "no" -> false

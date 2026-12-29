@@ -6,7 +6,6 @@ import app.maya.contracts.NodeKey
 import app.maya.contracts.WindowInfo
 import app.maya.contracts.WindowType
 
-/** Contracts snapshot pieces plus the raw ordinal each `NodeKey` came from and the masked flag. */
 data class MappedScreen(
     val windows: List<WindowInfo>,
     val nodes: List<Node>,
@@ -15,11 +14,6 @@ data class MappedScreen(
     val masked: Boolean,
 )
 
-/**
- * Pure mapping from a flattened accessibility tree to the contracts `WindowInfo` and `Node` model.
- * Base design §5.1: keep every node with text, desc, viewId, hint or an actionable flag plus its
- * ancestors; drop nothing else; masked packages return no nodes.
- */
 object NodeMapper {
     private const val MAX_DEPTH = 64
 

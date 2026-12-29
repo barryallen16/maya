@@ -7,7 +7,6 @@ import android.view.inputmethod.EditorInfo
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** Probe IME: records structural editor info only, and commits injected text on request. */
 class ProbeImeService : InputMethodService() {
 
     companion object {

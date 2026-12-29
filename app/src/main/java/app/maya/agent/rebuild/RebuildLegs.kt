@@ -24,11 +24,6 @@ import app.maya.orchestrator.router.NoUiExecutor
 import app.maya.orchestrator.router.NoUiResult
 import java.util.Locale
 
-/**
- * Thin legacy side-effect seam behind the debug rebuild's no-UI executors. Each method calls the
- * existing legacy Android behavior and returns whether the legacy side effect actually succeeded;
- * an executor reports Verified only on true. Pure interface so JVM tests fake it.
- */
 interface RebuildLegacyActions {
     fun openApp(pkg: String): Boolean
     fun setAlarm(hour: Int, minute: Int): Boolean
@@ -38,7 +33,6 @@ interface RebuildLegacyActions {
     fun setTorch(on: Boolean): Boolean
 }
 
-/** In-memory account prefs for the debug slice; no new storage file is written. */
 class InMemoryAccountPrefs(initial: AccountPrefsData = AccountPrefsData()) : AccountPrefsPort {
     private var current: AccountPrefsData = initial
 
@@ -49,7 +43,6 @@ class InMemoryAccountPrefs(initial: AccountPrefsData = AccountPrefsData()) : Acc
     }
 }
 
-/** Safe no-op overlay: the confirm adapter already shows the legacy card, so cards/pills stay single. */
 object NoOpOverlayPort : OverlayPort {
     override fun showCard(c: ConfirmCard) = Unit
     override fun hideCard() = Unit
@@ -57,14 +50,12 @@ object NoOpOverlayPort : OverlayPort {
     override fun hideForAction(ms: Int) = Unit
 }
 
-/** Executor legs for the debug allowlist, all backed by [RebuildLegacyActions]. */
 object LegacyNoUiExecutors {
     val APPS = ExecutorId("noui.apps")
     val CLOCK = ExecutorId("noui.clock")
     val SETTINGS = ExecutorId("noui.settings")
     val MEDIA = ExecutorId("noui.media")
 
-    /** The four allowlisted executor legs keyed by their closed executor ids. */
     fun legs(actions: RebuildLegacyActions): Map<ExecutorId, NoUiExecutor> = mapOf(
         APPS to AppOpenExecutor(actions),
         CLOCK to ClockExecutor(actions),
@@ -93,7 +84,6 @@ private abstract class SimpleLeg : NoUiExecutor {
     )
 }
 
-/** `noui.apps`: OPEN_APP opens [Value.App] through legacy `performDeviceStep(PlanStep.OpenApp)`. */
 private class AppOpenExecutor(private val actions: RebuildLegacyActions) : SimpleLeg() {
     override val id: ExecutorId = LegacyNoUiExecutors.APPS
 
@@ -107,7 +97,6 @@ private class AppOpenExecutor(private val actions: RebuildLegacyActions) : Simpl
     }
 }
 
-/** `noui.clock`: ALARM_SET and TIMER_SET go through legacy `executeQuickIntent` alarm/timer logic. */
 private class ClockExecutor(private val actions: RebuildLegacyActions) : SimpleLeg() {
     override val id: ExecutorId = LegacyNoUiExecutors.CLOCK
 
@@ -154,7 +143,6 @@ private class ClockExecutor(private val actions: RebuildLegacyActions) : SimpleL
     }
 }
 
-/** `noui.settings`: SETTINGS_PAGE opens the closed [SettingsPage] through legacy settings intent logic. */
 private class SettingsExecutor(private val actions: RebuildLegacyActions) : SimpleLeg() {
     override val id: ExecutorId = LegacyNoUiExecutors.SETTINGS
 
@@ -170,7 +158,6 @@ private class SettingsExecutor(private val actions: RebuildLegacyActions) : Simp
     }
 }
 
-/** `noui.media`: TORCH toggles the torch through legacy `performDeviceStep(PlanStep.Torch)`. */
 private class TorchExecutor(private val actions: RebuildLegacyActions) : SimpleLeg() {
     override val id: ExecutorId = LegacyNoUiExecutors.MEDIA
 
@@ -184,18 +171,15 @@ private class TorchExecutor(private val actions: RebuildLegacyActions) : SimpleL
     }
 }
 
-/** `Duration` label consistent with the legacy timer/alarm summary format. */
 internal fun formatDuration(ms: Long): String =
     if (ms % 60_000L == 0L) "${ms / 60_000L} min" else "${ms / 1000L} s"
 
-/** Resolver stores PAGE as `Value.Text(heard)`; map the closed page aliases back to [SettingsPage]. */
 internal fun settingsPageOf(value: Value?): SettingsPage? = when (value) {
     is Value.Page -> value.p
     is Value.Text -> PAGE_ALIASES[value.s.trim().lowercase()]
     else -> null
 }
 
-/** Direction words the rule tier may put in the DIRECTION span for TORCH. */
 private val ON_WORDS = setOf("on", "eettu", "ethu", "start")
 
 internal fun torchOn(value: Value?): Boolean {
@@ -203,7 +187,6 @@ internal fun torchOn(value: Value?): Boolean {
     return heard in ON_WORDS
 }
 
-/** Closed Android settings action for [page], matching `policy/settings_pages.json`. */
 internal fun settingsAction(page: SettingsPage): String = when (page) {
     SettingsPage.BATTERY_SAVER -> "android.settings.BATTERY_SAVER_SETTINGS"
     SettingsPage.LOCATION -> "android.settings.LOCATION_SOURCE_SETTINGS"
@@ -234,7 +217,6 @@ internal fun settingsLabel(page: SettingsPage): String = when (page) {
     SettingsPage.ACCESSIBILITY -> "Accessibility"
 }
 
-/** Page word aliases (mirrors the closed aliases the rule tier uses; an unknown word is never guessed). */
 private val PAGE_ALIASES: Map<String, SettingsPage> = mapOf(
     "battery" to SettingsPage.BATTERY_SAVER, "saver" to SettingsPage.BATTERY_SAVER,
     "location" to SettingsPage.LOCATION, "gps" to SettingsPage.LOCATION,

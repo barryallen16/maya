@@ -6,30 +6,19 @@ import java.math.MathContext
 import java.math.RoundingMode
 import java.text.Normalizer
 
-/**
- * Immutable hand-written JSON tree for `:core:*` modules, with no `org.json` dependency.
- * Base design §3.2 (`:core:contracts` JSON helper).
- */
 sealed interface JsonValue {
-    /** JSON object; entries are canonicalised by sorted key order. Base design §3.2. */
     data class Obj(val entries: Map<String, JsonValue>) : JsonValue
 
-    /** JSON array; element order is preserved. Base design §3.2. */
     data class Arr(val items: List<JsonValue>) : JsonValue
 
-    /** JSON string, NFC-normalised when canonicalised. Base design §3.2. */
     data class Str(val value: String) : JsonValue
 
-    /** JSON integer kept at arbitrary precision. Base design §3.2. */
     data class IntNum(val value: BigInteger) : JsonValue
 
-    /** JSON floating-point number serialised as shortest round-trip text. Base design §3.2. */
     data class FloatNum(val value: Double) : JsonValue
 
-    /** JSON boolean. Base design §3.2. */
     data class Bool(val value: Boolean) : JsonValue
 
-    /** JSON null. Base design §3.2. */
     data object Null : JsonValue
 
     companion object {
@@ -42,14 +31,7 @@ sealed interface JsonValue {
     }
 }
 
-/**
- * Strict JSON parser and canonical serialiser for core data. Base design §3.2.
- *
- * Canonical form: object keys sorted by Unicode code point, no insignificant whitespace,
- * strings and keys NFC-normalised, shortest round-trip numbers, integer literals kept exact.
- */
 object Json {
-    /** Parses a strict JSON document. Throws [IllegalArgumentException] on malformed input or duplicate keys. */
     fun parse(text: String): JsonValue = Parser(text).parseDocument()
 
     private class Parser(private val text: String) {
@@ -222,17 +204,8 @@ object Json {
     }
 }
 
-/**
- * Serialises this value to canonical JSON: sorted keys, no whitespace, NFC strings,
- * shortest round-trip floating numbers, exact integer literals. Base design §3.2 (`canonical()`).
- *
- * Number formatting follows ECMAScript/JCS shortest round-trip rules: plain decimal for
- * values in `[1e-6, 1e21)`, scientific `d[.ddd]e±n` outside, zero as `0`, integral floats
- * without `.0`. Integer literals are emitted as exact signed decimal.
- */
 fun JsonValue.canonical(): String = CanonicalWriter().apply { write(this@canonical) }.result()
 
-/** Parses [json] and returns its canonical form. Base design §3.2. */
 fun canonical(json: String): String = Json.parse(json).canonical()
 
 private class CanonicalWriter {

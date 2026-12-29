@@ -7,17 +7,11 @@ import app.maya.contracts.ScreenSnapshot
 import app.maya.contracts.WindowType
 import app.maya.screen.snapshot.Occlusion
 
-/** A gesture point in screen pixels. */
 data class ScreenPoint(val x: Int, val y: Int)
 
-/**
- * Gesture hazard policy. Base design §5.1, SAFE-10: a point must lie inside the screen and outside
- * every overlay window's bounds; a tap on a row avoids the bounds of its clickable children.
- */
 object GesturePolicy {
     private const val GRID_STEPS = 6
 
-    /** True when a gesture at `(x, y)` must be rejected. */
     fun rejects(snapshot: ScreenSnapshot, x: Int, y: Int): Boolean {
         val screen = Occlusion.screenRect(snapshot)
         if (!screen.isVisible || !screen.contains(x, y)) return true
@@ -28,10 +22,6 @@ object GesturePolicy {
         return snapshot.nodes.any { it.windowId in overlayWindows && it.bounds.contains(x, y) }
     }
 
-    /**
-     * First safe point inside [node]'s bounds, preferring the centre and staying outside every
-     * clickable descendant's bounds, or null when no such point exists.
-     */
     fun tapPoint(snapshot: ScreenSnapshot, node: Node): ScreenPoint? {
         val bounds = node.bounds
         if (!bounds.isVisible) return null

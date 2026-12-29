@@ -33,7 +33,7 @@ FLAGS = (
     "clickable", "longClickable", "editable", "scrollable", "checkable", "checked",
     "enabled", "selected", "focused", "focusable", "password", "visibleToUser",
     "showingHintText",
-)  # fmt: skip
+)
 _TEXT_CLASSES = ("EditText", "AutoCompleteTextView")
 _BOUNDS_XML = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
 
@@ -81,7 +81,7 @@ def _bounds(raw):
         l, t, r, b = (int(raw[i]) for i in range(4))
         return {"l": l, "t": t, "r": r, "b": b}
     if isinstance(raw, dict):
-        get = lambda *names: next((raw[n] for n in names if n in raw), 0)  # noqa: E731
+        get = lambda *names: next((raw[n] for n in names if n in raw), 0)
         return {
             "l": int(get("l", "left", "x")),
             "t": int(get("t", "top", "y")),

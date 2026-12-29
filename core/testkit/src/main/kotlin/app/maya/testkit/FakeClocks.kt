@@ -4,7 +4,6 @@ import app.maya.contracts.CancelToken
 import app.maya.contracts.Clock
 import java.util.concurrent.CancellationException
 
-/** Deterministic clock; [advance] moves time forward for both readings. */
 class FakeClock(startMs: Long = 0L) : Clock {
     private val startMs: Long = startMs
     var currentMs: Long = startMs
@@ -20,7 +19,6 @@ class FakeClock(startMs: Long = 0L) : Clock {
     }
 }
 
-/** Scripted cancellation token; [cancel] flips the flag and [throwIfCancelled] throws. */
 class FakeCancelToken(cancelled: Boolean = false) : CancelToken {
     override var isCancelled: Boolean = cancelled
         private set

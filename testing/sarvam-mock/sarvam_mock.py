@@ -50,22 +50,16 @@ GROUPS = {
     WS_PATH: "stt-realtime",
 }
 STREAMED_GROUPS = {"tts-stream"}
-# Answers that carry no test meaning (audio, the pre-warm model list). On a miss in replay they
-# get deterministic stand-ins (silence, an empty list) unless --strict is given.
 SYNTHETIC_GROUPS = {"tts", "tts-stream", "models"}
 LOOPBACK_BINDS = {"127.0.0.1", "::1"}
 SECRET_HEADER = "api-subscription-key"
 MAX_BODY_BYTES = 25 * 1024 * 1024
 INLINE_LIMIT = 64 * 1024
 MAX_UPSTREAM_ATTEMPTS = 4
-# Half a second of 16 kHz PCM16 audio, after any leading digital silence, identifies a realtime clip.
 WS_PREFIX_BYTES = 16000
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 MAX_WS_MESSAGE = 4 * 1024 * 1024
 
-# Parts of a request that depend on the device, not on the test: the app in front, the installed
-# apps, the speech keyterms (built from recently used contacts). The env key ignores them, so a
-# cassette recorded on one emulator image still serves another; the exact key includes them.
 CHAT_ENV_MASKS = [
     (re.compile(r"^Foreground app: .*$", re.M), "Foreground app: *"),
     (re.compile(r"^Installed apps:\n(?:- .*(?:\n|$))*", re.M), "Installed apps:\n*"),
@@ -79,8 +73,6 @@ def recordable(status):
     return 200 <= status < 300 or status in (400, 404, 413, 422)
 
 
-# ---------------------------------------------------------------------------------------------
-# Logging: metadata only
 
 _log_lock = threading.Lock()
 _log_file = None
@@ -100,8 +92,6 @@ def log(event, **fields):
             _log_file.flush()
 
 
-# ---------------------------------------------------------------------------------------------
-# Request normalisation
 
 
 def sha256(data):
@@ -272,8 +262,6 @@ def realtime_keys(query, audio_prefix_digest):
     return key, env_key, fp
 
 
-# ---------------------------------------------------------------------------------------------
-# Cassettes
 
 
 def slug(text):
@@ -414,8 +402,6 @@ class Store:
         os.replace(tmp, path)
 
 
-# ---------------------------------------------------------------------------------------------
-# Upstream: the real API, paced for a rate-limited key that other clients may share
 
 
 class BudgetExhausted(Exception):
@@ -466,7 +452,7 @@ class Upstream:
     def open_http(self, method, target, body, headers):
         if self.tls:
             conn = http.client.HTTPSConnection(self.host, self.port, timeout=60, context=ssl.create_default_context())
-        else:  # tests only: a local fake of the API
+        else:
             conn = http.client.HTTPConnection(self.host, self.port, timeout=60)
         conn.request(method, target, body=body if body else None, headers=headers)
         return conn, conn.getresponse()
@@ -511,8 +497,6 @@ class _SocketWriter:
         pass
 
 
-# ---------------------------------------------------------------------------------------------
-# WebSocket framing (RFC 6455), both ends
 
 OP_CONT, OP_TEXT, OP_BINARY, OP_CLOSE, OP_PING, OP_PONG = 0x0, 0x1, 0x2, 0x8, 0x9, 0xA
 
@@ -617,8 +601,6 @@ def close_code(payload):
     return struct.unpack("!H", payload[:2])[0] if len(payload) >= 2 else 1005
 
 
-# ---------------------------------------------------------------------------------------------
-# Synthetic stand-ins
 
 
 def wav_bytes(pcm, sample_rate):
@@ -633,8 +615,6 @@ def silence_for(text, pace, sample_rate):
     return b"\x00\x00" * int(sample_rate * seconds)
 
 
-# ---------------------------------------------------------------------------------------------
-# Server
 
 
 class Stats:
@@ -692,7 +672,6 @@ class Handler(BaseHTTPRequestHandler):
     sys_version = ""
 
     def log_message(self, fmt, *args):
-        # The default access log prints query strings, and realtime keyterms carry contact names.
         pass
 
     def do_GET(self):
@@ -701,7 +680,6 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self._dispatch("POST")
 
-    # -- plumbing ---------------------------------------------------------------------------
 
     @property
     def ctx(self):
@@ -752,7 +730,6 @@ class Handler(BaseHTTPRequestHandler):
     def _chunk(self, data):
         self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
 
-    # -- routing ----------------------------------------------------------------------------
 
     def _dispatch(self, method):
         started = time.monotonic()
@@ -799,7 +776,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._missing(d, started)
         return self._record(d, body, label, started)
 
-    # -- replay -----------------------------------------------------------------------------
 
     def _replay(self, cassette, d, how, started):
         ctx = self.ctx
@@ -867,7 +843,6 @@ class Handler(BaseHTTPRequestHandler):
             message += " (stale: %s changed)" % ",".join(near["differs"])
         self._send_json(404, {"error": {"code": "mock_missing_cassette", "message": message}}, tag="missing")
 
-    # -- record -----------------------------------------------------------------------------
 
     def _record(self, d, body, label, started):
         ctx = self.ctx
@@ -953,7 +928,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._chunk(b"")
         return bytes(data), latency, name
 
-    # -- control ----------------------------------------------------------------------------
 
     def _control(self, method, path, body):
         ctx = self.ctx
@@ -970,8 +944,6 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and path == "/__mock/reload":
             return self._send_json(200, {"ok": True, "cassettes": ctx.store.reload()})
         if method == "POST" and path == "/__mock/script":
-            # {"stt-realtime": ["stt-realtime/<name>"], "stt": [...]}: the next requests of that
-            # endpoint get these cassettes whatever their audio, for voice tests on silent emulators.
             try:
                 plan = json.loads(body.decode("utf-8") or "{}")
             except ValueError:

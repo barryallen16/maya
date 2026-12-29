@@ -4,11 +4,6 @@ import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 
-/**
- * Maps real accessibility windows and node trees into a ProbeSnapshot (base design §5.1).
- * Iterates every window from `service.windows`, never only the active root; popups, sheets and
- * dialogs are separate roots. Keys are sequential across all windows; drawOrder is document order.
- */
 object CaptureMapper {
 
     fun map(
@@ -58,15 +53,10 @@ object CaptureMapper {
         AccessibilityWindowInfo.TYPE_INPUT_METHOD -> ProbeWindowType.INPUT_METHOD
         AccessibilityWindowInfo.TYPE_SYSTEM -> ProbeWindowType.SYSTEM
         AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> ProbeWindowType.ACCESSIBILITY_OVERLAY
-        // TYPE_SPLIT_DIVIDER is an @hide window type, so it only appears as a literal int.
         5 -> ProbeWindowType.SPLIT_DIVIDER
         else -> ProbeWindowType.UNKNOWN
     }
 
-    /**
-     * Depth-first traversal of one window root, iterative and cycle-safe via the ancestor path.
-     * Returns the updated drawOrder; keys are assigned by the callback starting at the first key.
-     */
     private fun appendTree(
         root: AccessibilityNodeInfo?,
         windowId: Int,
@@ -169,10 +159,6 @@ object CaptureMapper {
         return mapped
     }
 
-    /**
-     * Keep a node when it has text, desc, viewId or any actionable flag, or when it has a kept
-     * descendant. Zero-bounds nodes are kept when they pass the same test (bounds never prune).
-     */
     private fun prune(nodes: List<ProbeNode>): List<ProbeNode> {
         val byKey = HashMap<Int, ProbeNode>(nodes.size)
         for (node in nodes) byKey[node.key] = node

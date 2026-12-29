@@ -3,7 +3,6 @@ package app.maya.appmodels
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Draft priority app models load and pass the full AppModelLoader validation. */
 class PriorityModelsTest {
     private val ids = listOf(
         "whatsapp",

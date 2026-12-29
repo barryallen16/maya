@@ -205,8 +205,6 @@ class ActionExecutor(
                     out.add(WalkItem(snapshotOf(id, pkg, node, activeContact, label), node))
                 }
             }
-            // A row whose texts did not all fit in its label keeps them as children; otherwise a price or
-            // time after the third text is lost ("Bike · 1 · FASTEST" without its ₹ fare).
             if (rolledUp && !truncated && !hasInteractiveChild(node)) return seen
             childCovered = when {
                 isClickableNode -> rolledUp && !truncated && !node.isEditable
@@ -530,14 +528,10 @@ class ActionExecutor(
         }
     }
 
-    private fun refindUnique(old: ScreenNode): Pair<ScreenNode, AccessibilityNodeInfo>? {
+    private fun matchUnique(tree: ScreenTree, old: ScreenNode): ScreenNode? {
         if (old.password || (old.label.isEmpty() && old.viewId == null)) return null
-        val fresh = captureScreen()
-        if (isStopped() || fresh.tree.sensitiveMasked) {
-            recycleLiveNodes(fresh.liveNodes.values)
-            return null
-        }
-        val match = fresh.tree.nodes.filter {
+        if (tree.sensitiveMasked) return null
+        val match = tree.nodes.filter {
             it.packageName == old.packageName &&
                 it.role == old.role &&
                 it.label == old.label &&
@@ -549,21 +543,29 @@ class ActionExecutor(
                 !it.password &&
                 kotlin.math.abs(it.bounds.centerX - old.bounds.centerX) <= MAX_REFIND_DRIFT_PX &&
                 kotlin.math.abs(it.bounds.centerY - old.bounds.centerY) <= MAX_REFIND_DRIFT_PX
-        }.singleOrNull()
-        if (match == null) {
+        }.singleOrNull() ?: return null
+        val candidate = match.copy(activeContact = old.activeContact)
+        if (hasWhatsAppContactChanged(candidate)) return null
+        return candidate
+    }
+
+    private fun refindUnique(old: ScreenNode): Pair<ScreenNode, AccessibilityNodeInfo>? {
+        if (old.password || (old.label.isEmpty() && old.viewId == null)) return null
+        val fresh = captureScreen()
+        if (isStopped() || fresh.tree.sensitiveMasked) {
             recycleLiveNodes(fresh.liveNodes.values)
             return null
         }
-        val node = fresh.liveNodes[match.id]
-        for ((id, live) in fresh.liveNodes) {
-            if (id != match.id) recycleIfNeeded(live)
-        }
-        if (node == null) return null
-        val candidate = match.copy(activeContact = old.activeContact)
-        if (hasWhatsAppContactChanged(candidate)) {
-            recycleIfNeeded(node)
+        val candidate = matchUnique(fresh.tree, old)
+        if (candidate == null) {
+            recycleLiveNodes(fresh.liveNodes.values)
             return null
         }
+        val node = fresh.liveNodes[candidate.id]
+        for ((id, live) in fresh.liveNodes) {
+            if (id != candidate.id) recycleIfNeeded(live)
+        }
+        if (node == null) return null
         return candidate to node
     }
 
@@ -593,8 +595,8 @@ class ActionExecutor(
             RawLog.log("tap_abort", "reason=fg_sensitive")
             return false
         }
-        val px = (normX.coerceIn(0, 1000) * screenWidth) / 1000
-        val py = (normY.coerceIn(0, 1000) * screenHeight) / 1000
+        var tapX = (normX.coerceIn(0, 1000) * screenWidth) / 1000
+        var tapY = (normY.coerceIn(0, 1000) * screenHeight) / 1000
         if (snapshot != null || expectedContact != null || currentPackageName() == WHATSAPP_PACKAGE) {
             val captured = captureScreen()
             try {
@@ -604,11 +606,19 @@ class ActionExecutor(
                     RawLog.log("tap_abort", "reason=fg_sensitive")
                     return false
                 }
-                val current = captured.tree.findAtPoint(px, py)
-                if (snapshot != null && (current == null || !snapshot.matchesSnapshot(current))) {
-                    lastAbortReason = "MISMATCH"
-                    RawLog.log("tap_abort", "reason=point_mismatch")
-                    return false
+                var current = captured.tree.findAtPoint(tapX, tapY)
+                if (snapshot != null && (current == null || !matchesTapTarget(snapshot, current))) {
+                    val refound = matchUnique(captured.tree, snapshot)
+                    if (refound != null) {
+                        current = refound
+                        tapX = refound.bounds.centerX
+                        tapY = refound.bounds.centerY
+                        RawLog.log("tap_point_refind", "ok role=${refound.role} id=${refound.id}")
+                    } else {
+                        lastAbortReason = "MISMATCH"
+                        RawLog.log("tap_abort", "reason=point_mismatch")
+                        return false
+                    }
                 }
                 if (captured.tree.packageName == WHATSAPP_PACKAGE) {
                     val target = (current ?: snapshot)?.toTargetInfo()
@@ -622,7 +632,7 @@ class ActionExecutor(
                 recycleLiveNodes(captured.liveNodes.values)
             }
         }
-        val path = Path().apply { moveTo(px.toFloat(), py.toFloat()) }
+        val path = Path().apply { moveTo(tapX.toFloat(), tapY.toFloat()) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
         return dispatchGestureAndWait(GestureDescription.Builder().addStroke(stroke).build())
     }
@@ -715,7 +725,8 @@ class ActionExecutor(
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         var ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-        if (!ok && target.isEditable) {
+        val imeOpen = !ok && runCatching { service.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } }.getOrDefault(false)
+        if (!ok && (target.isEditable || imeOpen)) {
             ok = pasteViaNodeOrChip(target, snapshot, text, expectedContact, requireWhatsAppHeader)
         }
         if (ok && isSearchInput(snapshot, target) && sleepInterruptible(120L)) {
@@ -788,7 +799,7 @@ class ActionExecutor(
                                         triggered = dispatchGestureAndWait(GestureDescription.Builder().addStroke(stroke).build())
                                     }
                                     if (triggered) {
-                                        pasted = verifyPastedText(target, text)
+                                        pasted = verifyPastedText(target, text) || !target.isEditable
                                         return pasted
                                     }
                                 }
@@ -824,7 +835,9 @@ class ActionExecutor(
         if (want.isEmpty()) return false
         val deadline = System.currentTimeMillis() + 200L
         do {
-            if (target.refresh() && target.text?.toString()?.contains(want) == true) return true
+            if (target.refresh() && (target.text?.toString()?.contains(want, ignoreCase = true) == true ||
+                    target.contentDescription?.toString()?.contains(want, ignoreCase = true) == true)
+            ) return true
             if (System.currentTimeMillis() >= deadline) break
         } while (sleepInterruptible(50L))
         return false

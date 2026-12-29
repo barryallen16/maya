@@ -14,7 +14,6 @@ import app.maya.contracts.Slot
 import app.maya.contracts.Tier
 import app.maya.contracts.Value
 
-/** Executor ids named by `policy/capabilities.json`; unknown ids fail the registry load. Base design §4.5. */
 object KnownExecutors {
     val ids: Set<String> = setOf(
         "noui.call", "noui.callcontrol", "flow.incall.speaker", "noui.whatsapp_text", "noui.sms",
@@ -27,45 +26,31 @@ object KnownExecutors {
     )
 }
 
-/**
- * Loads `policy/capabilities.json` and validates `policy/settings_pages.json`; each row's `shipped`
- * flag is the release-merged value from `release/capabilities.json` (§2.2). Base design §4.5.
- */
 class CapabilityRegistry private constructor(
     private val byIntent: Map<IntentId, Capability>,
     val settingsPages: List<SettingsPage>,
 ) {
-    /** Every row; one per [IntentId]. */
     val capabilities: List<Capability> get() = byIntent.values.toList()
 
-    /** The row for [intent]; all [IntentId]s are guaranteed present after validation. */
     fun capability(intent: IntentId): Capability =
         byIntent[intent] ?: error("no capability row for $intent")
 
-    /** The row for [intent], or null when the intent is outside the registry (§3.5 row 2). */
     fun capabilityOrNull(intent: IntentId): Capability? = byIntent[intent]
 
-    /** True when release evidence marked this capability shipped. Base design §2.2, §4.5. */
     fun isShipped(intent: IntentId): Boolean = capability(intent).shipped
 
-    /**
-     * Debug-build simulation seam only: marks [overrides] shipped so a debug smoke path can reach
-     * an executor before release evidence exists. Never call from release paths.
-     */
     fun withShippedOverrides(overrides: Set<IntentId>): CapabilityRegistry = CapabilityRegistry(
         byIntent.mapValues { (intent, cap) -> if (intent in overrides) cap.copy(shipped = true) else cap },
         settingsPages,
     )
 
     companion object {
-        /** Loads from the classpath resources `/capabilities.json` and `/settings_pages.json`. */
         fun loadFromClasspath(): CapabilityRegistry {
             val caps = readResource("/capabilities.json")
             val pages = readResource("/settings_pages.json")
             return parse(caps, pages)
         }
 
-        /** Parses the two registry documents; [capabilitiesJson] is the merged release view (§2.2). */
         fun parse(capabilitiesJson: String, settingsPagesJson: String): CapabilityRegistry {
             val pages = parseSettingsPages(settingsPagesJson)
             val rows = (Json.parse(capabilitiesJson) as JsonValue.Obj).entries.getValue("capabilities") as JsonValue.Arr
@@ -86,7 +71,6 @@ class CapabilityRegistry private constructor(
             val riskRule = parseRiskRule(row.entries["riskRule"] as JsonValue.Obj)
             val tierName = (row.entries["tier"] as? JsonValue.Str)?.value
             require(tierName == null || tierName in setOf("A", "B", "C")) { "$intentName has unknown tier $tierName" }
-            // REFUSE rows carry no tier and no executor; Tier is informational only.
             val tier = tierName?.let { Tier.valueOf(it) } ?: Tier.A
             val shipped = (row.entries["shipped"] as? JsonValue.Bool)?.value == true
             val required = (row.entries["requiredSlots"] as JsonValue.Arr).items.map { group ->
@@ -138,14 +122,12 @@ class CapabilityRegistry private constructor(
             return RiskRule.WhenSpeakerOn(base, onSpeaker)
         }
 
-        /** Slot groups in `policy/capabilities.json` arrive parsed as arrays of any-of lists (§4.5). */
         private fun slot(name: String): Slot =
             Slot.fromNameOrNull(name) ?: error("unknown slot $name in capability registry")
 
         private fun grant(name: String): Grant =
             runCatching { Grant.valueOf(name) }.getOrElse { error("unknown grant $name in capability registry") }
 
-        /** Typed value form used by `policyDefaults` and `ExecutorRule.equals` (§4.5). */
         private fun parseValue(v: JsonValue): Value {
             val o = v as JsonValue.Obj
             require(o.entries.size == 1) { "capability value must have exactly one tag" }

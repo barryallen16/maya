@@ -4,14 +4,8 @@ import app.maya.contracts.Slot
 import app.maya.text.OffsetTokenizer
 import app.maya.text.Transliteration
 
-/** A replacement value for one slot from an edit frame. */
 data class EditResult(val newValueSlot: Slot, val rawValue: String)
 
-/**
- * Edit frames of base design §6.3: "illa, <name>-kku" replaces RECIPIENT, "message-a maathu"
- * replaces CONTENT, "SMS-la" replaces CHANNEL, "enna maathu" names the slot to change. `detect`
- * returns null for anything that is not an edit.
- */
 object EditGrammar {
     private val RECIPIENT_SUFFIXES = listOf("-kku", "-ku", "-க்கு", "-கு")
     private val CONTENT_WORDS = setOf("message", "content", "text", "sollen", "sollu", "message-a", "content-a")
@@ -23,7 +17,6 @@ object EditGrammar {
     )
     private val NEGATED_PREFIXES = setOf("illa", "illai", "vendaam", "venaam", "vendam", "no")
 
-    /** Detects an edit frame in [text]; null when [text] is not an edit. */
     fun detect(text: String): EditResult? {
         val raw = OffsetTokenizer.normalise(text).split(' ').filter { it.isNotEmpty() }
         val latin = Transliteration.toLatin(OffsetTokenizer.normalise(text)).lowercase()
@@ -35,14 +28,12 @@ object EditGrammar {
         return null
     }
 
-    /** "SMS-la anuppu": the frame names the channel; the whole utterance becomes the replacement. */
     private fun channelEdit(tokens: List<String>): EditResult? {
         val token = tokens.firstOrNull { it in CHANNEL_WORDS }
         val channel = CHANNEL_WORDS[token] ?: return null
         return EditResult(Slot.CHANNEL, channel)
     }
 
-    /** "illa, Ravi-kku anuppu" / "Ravi-kku maathu": negated prefix plus recipient suffix → RECIPIENT. */
     private fun recipientEdit(raw: List<String>, tokens: List<String>): EditResult? {
         val negated = tokens.first() in NEGATED_PREFIXES
         val index = tokens.indexOfFirst { t -> RECIPIENT_SUFFIXES.any { t.endsWith(it) && t.length > it.length } }
@@ -54,7 +45,6 @@ object EditGrammar {
         return EditResult(Slot.RECIPIENT, token.trim(',', '.'))
     }
 
-    /** "message-a maathu" / "enna maathu": EDIT_VERBS names the slot; the tail after the verb is the value. */
     private fun contentEdit(raw: List<String>, tokens: List<String>): EditResult? {
         val verbIndex = tokens.indexOfFirst { it in EDIT_VERBS }
         if (verbIndex < 0) return null

@@ -13,11 +13,6 @@ import app.maya.stubs.core.StubActivity
 import app.maya.stubs.core.Ui
 import com.google.android.apps.maps.R
 
-/**
- * The single Maps entry point (com.google.android.maps.MapsActivity in the real app):
- * google.navigation:q= starts "navigation" and records `navigate`; geo:0,0?q= and Maps web links
- * show places and record `search`; a bare launch shows the map with its search box.
- */
 class MapActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

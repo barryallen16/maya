@@ -5,23 +5,14 @@ import app.maya.contracts.Node
 import app.maya.contracts.NodeKey
 import app.maya.contracts.ScreenSnapshot
 
-/** Decision for acting on a zero-bounds node. Base design §5.1 zero-bounds rule. */
 sealed interface ZeroBoundsOutcome {
-    /** Tap [ancestor]: the nearest visible clickable ancestor within 3 hops, no scroll. */
     data class TapAncestor(val ancestor: NodeKey) : ZeroBoundsOutcome
 
-    /** No clickable ancestor within 3 hops, and the node sits in a scrollable: scroll [scrollable] into view. */
     data class ScrollIntoView(val scrollable: NodeKey) : ZeroBoundsOutcome
 
-    /** No ancestor to tap and no scrollable ancestor. */
     data object NotActionable : ZeroBoundsOutcome
 }
 
-/**
- * A zero-bounds node is never a state marker alone. To act on one: tap a visible clickable
- * ancestor within 3 hops; otherwise scroll it into view if it sits inside a scrollable;
- * otherwise it is not actionable. Base design §5.1.
- */
 object ZeroBoundsRule {
     const val MAX_ANCESTOR_HOPS: Int = 3
 

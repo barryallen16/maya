@@ -26,13 +26,11 @@ import app.maya.contracts.UttSource
 import app.maya.contracts.Utterance
 import app.maya.contracts.Word
 
-/** Mutable contact list stand-in for `ContactsPort`; [contacts] can change between calls. */
 class TestContacts(var contacts: List<ContactRef> = emptyList()) : ContactsPort {
     override fun all(): List<ContactRef> = contacts
     override fun byId(id: Long): ContactRef? = contacts.firstOrNull { it.contactId == id }
 }
 
-/** Scripted package inventory and intent resolution stand-in for `PackagesPort`. */
 class TestPackages(
     var launchableApps: List<AppRef> = emptyList(),
     var enabledPackages: Set<String> = launchableApps.map { it.pkg }.toSet(),
@@ -43,7 +41,6 @@ class TestPackages(
     override fun resolves(i: IntentSpec): List<String> = resolutions
 }
 
-/** In-memory account prefs stand-in for `AccountPrefsPort`. */
 class TestPrefs(var data: AccountPrefsData = AccountPrefsData()) : AccountPrefsPort {
     override fun get(): AccountPrefsData = data
     override fun update(f: (AccountPrefsData) -> AccountPrefsData) {
@@ -51,7 +48,6 @@ class TestPrefs(var data: AccountPrefsData = AccountPrefsData()) : AccountPrefsP
     }
 }
 
-/** Deterministic turn context: fixed clock, never-cancelled token. */
 object TestTurn {
     fun ctx(nowMs: Long = 0L): TurnCtx = TurnCtx(
         turnId = TurnId(1),
@@ -118,7 +114,6 @@ object TestBuild {
         lastUtteranceText = null,
     )
 
-    /** Span of the first occurrence of [word] inside [text]. */
     fun spanOf(text: String, word: String): Span {
         val start = text.indexOf(word)
         require(start >= 0) { "word not in text" }

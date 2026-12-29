@@ -1,6 +1,5 @@
 package app.maya.agent.task
 
-/** One choice read off the screen, for example a ride category with its fare and pickup time. */
 data class Choice(
     val name: String,
     val fare: Int?,
@@ -8,11 +7,6 @@ data class Choice(
     val nodeId: Int,
 )
 
-/**
- * Turns the user's answer to "which one?" into one of the choices without a model call when the
- * answer names, numbers or ranks one: "auto", "the second one", "rendavathu", "cheapest",
- * "seekiram varra", "बाइक". Returns null when the answer does not pick exactly one.
- */
 object ChoiceResolver {
     private val ALIASES = listOf(
         Regex("ஆட்டோ|ऑटो|rickshaw|ரிக்ஷா") to "auto",
@@ -34,8 +28,6 @@ object ChoiceResolver {
         if (choices.size == 1 && isYes(answer)) return 0
         val text = answer.lowercase()
         val canon = ALIASES.fold(text) { acc, (re, word) -> re.replace(acc, " $word ") }
-        // A named category wins: most of its words said, then fewest unsaid words ("bike" is Bike, not
-        // Bike Lite); a true tie ("cab" with Cab Economy and Cab Premium) goes to the cheaper one.
         val said = ScreenQuery.words(canon).toSet()
         val named = choices.indices
             .map { i -> Triple(i, ScreenQuery.words(choices[i].name), 0) }

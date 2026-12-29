@@ -6,21 +6,11 @@ import app.maya.contracts.Rect
 import app.maya.contracts.ScreenSnapshot
 import app.maya.contracts.WindowInfo
 
-/**
- * Screen insets and density for one capture. Base design §5.1: a node is visible only when its
- * bounds lie outside the system-bar insets with at least 24 dp on-screen.
- */
 data class ScreenInsets(val left: Int, val top: Int, val right: Int, val bottom: Int, val density: Float) {
-    /** The smallest visible rectangle: the screen inset by the system bars. */
     fun safeRect(screen: Rect): Rect =
         Rect(screen.l + left, screen.t + top, screen.r - right, screen.b - bottom)
 }
 
-/**
- * Visibility from z-order and bounds (`visibleToUser` is absent in fixtures). Base design §5.1:
- * non-empty bounds, outside system-bar insets with at least 24 dp on-screen, and no later-drawn
- * sibling subtree or higher-layer window covers the node centre.
- */
 object Occlusion {
     const val MIN_ON_SCREEN_DP: Float = 24f
 
@@ -53,14 +43,9 @@ object Occlusion {
         return true
     }
 
-    /** The snapshot's nodes that are visible under [insets], in document order. */
     fun visibleNodes(snapshot: ScreenSnapshot, insets: ScreenInsets): List<Node> =
         snapshot.nodes.filter { visible(snapshot, it, insets) }
 
-    /**
-     * The screen rectangle: the largest visible bounds in the snapshot. Container roots often
-     * carry empty bounds, so an empty-bounds node is not a valid screen extent.
-     */
     fun screenRect(snapshot: ScreenSnapshot): Rect =
         snapshot.nodes.map { it.bounds }.filter { it.isVisible }.maxByOrNull { it.width.toLong() * it.height } ?: Rect(0, 0, 0, 0)
 

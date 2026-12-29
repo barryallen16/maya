@@ -15,7 +15,15 @@ sealed class Action {
     data class Done(val summary: String) : Action()
 
     companion object {
-        private val XML_ARTIFACT = Regex("</?(?:invoke|user|assistant|p|div|tool|end_header_id)>|<\\|[^>]+\\|>", RegexOption.IGNORE_CASE)
+        private val XML_ARTIFACT = Regex("</?(?:invoke|user|assistant|p|div|tool|tool_call|arg_value|end_header_id)>|<\\|[^>]+\\|>", RegexOption.IGNORE_CASE)
+        private val INLINE_NEXT_ACTION = Regex(
+            "\\s+(?:(?:tap|longpress|type|scroll|wait)\\s+\\[?\\d+\\]?(?=\\s|$)|done\\s*(?:[:\\-]|(?:filled|stopped|typed|selected|created|opened|completed|sent|waiting)\\b))",
+            RegexOption.IGNORE_CASE,
+        )
+        private val TRAILING_PROSE_DONE = Regex(
+            "(?:^|[\\s.!])done\\s+(.+)$",
+            RegexOption.IGNORE_CASE,
+        )
         private val VALID_SCROLL_DIRS = setOf("up", "down", "left", "right", "forward", "backward")
         private val UNIT_WORDS = setOf(
             "min", "mins", "minute", "minutes", "sec", "secs", "second", "seconds",
@@ -46,7 +54,8 @@ sealed class Action {
                     val second = parts.getOrNull(1) ?: return null
                     val id = parseId(second)
                     if (id != null) {
-                        val text = parts.getOrNull(2)?.trim().orEmpty()
+                        val rawText = parts.getOrNull(2)?.trim().orEmpty()
+                        val text = rawText.split(INLINE_NEXT_ACTION, limit = 2).first().trim()
                         if (text.isEmpty()) return null
                         val firstWord = text.substringBefore(' ').lowercase().trimEnd('.', ',', '!', '?')
                         if (!second.startsWith("[") && firstWord in UNIT_WORDS) {
@@ -77,8 +86,14 @@ sealed class Action {
                 "back" -> Back
                 "home" -> Home
                 "wait" -> Wait((parts.getOrNull(1)?.toLongOrNull() ?: 500L).coerceIn(100L, 5000L))
-                "done" -> Done(trimmed.substringAfter(' ', "").trim())
-                else -> null
+                "done" -> Done(trimmed.substringAfter(' ', "").trim().removeSurrounding("<", ">").trim())
+                else -> {
+                    val proseDone = TRAILING_PROSE_DONE.find(trimmed)?.groupValues?.getOrNull(1)
+                        ?.trim()
+                        ?.removeSurrounding("<", ">")
+                        ?.trim()
+                    if (!proseDone.isNullOrEmpty()) Done(proseDone) else null
+                }
             }
         }
     }
@@ -142,6 +157,42 @@ object PostTapRules {
         if (TRANSPORT_GOAL.containsMatchIn(goal)) return false
         val vid = viewId.lowercase()
         return MUSIC_BLOCKED_VIEW_ID_SUFFIXES.any { vid.endsWith(it) }
+    }
+
+    fun musicAlreadyPlayingSummary(
+        pkg: String,
+        viewId: String?,
+        label: String,
+        goal: String,
+        playRequest: Boolean,
+        miniPlayerLabels: List<String> = emptyList(),
+    ): String? {
+        if (!playRequest || pkg !in MUSIC_PACKAGES || viewId.isNullOrBlank()) return null
+        val vid = viewId.lowercase()
+        val isMiniChrome = vid.endsWith(":id/mini_player_metadata") ||
+            vid.endsWith(":id/mini_player_play_pause_replay_button")
+        if (!isMiniChrome) return null
+        val allLabels = (listOf(label) + miniPlayerLabels).filter { it.isNotBlank() }
+        val hasPause = allLabels.any { it.contains("pause", ignoreCase = true) }
+        val hasPlayNotPause = !hasPause && allLabels.any {
+            it.contains("play video", ignoreCase = true) || it.trim().equals("play", ignoreCase = true)
+        }
+        if (hasPlayNotPause) return null
+        val goalTokens = ContactResolver.normalize(goal)
+            .split(' ')
+            .filter { it.length >= 4 && it !in PLAY_GOAL_STOP_WORDS }
+        val matchingLabel = if (goalTokens.isNotEmpty()) {
+            allLabels.firstOrNull { l ->
+                val norm = ContactResolver.normalize(l)
+                goalTokens.any { token -> norm.contains(token) }
+            }
+        } else {
+            null
+        }
+        if (!hasPause && matchingLabel == null) return null
+        val rawTitle = (matchingLabel ?: label).trim()
+        val cleanTitle = rawTitle.takeIf { it.isNotEmpty() && !it.contains("pause", ignoreCase = true) }
+        return if (cleanTitle != null) "Playing $cleanTitle" else "Playing"
     }
 
     fun musicAutoCompleteSummary(

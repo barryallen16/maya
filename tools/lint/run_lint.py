@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Single entry point for Maya's static guards (base design §11.1 K0.2). Standard library only."""
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import arch_android_guard  # noqa: E402
-import arch_version_label_guard  # noqa: E402
-import deps_guard  # noqa: E402
-import pii_guard  # noqa: E402
-import priv1_guard  # noqa: E402
-import size_guard  # noqa: E402
-import speaker_literal_guard  # noqa: E402
+import arch_android_guard
+import arch_version_label_guard
+import comments_guard
+import deps_guard
+import pii_guard
+import priv1_guard
+import size_guard
+import speaker_literal_guard
 
 GUARDS = [
     ("deps", deps_guard.findings),
@@ -20,6 +20,7 @@ GUARDS = [
     ("priv1_telemetry_and_logs", priv1_guard.findings),
     ("priv6_pii", pii_guard.findings),
     ("speaker_literals", speaker_literal_guard.findings),
+    ("no_comments", comments_guard.findings),
 ]
 
 

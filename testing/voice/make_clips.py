@@ -6,13 +6,11 @@ import base64, json, os, shutil, struct, sys, time, urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "clips")
-# Optional: a folder of extra 16 kHz clips to reuse (for example from the STT benchmark).
 BENCH = os.environ.get("MAYA_BENCH_CLIPS", "")
 KEY_FILE = os.environ.get("SARVAM_API_KEY_FILE", "")
 GAP_S = 1.6
 M, F = "arun_ta_customer", "nila_ta_customer"
 
-# name -> (language, speaker, text)
 SYNTH = {
     "timer_2min_en": ("en-IN", F, "set a timer for 2 minutes"),
     "time_en": ("en-IN", M, "what time is it"),
@@ -24,12 +22,11 @@ SYNTH = {
     "part_msg_vikram_a": ("en-IN", M, "send a message to Vikram saying"),
     "part_msg_vikram_b": ("en-IN", M, "I will be late"),
 }
-# Reused from the STT benchmark (research/05).
 REUSE = {
-    "t06_nila": "call_jaya_tamil",       # ஜெயாவுக்கு கால் பண்ணு
-    "t01_arun": "msg_jaya_late_ta",      # ஜெயாக்கு message பண்ணு, நான் லேட்டா வரேன்
-    "pause1s": "msg_jaya_pause1s_ta",    # same message, 1.0 s pause after "message பண்ணு"
-    "e02_arun": "alarm_630_en",          # set an alarm for 6:30 am
+    "t06_nila": "call_jaya_tamil",
+    "t01_arun": "msg_jaya_late_ta",
+    "pause1s": "msg_jaya_pause1s_ta",
+    "e02_arun": "alarm_630_en",
 }
 
 _last = [0.0]
@@ -117,7 +114,6 @@ def main():
             write(dst, trim(pcm16k_mono(tts(key, lang, spk, text))))
             print(f"tts {name} ok", flush=True)
         manifest[name] = {"lang": lang, "speaker": spk, "text": text, "s": round(len(read_pcm(dst)) / 32000, 2)}
-    # A command with exactly 1.0 s of silence in the middle, after an unfinished "... saying".
     a, b = read_pcm(os.path.join(OUT, "part_msg_vikram_a.wav")), read_pcm(os.path.join(OUT, "part_msg_vikram_b.wav"))
     write(os.path.join(OUT, "msg_vikram_pause1s_en.wav"), a + b"\x00\x00" * 16000 + b)
     manifest["msg_vikram_pause1s_en"] = {"parts": ["part_msg_vikram_a", "1.0 s silence", "part_msg_vikram_b"],

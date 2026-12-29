@@ -54,7 +54,6 @@ import app.maya.orchestrator.turn.TurnPorts
 import java.io.File
 import java.util.concurrent.CancellationException
 
-/** Deterministic clock; [advance] moves both readings. */
 class FakeClock(startMs: Long = 0L) : Clock {
     private val start = startMs
     var currentMs: Long = startMs
@@ -70,7 +69,6 @@ class FakeClock(startMs: Long = 0L) : Clock {
     }
 }
 
-/** Scripted cancellation token; [cancel] flips the flag and [throwIfCancelled] throws. */
 class FakeCancelToken(cancelled: Boolean = false) : CancelToken {
     override var isCancelled: Boolean = cancelled
         private set
@@ -84,7 +82,6 @@ class FakeCancelToken(cancelled: Boolean = false) : CancelToken {
     }
 }
 
-/** Recording telemetry sink; PRIV-1-safe because the events carry no content. */
 class RecordingTelemetry : Telemetry {
     val events = mutableListOf<TelemetryEvent>()
 
@@ -93,7 +90,6 @@ class RecordingTelemetry : Telemetry {
     }
 }
 
-/** Shared call log so tests can assert cross-port ordering (card before prompt before listen). */
 class CallLog {
     val entries = mutableListOf<String>()
 
@@ -102,7 +98,6 @@ class CallLog {
     }
 }
 
-/** Recording overlay; drops the card into [log] so ordering with [ScriptedConfirm] is observable. */
 class RecordingOverlay(private val log: CallLog = CallLog()) : OverlayPort {
     val shown = mutableListOf<ConfirmCard>()
     val pills = mutableListOf<AudioState>()
@@ -130,7 +125,6 @@ class RecordingOverlay(private val log: CallLog = CallLog()) : OverlayPort {
     }
 }
 
-/** Scripted confirm port; logs prompt, handOff and listen inside the one confirm call. */
 class ScriptedConfirm(val results: MutableList<ConfirmResult> = mutableListOf(), private val log: CallLog = CallLog()) : ConfirmPort {
     val specs = mutableListOf<ConfirmSpec>()
     val calls: Int get() = specs.size
@@ -145,7 +139,6 @@ class ScriptedConfirm(val results: MutableList<ConfirmResult> = mutableListOf(),
     }
 }
 
-/** Scripted understander that can cancel the token mid-call to model a `Resumed` epoch bump. */
 class ScriptedUnderstander(
     var result: Understanding = Understanding.Labels(emptyList()),
     private val cancelOnCall: FakeCancelToken? = null,
@@ -159,7 +152,6 @@ class ScriptedUnderstander(
     }
 }
 
-/** Fixed resolver; records each label and returns the configured [Resolution]. */
 class ScriptedResolver(private var resolution: Resolution? = null) : EntityResolver {
     val resolved = mutableListOf<LabelledIntent>()
     var fallback: (LabelledIntent, Utterance, DialogueState, TurnCtx) -> Resolution = { li, _, _, _ ->
@@ -175,12 +167,10 @@ class ScriptedResolver(private var resolution: Resolution? = null) : EntityResol
         HeaderMatch.MATCH
 }
 
-/** Fixed grounding gate. */
 class ScriptedGrounding(var result: Grounding = Grounding.Ok) : GroundingGate {
     override fun check(ri: ResolvedIntent, u: Utterance, d: DialogueState): Grounding = result
 }
 
-/** Scripted policy engine over the real [app.maya.policy.engine.DefaultPolicyEngine] or a fixed decision. */
 class ScriptedPolicy(var decision: Decision? = null) : PolicyEngine {
     var delegate: PolicyEngine? = null
     val calls = mutableListOf<Pair<Resolution, Grounding?>>()
@@ -197,14 +187,12 @@ class ScriptedPolicy(var decision: Decision? = null) : PolicyEngine {
     }
 }
 
-/** In-memory contact list. */
 class TestContacts(var contacts: List<ContactRef> = emptyList()) : ContactsPort {
     override fun all(): List<ContactRef> = contacts
 
     override fun byId(id: Long): ContactRef? = contacts.firstOrNull { it.contactId == id }
 }
 
-/** In-memory package inventory. */
 class TestPackages(var launchableApps: List<AppRef> = emptyList(), var enabled: Set<String> = emptySet()) : PackagesPort {
     override fun launchable(): List<AppRef> = launchableApps
 
@@ -213,7 +201,6 @@ class TestPackages(var launchableApps: List<AppRef> = emptyList(), var enabled: 
     override fun resolves(i: IntentSpec): List<String> = emptyList()
 }
 
-/** Recording no-UI leg; the single place a turn may cause a side effect. */
 class RecordingNoUi(
     override val id: ExecutorId,
     var runResult: (ResolvedIntent) -> NoUiResult = {
@@ -235,7 +222,6 @@ class RecordingNoUi(
     }
 }
 
-/** Renderer that records the rendered lines without a phrase table. */
 class RecordingRenderer : LineRenderer {
     val lines = mutableListOf<LineSpec>()
 
@@ -245,7 +231,6 @@ class RecordingRenderer : LineRenderer {
     }
 }
 
-/** Account preferences fixture for the resolver and flow legs. */
 class TestPrefs(initial: app.maya.contracts.AccountPrefsData = app.maya.contracts.AccountPrefsData()) :
     app.maya.contracts.AccountPrefsPort {
     var current: app.maya.contracts.AccountPrefsData = initial
@@ -258,7 +243,6 @@ class TestPrefs(initial: app.maya.contracts.AccountPrefsData = app.maya.contract
     }
 }
 
-/** Test support shared by the orchestrator tests. */
 object TestSupport {
     fun utterance(text: String, lang: Lang = Lang.EN, script: Script = Script.LATIN): Utterance {
         val words = text.split(" ").mapIndexed { index, w ->
@@ -330,7 +314,6 @@ object TestSupport {
         epoch: Long = 1,
     ): TurnCtx = TurnCtx(TurnId(turnId), epoch, cancel, clock)
 
-    /** Locates the repository root from the test working directory. */
     fun repoRoot(): File {
         var dir: File? = File("").absoluteFile
         while (dir != null) {
@@ -340,7 +323,6 @@ object TestSupport {
         error("cannot locate Maya repository root from ${File("").absolutePath}")
     }
 
-    /** A capability registry copy where every row is shipped, so §3.5 rows 4–8 are reachable. */
     fun shippedRegistry(): app.maya.policy.registry.CapabilityRegistry {
         val root = repoRoot()
         val shipped = File(root, "policy/capabilities.json").readText()

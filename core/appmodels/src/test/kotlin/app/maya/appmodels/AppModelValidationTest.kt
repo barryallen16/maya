@@ -5,10 +5,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Each §5.2 validation rule fails with `<modelId>: <field>: <reason>`, using the minimal fixture
- * from [AppModelLoaderTest] as the valid base.
- */
 class AppModelValidationTest {
     private val base = """
         {

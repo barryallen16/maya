@@ -10,7 +10,6 @@ import app.maya.contracts.ScreenSnapshot
 import app.maya.contracts.WindowInfo
 import app.maya.contracts.WindowType
 
-/** Inline synthetic snapshot builders for the SCR7 snapshot helper tests. */
 object SnapshotFixtures {
     val baseFlags = NodeFlags(
         clickable = false,
@@ -91,7 +90,6 @@ object SnapshotFixtures {
         masked = false,
     )
 
-    /** Full-screen 1080x2400 application window used by the occlusion fixtures. */
     fun screenNode(key: Int = 0, drawOrder: Int = 0): Node =
         node(key = key, drawOrder = drawOrder, bounds = Rect(0, 0, 1080, 2400))
 }

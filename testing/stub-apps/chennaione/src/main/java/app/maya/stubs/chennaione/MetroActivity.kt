@@ -22,11 +22,6 @@ import app.maya.stubs.core.StubActivity
 import app.maya.stubs.core.Ui
 import `in`.mobility.cumta.R
 
-/**
- * Metro QR tickets: From and To stations (each opens the searchable station list), Single or
- * Return Journey, 1 to 6 passengers, the fare by CMRL's distance slabs, and "Proceed to Pay",
- * which opens the "Pay ₹N" sheet.
- */
 class MetroActivity : StubActivity() {
     private var from: MetroStation? = null
     private var to: MetroStation? = null
@@ -108,7 +103,6 @@ class MetroActivity : StubActivity() {
     private fun caption(text: String): TextView =
         Ui.text(this, text, 14f, bold = true, color = Color.DKGRAY).apply { setPadding(0, Ui.dp(this@MetroActivity, 16), 0, Ui.dp(this@MetroActivity, 4)) }
 
-    /** "From · Koyambedu" as one clickable row. */
     private fun stationRow(label: String, value: TextView, id: Int, onClick: () -> Unit): LinearLayout = Ui.column(this).apply {
         this.id = id
         isClickable = true
@@ -216,7 +210,6 @@ class MetroActivity : StubActivity() {
     }
 }
 
-/** The searchable station list for From or To; returns the chosen station's name. */
 class StationPickerActivity : StubActivity() {
     private lateinit var list: RecyclerList
     private var field = "from"
@@ -273,7 +266,6 @@ class StationPickerActivity : StubActivity() {
         })
     }
 
-    /** A blue or green dot for the station's first line. */
     private fun lineDot(s: MetroStation): View = View(this).apply {
         val blue = s.lines.first() == MetroLine.BLUE
         background = GradientDrawable().apply {

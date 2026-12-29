@@ -15,11 +15,6 @@ import app.maya.contracts.TurnCtx
 import app.maya.orchestrator.router.NoUiExecutor
 import app.maya.orchestrator.router.NoUiResult
 
-/**
- * `noui.clock` leg for base design §5.6, A4/A5: `ALARM_SET` and `TIMER_SET` through the
- * `AlarmClock` intents with `EXTRA_SKIP_UI`. The intent must resolve to a handler before it is
- * started; an unresolvable clock app or a missing slot is an honest failure.
- */
 class ClockExecutor(private val context: Context) : NoUiExecutor {
     override val id: ExecutorId = ExecutorId(CLOCK_ID)
 
@@ -65,25 +60,19 @@ class ClockExecutor(private val context: Context) : NoUiExecutor {
     }
 }
 
-/** One planned clock request, or the honest reason the slots did not form one. */
 private sealed interface ClockPlan {
     data class Ready(val intent: Intent, val evidence: String, val line: PhraseId, val name: String) : ClockPlan
     data class Bad(val why: String) : ClockPlan
 }
 
-/** `noui.clock` rule id named by `policy/capabilities.json`. */
 internal const val CLOCK_ID = "noui.clock"
 
-/** `AlarmClock.ACTION_SET_ALARM` with `EXTRA_SKIP_UI`; no content message is carried. */
-// shortcut: no clock package is pinned (the registry's clockPackage needs account prefs), the
-// resolveActivity check gates it; upgrade when clockPackage lands in AccountPrefsData.
 internal fun alarmIntent(hour: Int, minute: Int): Intent =
     Intent(AlarmClock.ACTION_SET_ALARM)
         .putExtra(AlarmClock.EXTRA_HOUR, hour)
         .putExtra(AlarmClock.EXTRA_MINUTES, minute)
         .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
 
-/** `AlarmClock.ACTION_SET_TIMER` with the length in seconds; no content message is carried. */
 internal fun timerIntent(seconds: Int): Intent =
     Intent(AlarmClock.ACTION_SET_TIMER)
         .putExtra(AlarmClock.EXTRA_LENGTH, seconds)

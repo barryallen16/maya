@@ -80,7 +80,6 @@ class ReminderCommandTest {
 
     @Test
     fun onlyAnExplicitReminderWordMakesAReminder() {
-        // A message or call that mentions a time stays a message or call.
         assertNull(ReminderCommand.parse("message Amma that I will reach at 9 pm", morning))
         assertNull(ReminderCommand.parse("message Amma at 9 pm", morning))
         assertNull(ReminderCommand.parse("set an alarm for 6 pm", morning))

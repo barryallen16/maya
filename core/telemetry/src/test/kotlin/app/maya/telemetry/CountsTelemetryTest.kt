@@ -46,7 +46,6 @@ class CountsTelemetryTest {
         ring.record(CountRecord("STATE_HIT", mapOf("modelId" to 1L)))
         val json = ring.exportJson()
         assertEquals("""{"STATE_HIT":{"modelId":1}}""", json)
-        // counts only: every exported value is a number, never text
         val tree = app.maya.contracts.Json.parse(json)
         for ((_, attrs) in (tree as app.maya.contracts.JsonValue.Obj).entries) {
             for ((_, value) in (attrs as app.maya.contracts.JsonValue.Obj).entries) {

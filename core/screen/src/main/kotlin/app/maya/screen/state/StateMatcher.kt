@@ -6,21 +6,12 @@ import app.maya.screen.selector.SelectorMatcher
 import app.maya.screen.selector.SelectorParser
 import app.maya.screen.snapshot.OverlayEvaluator
 
-/** Matched exclusive state id plus the overlay flags that hold next to it. Base design §5.2 (`overlays`). */
 data class StateMatch(
     val stateId: String,
     val overlays: Set<String> = emptySet(),
 )
 
-/**
- * Evaluates state markers in declaration order and reports the first match.
- * Overlays are orthogonal flags evaluated against the same snapshot and never affect state order.
- */
 object StateMatcher {
-    /**
-     * Returns the first [StateSpec] whose `allOf`, `anyOf` and `noneOf` pass, with the declared
-     * [overlays], or null when no state matches. A spec with neither `allOf` nor `anyOf` matches nothing.
-     */
     fun match(
         snapshot: ScreenSnapshot,
         states: List<StateSpec>,
@@ -31,7 +22,6 @@ object StateMatcher {
         return StateMatch(state.id, OverlayEvaluator.evaluate(snapshot, overlays, resolve))
     }
 
-    /** True when [spec]'s markers hold on [snapshot]. Unknown selector syntax throws [IllegalArgumentException]. */
     fun matches(
         snapshot: ScreenSnapshot,
         spec: StateSpec,
@@ -45,13 +35,11 @@ object StateMatcher {
         return spec.noneOf.none { exists(snapshot, it, resolve) }
     }
 
-    /** True when [raw] matches at least one node; `@name` references resolve through [resolve]. */
     fun exists(snapshot: ScreenSnapshot, raw: String, resolve: (String) -> String? = { null }): Boolean {
         val selector = SelectorParser.parse(raw)
         return SelectorMatcher.exists(snapshot, selector, refResolver(resolve))
     }
 
-    /** Compiled reference resolver shared by every matcher in this module. */
     internal fun refResolver(resolve: (String) -> String?): (String) -> Selector? {
         val cache = HashMap<String, Selector?>()
         return { name ->

@@ -9,10 +9,10 @@ import json, os, struct, sys, wave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CLIPS = os.path.join(HERE, "clips")
-VOICED = 500          # same amplitude threshold as the debug VoiceInput
-WINDOW = 1024         # bytes (32 ms) taken from the clip's first voiced sample
+VOICED = 500
+WINDOW = 1024
 SERVER_SILENCE_MS = 1000
-SERVER_LATENCY_MS = 280  # measured on the emulator: final median 1280 ms after speech end
+SERVER_LATENCY_MS = 280
 
 
 def pcm_of(path):
@@ -61,12 +61,12 @@ def finals_timeline(name, index, stream_offset_ms):
 
 def self_test():
     index = load_index()
-    lead = b"\x00\x00" * 16 * 400  # 400 ms, as the debug input's default lead_ms
+    lead = b"\x00\x00" * 16 * 400
     ok = True
     for name, c in index.items():
         stream = lead + c["pcm"] + b"\x00\x00" * 16 * 1500
         found, upto = None, 0
-        for upto in range(4096, len(stream) + 4096, 4096):  # the recorder's 128 ms chunks
+        for upto in range(4096, len(stream) + 4096, 4096):
             found = identify(stream[:upto], index)
             if found:
                 break

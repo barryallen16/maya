@@ -7,7 +7,6 @@ import android.widget.LinearLayout
 import app.maya.stubs.core.StubActivity
 import app.maya.stubs.core.Ui
 
-/** The outgoing-call screen. No call is placed; "End call" records call_ended and closes. */
 class CallActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

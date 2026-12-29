@@ -152,7 +152,7 @@ class NormalisationTest(unittest.TestCase):
     def test_android_and_python_json_spell_the_same_request_alike(self):
         a = mock.describe("POST", "/v2/chat/completions", [], "application/json", planner_body("x", temperature=0.0))
         android = json.loads(planner_body("x"))
-        android["temperature"] = 0  # Android's org.json writes 0.0 as 0, with its own key order
+        android["temperature"] = 0
         b = mock.describe("POST", "/v2/chat/completions", [], "application/json; charset=utf-8",
                           json.dumps(dict(reversed(list(android.items())))).encode())
         self.assertEqual(a.key, b.key)
@@ -307,7 +307,7 @@ class RealtimeTest(MockTestCase):
             if end:
                 ws.send_text('{"event":"end"}')
         except OSError:
-            pass  # the mock may close first (missing cassette)
+            pass
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline and not any(e.get("event") in ("transcript.final", "error") for e in events):
             time.sleep(0.02)
@@ -330,7 +330,7 @@ class RealtimeTest(MockTestCase):
         self.fail("the recorder did not save the session")
 
     def test_record_then_replay_a_realtime_session(self):
-        audio = b"\x00" * 3200 + bytes(range(256)) * 125  # leading digital silence, then 32000 bytes of "speech"
+        audio = b"\x00" * 3200 + bytes(range(256)) * 125
         recorder = self.start("record")
         names, events = self.session(recorder, audio)
         self.assertEqual(["vad.speech_start", "transcript.final"], names)

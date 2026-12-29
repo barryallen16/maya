@@ -1,0 +1,623 @@
+{
+  "id": "namma_yatri",
+  "displayName": "Namma Yatri",
+  "packages": [
+    "in.juspay.nammayatri"
+  ],
+  "aliases": [
+    "namma yatri",
+    "nammayatri",
+    "ny"
+  ],
+  "selectors": {
+    "webview_close": "id:webview_close",
+    "webview_refresh": "id:webview_refresh",
+    "login_heading": "text~:\"What's your mobile number?\"",
+    "login_continue": "text:\"Continue\" clickable:true",
+    "home_where": "id:home_where_are_you_going",
+    "service_metro": "id:service_option_METRO_V2",
+    "confirm_pickup_btn": "id:confirm_footer_src",
+    "search_input": "class:android.widget.EditText editable:true focused:true",
+    "search_source": "desc~:/^Currently selected source is / clickable:true",
+    "search_suggestion": "class:android.widget.Button clickable:true desc~:/\\d+(\\.\\d+)?\\s*km/",
+    "choose_ride_heading": "text:\"Choose a ride\"",
+    "fare_card": "id~:/^choose_ride_card_/ clickable:true",
+    "fare_card_auto": "id:choose_ride_card_auto",
+    "fare_card_singapengal_auto": "id:choose_ride_card_singapengal_auto",
+    "fare_card_ac_cab": "id:choose_ride_card_ac_cab",
+    "book_ride_cta": "id:review_journey_button_cta",
+    "searching_heading": "text~:/Finding nearby drivers|Request sent to drivers/",
+    "searching_cancel": "id:home_navigation_6_back",
+    "active_ride_otp": "desc~:/^OTP:\\s*(\\d\\s*){4}/",
+    "cancel_trip_btn": "id:cancel-trip-button-main",
+    "cancel_reason_heading": "text:\"Let us know the reason for cancellation\"",
+    "cancel_reason_submit": "id:cancellation_reason_submit",
+    "cancel_reason_go_back": "id:cancellation_reason_go_back",
+    "metro_source_card": "id:source-card",
+    "metro_dest_card": "id:destination-card",
+    "metro_book_ticket_btn": "id:book-ticket-button",
+    "metro_station_input": "desc:\"Enter destination station name\" editable:true",
+    "metro_station_row": "id~:/^destination-station-item-other-/",
+    "metro_pay_btn": "id:journey-info-pay-button",
+    "payment_overlay": "desc:\"scn_paymentpagescreen\"",
+    "payment_pay_btn": "desc:\"btn_pay\"",
+    "payment_back": "desc:\"tlb_backpress\""
+  },
+  "states": [
+    {
+      "id": "payment_sheet",
+      "allOf": [
+        {
+          "selector": "@payment_overlay"
+        }
+      ]
+    },
+    {
+      "id": "webview_promo",
+      "allOf": [
+        {
+          "selector": "@webview_close"
+        }
+      ]
+    },
+    {
+      "id": "login_required",
+      "allOf": [
+        {
+          "selector": "@login_heading"
+        }
+      ]
+    },
+    {
+      "id": "cancel_sheet",
+      "allOf": [
+        {
+          "selector": "@cancel_reason_heading"
+        },
+        {
+          "selector": "@cancel_reason_submit"
+        }
+      ]
+    },
+    {
+      "id": "active_ride",
+      "allOf": [
+        {
+          "selector": "@cancel_trip_btn"
+        },
+        {
+          "selector": "@active_ride_otp"
+        }
+      ]
+    },
+    {
+      "id": "searching",
+      "allOf": [
+        {
+          "selector": "@searching_heading"
+        }
+      ]
+    },
+    {
+      "id": "metro_fare",
+      "allOf": [
+        {
+          "selector": "@metro_pay_btn"
+        }
+      ]
+    },
+    {
+      "id": "metro_picker",
+      "allOf": [
+        {
+          "selector": "@metro_station_input"
+        }
+      ]
+    },
+    {
+      "id": "metro_home",
+      "allOf": [
+        {
+          "selector": "@metro_source_card"
+        },
+        {
+          "selector": "@metro_dest_card"
+        }
+      ]
+    },
+    {
+      "id": "estimates",
+      "allOf": [
+        {
+          "selector": "@choose_ride_heading"
+        },
+        {
+          "selector": "@book_ride_cta"
+        }
+      ]
+    },
+    {
+      "id": "confirm_pickup",
+      "allOf": [
+        {
+          "selector": "@confirm_pickup_btn"
+        }
+      ]
+    },
+    {
+      "id": "trip_search",
+      "allOf": [
+        {
+          "selector": "@search_input"
+        },
+        {
+          "selector": "@search_source"
+        }
+      ]
+    },
+    {
+      "id": "home",
+      "allOf": [
+        {
+          "selector": "@home_where"
+        }
+      ]
+    }
+  ],
+  "traps": [
+    {
+      "id": "dismiss_launch_webview",
+      "whenState": "webview_promo",
+      "match": {
+        "selector": "@webview_close"
+      },
+      "action": "tap",
+      "target": "@webview_close",
+      "forbidWhen": "payment_sheet"
+    }
+  ],
+  "noUiHandlers": [],
+  "flows": [
+    {
+      "id": "read_fares",
+      "description": "Open Namma Yatri, enter drop location, read vehicle estimates, and stop before booking.",
+      "slots": [
+        {
+          "name": "to",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "utteranceExamples": [
+        "check namma yatri fare to CMBT",
+        "how much is namma yatri auto to airport"
+      ],
+      "entryStates": [
+        "home",
+        "trip_search",
+        "estimates"
+      ],
+      "steps": [
+        {
+          "id": "open",
+          "op": "open_app",
+          "expectState": "home",
+          "timeoutMs": 8000
+        },
+        {
+          "id": "open_search",
+          "op": "tap",
+          "target": "@home_where",
+          "skipIfState": "trip_search",
+          "expectState": "trip_search",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "enter_drop",
+          "op": "type",
+          "target": "@search_input",
+          "value": "{to}",
+          "skipIfMissingSlot": "to",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "pick_drop",
+          "op": "pick_row",
+          "row": "@search_suggestion",
+          "by": {
+            "parser": "suggestion_parser",
+            "field": "place",
+            "equals": "{to}",
+            "matchMode": "token"
+          },
+          "timeoutMs": 6000
+        },
+        {
+          "id": "read_estimates",
+          "op": "read_rows",
+          "target": "@fare_card",
+          "parser": "fare_parser",
+          "into": "fares",
+          "max": 6
+        },
+        {
+          "id": "stop_at_fares",
+          "op": "stop"
+        }
+      ],
+      "milestones": [
+        {
+          "id": "search_open",
+          "reached": [
+            {
+              "selector": "@search_input"
+            }
+          ],
+          "steps": [
+            "open_search"
+          ],
+          "agentAllowed": false
+        },
+        {
+          "id": "fares_shown",
+          "reached": [
+            {
+              "selector": "@fare_card"
+            }
+          ],
+          "steps": [
+            "read_estimates"
+          ],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "fares_read",
+          "allOf": [
+            {
+              "selector": "@choose_ride_heading"
+            },
+            {
+              "selector": "@fare_card",
+              "minCount": 1
+            }
+          ],
+          "parser": "fare_parser",
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    },
+    {
+      "id": "book_ride",
+      "description": "Select a Namma Yatri vehicle card, confirm the booking, and tap Book Ride.",
+      "slots": [
+        {
+          "name": "vehicle",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "utteranceExamples": [
+        "book namma yatri auto",
+        "book a cab on namma yatri"
+      ],
+      "entryStates": [
+        "estimates"
+      ],
+      "steps": [
+        {
+          "id": "assert_estimates",
+          "op": "assert_state",
+          "expectState": "estimates"
+        },
+        {
+          "id": "pick_vehicle",
+          "op": "pick_row",
+          "row": "@fare_card",
+          "by": {
+            "parser": "fare_parser",
+            "field": "vehicle",
+            "equals": "{vehicle}",
+            "matchMode": "token"
+          },
+          "timeoutMs": 6000
+        },
+        {
+          "id": "confirm_booking",
+          "op": "confirm",
+          "value": "Book {vehicle} on Namma Yatri for the fare shown.",
+          "timeoutMs": 9000
+        },
+        {
+          "id": "tap_book",
+          "op": "tap",
+          "target": "@book_ride_cta",
+          "expectState": "searching",
+          "timeoutMs": 8000
+        }
+      ],
+      "milestones": [
+        {
+          "id": "vehicle_picked",
+          "reached": [
+            {
+              "selector": "@choose_ride_heading"
+            }
+          ],
+          "steps": [
+            "pick_vehicle"
+          ],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "searching_started",
+          "allOf": [
+            {
+              "selector": "@searching_heading"
+            }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    },
+    {
+      "id": "book_metro",
+      "description": "Select Metro destination in Namma Yatri, read fare, confirm, and stop before paying.",
+      "slots": [
+        {
+          "name": "station",
+          "required": true,
+          "type": "string"
+        }
+      ],
+      "utteranceExamples": [
+        "book metro ticket to Central on namma yatri",
+        "check metro fare to Airport in namma yatri"
+      ],
+      "entryStates": [
+        "home",
+        "metro_home"
+      ],
+      "steps": [
+        {
+          "id": "open_metro",
+          "op": "tap",
+          "target": "@service_metro",
+          "skipIfState": "metro_home",
+          "expectState": "metro_home",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "open_dest_picker",
+          "op": "tap",
+          "target": "@metro_dest_card",
+          "expectState": "metro_picker",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "enter_station",
+          "op": "type",
+          "target": "@metro_station_input",
+          "value": "{station}",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "pick_station",
+          "op": "pick_row",
+          "row": "@metro_station_row",
+          "by": {
+            "parser": "station_parser",
+            "field": "station",
+            "equals": "{station}",
+            "matchMode": "token"
+          },
+          "timeoutMs": 6000
+        },
+        {
+          "id": "proceed_to_fare",
+          "op": "tap",
+          "target": "@metro_book_ticket_btn",
+          "expectState": "metro_fare",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "read_metro_fare",
+          "op": "read_text",
+          "target": "@metro_pay_btn",
+          "into": "metro_fare",
+          "timeoutMs": 5000
+        },
+        {
+          "id": "confirm_metro_pay",
+          "op": "confirm",
+          "value": "Proceed to payment for Metro ticket to {station}?",
+          "timeoutMs": 9000
+        },
+        {
+          "id": "stop_before_pay",
+          "op": "stop"
+        }
+      ],
+      "milestones": [
+        {
+          "id": "metro_fare_shown",
+          "reached": [
+            {
+              "selector": "@metro_pay_btn"
+            }
+          ],
+          "steps": [
+            "read_metro_fare"
+          ],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "metro_fare_ready",
+          "allOf": [
+            {
+              "selector": "@metro_pay_btn"
+            }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    },
+    {
+      "id": "cancel_ride",
+      "description": "Open cancellation modal on an active ride, confirm cancellation, and submit.",
+      "slots": [],
+      "utteranceExamples": [
+        "cancel my namma yatri ride"
+      ],
+      "entryStates": [
+        "active_ride"
+      ],
+      "steps": [
+        {
+          "id": "open_cancel",
+          "op": "tap",
+          "target": "@cancel_trip_btn",
+          "expectState": "cancel_sheet",
+          "timeoutMs": 6000
+        },
+        {
+          "id": "confirm_cancel",
+          "op": "confirm",
+          "value": "Cancel your active Namma Yatri ride?",
+          "timeoutMs": 9000
+        },
+        {
+          "id": "submit_cancel",
+          "op": "tap",
+          "target": "@cancel_reason_submit",
+          "timeoutMs": 6000
+        }
+      ],
+      "milestones": [
+        {
+          "id": "cancel_modal_open",
+          "reached": [
+            {
+              "selector": "@cancel_reason_submit"
+            }
+          ],
+          "steps": [
+            "open_cancel"
+          ],
+          "agentAllowed": false
+        }
+      ],
+      "postconditions": [
+        {
+          "id": "cancel_submitted",
+          "allOf": [
+            {
+              "selector": "@cancel_reason_heading"
+            }
+          ],
+          "evidence": "screen"
+        }
+      ],
+      "maxStepFailures": 2
+    }
+  ],
+  "variants": [],
+  "overlays": {
+    "payment_sheet": "@payment_overlay"
+  },
+  "pii": [
+    "@search_suggestion",
+    "@active_ride_otp"
+  ],
+  "allowedHandoffPackages": [],
+  "gestureOnly": [],
+  "vocabularies": {},
+  "parsers": [
+    {
+      "id": "suggestion_parser",
+      "appliesTo": "@search_suggestion",
+      "pattern": "^(?<place>.+?)(?:\\s+(?<distance>\\d+(?:\\.\\d+)?\\s*km))?$",
+      "types": {
+        "place": "text",
+        "distance": "text"
+      }
+    },
+    {
+      "id": "fare_parser",
+      "appliesTo": "@fare_card",
+      "pattern": "^(?<vehicle>.+?)(?:\\s+\u20b9(?<fare>[\\d,]+))?$",
+      "types": {
+        "vehicle": "text",
+        "fare": "money"
+      }
+    },
+    {
+      "id": "station_parser",
+      "appliesTo": "@metro_station_row",
+      "pattern": "^(?<station>.+)$",
+      "types": {
+        "station": "text"
+      }
+    }
+  ],
+  "inputs": {
+    "@search_input": {
+      "strategies": [
+        "a11y_ime"
+      ],
+      "minChars": 3,
+      "verify": "suggestion_parser"
+    },
+    "@metro_station_input": {
+      "strategies": [
+        "a11y_ime"
+      ],
+      "minChars": 2,
+      "verify": "station_parser"
+    }
+  },
+  "hazards": {
+    "blocked": [
+      "@payment_pay_btn"
+    ],
+    "confirmBefore": [
+      "@book_ride_cta",
+      "@metro_pay_btn",
+      "@cancel_reason_submit"
+    ],
+    "irreversible": [
+      "tap_book",
+      "submit_cancel"
+    ],
+    "neverDismiss": [
+      "@payment_overlay"
+    ],
+    "requireYesFor": [
+      "@login_continue"
+    ]
+  },
+  "fixtures": [
+    "payment_sheet",
+    "webview_promo",
+    "login_required",
+    "cancel_sheet",
+    "active_ride",
+    "searching",
+    "metro_fare",
+    "metro_picker",
+    "metro_home",
+    "estimates",
+    "confirm_pickup",
+    "trip_search",
+    "home"
+  ],
+  "unverifiedVariants": []
+}

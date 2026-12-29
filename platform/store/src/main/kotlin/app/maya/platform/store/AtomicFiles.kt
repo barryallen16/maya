@@ -9,7 +9,6 @@ import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.nio.file.StandardOpenOption
 
-/** Atomic file writes: temp file in the same directory, then rename over the target. */
 object AtomicFiles {
     fun writeTextAtomically(file: File, text: String) {
         val dir = file.parentFile ?: error("target has no parent directory")
@@ -28,7 +27,6 @@ object AtomicFiles {
         }
     }
 
-    /** Seam so tests can force a failed move and assert the temp file is still cleaned up. */
     internal var moveFile: (Path, Path) -> Unit = ::defaultMove
 
     private fun defaultMove(source: Path, target: Path) {
@@ -39,8 +37,6 @@ object AtomicFiles {
         }
     }
 
-    // Best effort: the rename is already atomic; a directory fsync only hardens the durability of it,
-    // and platforms without directory fsync (Android's FUSE storage) throw and are ignored.
     private fun syncDirectory(dir: File) {
         try {
             FileChannel.open(dir.toPath(), StandardOpenOption.READ).use { it.force(true) }

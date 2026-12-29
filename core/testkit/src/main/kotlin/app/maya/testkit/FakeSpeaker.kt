@@ -8,7 +8,6 @@ import app.maya.contracts.SpeakResult
 import app.maya.contracts.Speaker
 import app.maya.contracts.TurnCtx
 
-/** Records spoken lines, earcons and precache calls; returns queued [SpeakResult]s in order, else [defaultResult]. */
 class FakeSpeaker(var defaultResult: SpeakResult = SpeakResult.Done) : Speaker {
     private val queue = ArrayDeque<SpeakResult>()
     private val lock = Any()
@@ -16,7 +15,6 @@ class FakeSpeaker(var defaultResult: SpeakResult = SpeakResult.Done) : Speaker {
     private val earconOrder = mutableListOf<Earcon>()
     private val precached = mutableListOf<LineSpec>()
 
-    /** One spoken line: the [LineSpec] and the [Lang] it was spoken in. */
     data class SpokenLine(val line: LineSpec, val lang: Lang)
 
     fun enqueue(result: SpeakResult) {

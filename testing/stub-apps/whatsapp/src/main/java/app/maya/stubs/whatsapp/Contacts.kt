@@ -6,13 +6,8 @@ import android.content.pm.PackageManager
 import android.provider.ContactsContract
 import app.maya.stubs.core.WhatsAppLinks
 
-/** A phonebook entry with a number, as WhatsApp lists it. */
 data class Person(val name: String, val number: String)
 
-/**
- * Reads the phonebook when READ_CONTACTS was granted (install with `adb install -g`); otherwise
- * the stub shows bare numbers, like WhatsApp does for unsaved ones.
- */
 object Contacts {
     fun all(context: Context): List<Person> {
         if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return emptyList()
@@ -35,7 +30,6 @@ object Contacts {
 
     fun nameFor(context: Context, phone: String): String? = all(context).firstOrNull { WhatsAppLinks.samePerson(it.number, phone) }?.name
 
-    /** The number as WhatsApp links want it: digits with the country code (91 for 10-digit Indian numbers). */
     fun international(number: String): String {
         val plus = number.trim().startsWith("+")
         var d = number.filter { it.isDigit() }

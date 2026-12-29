@@ -38,7 +38,6 @@ class ScriptDetectorTest {
 
     @Test
     fun tamilScriptIsAcceptedWhenSttTagSaysMalayalam() {
-        // §4.2 noise guard: Tamil script is always accepted, even tagged ml-IN.
         assertEquals(Script.TAMIL, ScriptDetector.detect("இப்போது"))
     }
 }

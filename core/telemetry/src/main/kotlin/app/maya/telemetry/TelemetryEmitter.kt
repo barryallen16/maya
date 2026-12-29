@@ -3,11 +3,6 @@ package app.maya.telemetry
 import app.maya.contracts.Telemetry
 import app.maya.contracts.TelemetryEvent
 
-/**
- * Emitter that validates every event against [TelemetryEventSpecRegistry] before handing it to
- * [sink]. Base design §3.4 (`Telemetry`), §8 PRIV-1: only registered events and allowed field
- * types may be emitted, so free-text values are rejected by type, not by convention.
- */
 class TelemetryEmitter(
     private val sink: Telemetry,
     private val registry: List<TelemetryEventSpec> = TelemetryEventSpecRegistry.specs,
@@ -18,7 +13,6 @@ class TelemetryEmitter(
         sink.emit(e)
     }
 
-    /** Throws when [e] is not a registered event or carries a field its spec does not allow. */
     fun validate(e: TelemetryEvent) {
         val eventName = eventNameOf(e)
         val spec = registry.firstOrNull { it.event == eventName }
@@ -38,12 +32,10 @@ class TelemetryEmitter(
         }
     }
 
-    /** The event name of [e]: the sealed hierarchy's [FlowTelemetryEvent.event], else the class name. */
     private fun eventNameOf(e: TelemetryEvent): String =
         (e as? FlowTelemetryEvent)?.event ?: e.javaClass.simpleName
 
     private companion object {
-        /** Closed-id types are string-backed value classes; only declared closed ids are accepted. */
         val CLOSED_ID_TYPES = setOf(
             "ModelId",
             "FlowId",
@@ -58,7 +50,6 @@ class TelemetryEmitter(
             "TurnId",
             "Script",
         )
-        /** Value classes erase to their backing type, so a String field is a closed id only by name. */
         val CLOSED_ID_FIELD_NAMES = setOf(
             "modelId",
             "flowId",

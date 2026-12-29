@@ -1,11 +1,5 @@
 package app.maya.agent
 
-/**
- * Screenshot walkthrough for the two blocks people hit when sideloading Maya: Play Protect
- * stopping the install, and Android 13+ graying out the Accessibility toggle. The images and
- * captions are the ones from the GitHub Pages guide, bundled here so the fix is visible inside
- * the app at the moment the toggle is stuck.
- */
 object SetupGuide {
     const val SARVAM_KEY_URL = "https://indus.sarvam.ai"
 
@@ -86,7 +80,6 @@ object SetupGuide {
         ),
     )
 
-    /** First screenshot of the restricted-settings fix, shown from the Accessibility step. */
     const val RESTRICTED_START = 5
     const val ASSISTANT_START = 8
 }

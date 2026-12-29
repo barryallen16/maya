@@ -14,11 +14,11 @@ import argparse, hashlib, json, os, re, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "e2e"))
-from maya_e2e import logcheck  # noqa: E402
+from maya_e2e import logcheck
 
 CONTACTS = os.path.join(os.path.dirname(HERE), "e2e", "fixtures", "contacts.json")
 RAW_LOG, RAW_LOG_PREV = "files/maya_raw.log", "files/maya_raw.prev.log"
-ROOT = HERE  # clips/, scenarios.json and runs/ sit next to this script
+ROOT = HERE
 ADB = os.path.expanduser("~/Library/Android/sdk/platform-tools/adb")
 PKG, ACTION = "app.maya.agent", "app.maya.agent.DEBUG_RUN"
 REMOTE_DIR = f"/sdcard/Android/data/{PKG}/files/voice"
@@ -75,7 +75,7 @@ class LogStream:
             if m and float(m.group(1)) >= self.since:
                 self.lines.append((float(m.group(1)), m.group(2), m.group(3).strip()))
             if raw.strip() and not raw.startswith("-"):
-                self.text.append(raw.rstrip("\n"))  # every Maya line, staged or not, for the privacy scan
+                self.text.append(raw.rstrip("\n"))
 
     def stop(self):
         self.proc.terminate()
@@ -213,7 +213,6 @@ def run(dev, sc, args):
             done_at = time.time()
         if any(s == "debug" and "started=false" in b for _, s, b in stream.lines):
             break
-        # After the result, wait for the spoken reply to finish, then for quiet.
         if done_at and time.time() - done_at > sc.get("settle", 6):
             break
     stream.stop()
@@ -276,8 +275,6 @@ def main():
         return 0
     if args.only:
         scs = [s for s in scs if s["name"] in args.only]
-    # Some scenarios depend on the live server's timing (a pause inside a sentence); recorded
-    # answers replay on a different clock, so they only run when Sarvam is live or recording.
     mode = os.environ.get("MAYA_SARVAM_MODE", "live")
     if mode == "replay":
         skipped = [s["name"] for s in scs if s.get("live_timing")]

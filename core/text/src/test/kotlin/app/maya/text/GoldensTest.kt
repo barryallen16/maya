@@ -3,7 +3,6 @@ package app.maya.text
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** X1 goldens from base design §11.2: "Jaya-க்கு", "அம்மாவுக்கு", "विक्रम", "ara mani", "six thirty". */
 class GoldensTest {
     @Test
     fun goldenJayaKku() {

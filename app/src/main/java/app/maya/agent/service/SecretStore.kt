@@ -19,7 +19,13 @@ object SecretStore {
     private const val GCM_TAG_BITS = 128
     private const val KEY_API_ENC = "sarvam_api_key_enc"
     private const val KEY_VOICE_ID_ENC = "custom_voice_id_enc"
+    private val VOICE_ID_PATTERN = Regex("^[A-Za-z0-9][A-Za-z0-9_-]{2,127}$")
     private val lock = Any()
+
+    fun isValidVoiceIdFormat(rawVoiceId: String): Boolean {
+        val trimmed = rawVoiceId.trim()
+        return trimmed.isEmpty() || VOICE_ID_PATTERN.matches(trimmed)
+    }
 
     fun saveApiKey(context: Context, rawKey: String): Boolean = saveSecret(context, KEY_API_ENC, rawKey, MainActivity.KEY_API)
 
@@ -27,7 +33,17 @@ object SecretStore {
 
     fun hasApiKey(context: Context): Boolean = readApiKey(context).isNotEmpty()
 
-    fun saveVoiceId(context: Context, rawVoiceId: String): Boolean = saveSecret(context, KEY_VOICE_ID_ENC, rawVoiceId)
+    fun saveVoiceId(context: Context, rawVoiceId: String): Boolean {
+        val trimmed = rawVoiceId.trim()
+        if (!isValidVoiceIdFormat(trimmed)) return false
+        val previous = readVoiceId(context)
+        val saved = saveSecret(context, KEY_VOICE_ID_ENC, trimmed)
+        if (saved && previous != trimmed) {
+            val deleted = clearCueCache(context.cacheDir)
+            RawLog.log("phrase_cache", "cleared=$deleted reason=voice_change")
+        }
+        return saved
+    }
 
     fun readVoiceId(context: Context): String = readSecret(context, KEY_VOICE_ID_ENC)
 

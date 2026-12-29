@@ -8,7 +8,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import REPO, iter_files, read_text  # noqa: E402
+from common import REPO, iter_files, read_text
 
 MAX_LINES = 1000
 SCOPE = ("core", "platform", "build-logic")

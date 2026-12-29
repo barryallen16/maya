@@ -49,7 +49,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** ARCH-1/2/4/5 and SAFE-1/2/3 invariants of the single turn actor. Base design §3.5, §3.1. */
 class TurnOrchestratorTest {
     private val clock = FakeClock(1000)
     private val telemetry = RecordingTelemetry()
@@ -124,7 +123,6 @@ class TurnOrchestratorTest {
     private fun ctx(cancel: FakeCancelToken = FakeCancelToken(), turnId: Long = 1): app.maya.contracts.TurnCtx =
         TestSupport.ctx(clock = clock, cancel = cancel, turnId = turnId)
 
-    // ARCH-1: a confirmed intent runs the executor only after a spoken YES in the same turn.
     @Test
     fun arch1_onlyYesRunsTheExecutor() {
         confirm.results.add(ConfirmResult.Yes)
@@ -135,7 +133,6 @@ class TurnOrchestratorTest {
         assertEquals(1, confirm.calls)
     }
 
-    // ARCH-1: NO, silence and unclear twice keep the executor from running.
     @Test
     fun arch1_noAndSilenceNeverRunTheExecutor() {
         for (answer in listOf(ConfirmResult.No, ConfirmResult.Silence)) {
@@ -152,7 +149,6 @@ class TurnOrchestratorTest {
         }
     }
 
-    // ARCH-1: proceed without a confirm spec runs the executor directly with no confirm call.
     @Test
     fun arch1_proceedWithoutConfirmRunsExecutor() {
         val o = orchestrator(policyDecision = Decision.Proceed(resolvedCall, null))
@@ -162,7 +158,6 @@ class TurnOrchestratorTest {
         assertEquals(0, confirm.calls)
     }
 
-    // ARCH-4: a cancelled or stale epoch prevents any executor call and any spoken line.
     @Test
     fun arch4_cancelledTurnHasNoSideEffect() {
         val token = FakeCancelToken(cancelled = true)
@@ -174,7 +169,6 @@ class TurnOrchestratorTest {
         assertTrue(telemetry.events.any { it is TurnTelemetryEvent.Cancelled })
     }
 
-    // ARCH-4: Understand cancelled mid-call (Resumed) returns Cancelled with no executor call.
     @Test
     fun arch4_understandCancelledOnResumed() {
         val token = FakeCancelToken()
@@ -186,7 +180,6 @@ class TurnOrchestratorTest {
         assertTrue(telemetry.events.none { it is TurnTelemetryEvent.Executed })
     }
 
-    // ARCH-5: a progress cue is emitted at turn start, on the injected clock.
     @Test
     fun arch5_progressCueAtTurnStartOnFakeClock() {
         val o = orchestrator(policyDecision = Decision.Proceed(resolvedCall, null))
@@ -197,7 +190,6 @@ class TurnOrchestratorTest {
         assertEquals(ctx().epoch, started.epoch)
     }
 
-    // SAFE-2: a negated intent never executes.
     @Test
     fun safe2_negatedNeverExecutes() {
         val o = orchestrator(policyDecision = Decision.Refuse(RefuseReason.NEGATED, PolicyLines.refuse(RefuseReason.NEGATED)))
@@ -207,7 +199,6 @@ class TurnOrchestratorTest {
         assertEquals(PolicyLines.REFUSE_NEGATED, (result as TurnResult.Answered).line.id)
     }
 
-    // SAFE-3: a number arg without span provenance is refused before the executor runs.
     @Test
     fun safe3_numberMustTraceToSpanOrContact() {
         val bad = resolvedCall.copy(
@@ -225,7 +216,6 @@ class TurnOrchestratorTest {
         assertEquals(PolicyLines.REFUSE_UNGROUNDED, (result as TurnResult.Answered).line.id)
     }
 
-    // Abstain handling: unclear once, then the honest line; no free-agent fallback.
     @Test
     fun abstainUnclearOnceThenHonestLine() {
         val o = orchestrator(understanding = Understanding.Labels(emptyList()))
@@ -238,7 +228,6 @@ class TurnOrchestratorTest {
         assertEquals(0, leg.runs.size)
     }
 
-    // SAFE-1 per target: a YES in a previous turn never pre-approves the next one.
     @Test
     fun safe1_noPreApprovalAcrossTurns() {
         val o = orchestrator(policyDecision = Decision.Proceed(resolvedCall, confirmSpec))
@@ -252,7 +241,6 @@ class TurnOrchestratorTest {
         assertEquals(1, leg.runs.size)
     }
 
-    // ARCH-4: a cancel mid-DialogManager also stops before any executor call.
     @Test
     fun arch4_cancelledDuringDialogueHasNoExecutorCall() {
         val token = FakeCancelToken()
@@ -281,7 +269,6 @@ class TurnOrchestratorTest {
         assertEquals(0, leg.runs.size)
     }
 
-    // A failure never affects the next turn: state is cleared and the next turn still works.
     @Test
     fun failureDoesNotAffectTheNextTurn() {
         val thrown = RecordingNoUi(ExecutorId("noui.call"), runResult = { throw IllegalStateException("boom") })

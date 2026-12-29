@@ -8,15 +8,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** A pickup or drop point. [aliases] are extra search words that are never shown. */
 data class RidePlace(val name: String, val address: String, val lat: Double, val lng: Double, val aliases: String = "")
 
-/**
- * Rapido's ride categories in the order the app lists them. [capacity] is the seat count shown
- * next to the name, [badge] the tag ("FASTEST"), [tagline] the line the selected row shows, and
- * [bookLabel] what the book button says ("Book Cab" for both cab categories). From the Play Store
- * listing's ride-selection screenshot; Bike Lite's place and tagline are a guess.
- */
 enum class Vehicle(
     val label: String,
     val capacity: Int,
@@ -28,7 +21,6 @@ enum class Vehicle(
     val etaMinutes: Int,
     val kmPerHour: Int,
     val isCab: Boolean,
-    /** Shown with the pre-discount fare struck through, as Bike is in the listing screenshot. */
     val discounted: Boolean,
 ) {
     BIKE("Bike", 1, "FASTEST", "Beat the traffic", "Bike", 20, 6.0, 2, 24, false, true),
@@ -38,7 +30,6 @@ enum class Vehicle(
     CAB_PREMIUM("Cab Premium", 4, null, "Comfortable sedans and extra space", "Cab", 70, 23.0, 7, 22, true, false);
 
     companion object {
-        /** "bike", "Auto", "cab", "cab premium", "BIKE_LITE": the vehicle a label or a home tile names. */
         fun from(text: String?): Vehicle? {
             val t = text?.trim()?.lowercase(Locale.ROOT)?.replace('_', ' ') ?: return null
             return entries.firstOrNull { it.label.lowercase(Locale.ROOT) == t } ?: if (t == "cab") CAB_ECONOMY else null
@@ -46,14 +37,9 @@ enum class Vehicle(
     }
 }
 
-/**
- * One ride option. [fare] is what the row shows in whole rupees; [strikeFare] the pre-discount
- * fare shown struck through next to it, or null.
- */
 data class RideQuote(val vehicle: Vehicle, val fare: Int, val strikeFare: Int?, val etaMinutes: Int, val tripMinutes: Int, val dropTime: String) {
     val fareText: String get() = "₹$fare"
     val strikeText: String? get() = strikeFare?.let { "₹$it" }
-    /** "2 min away", as the app writes it for any number of minutes. */
     val etaText: String get() = "$etaMinutes min away"
     val dropText: String get() = "Drop $dropTime"
     val etaDropText: String get() = "$etaText • $dropText"
@@ -61,15 +47,8 @@ data class RideQuote(val vehicle: Vehicle, val fare: Int, val strikeFare: Int?, 
 
 data class Captain(val name: String, val vehicleNumber: String, val model: String, val rating: Double)
 
-/** A coupon on the Offers sheet. */
 data class Coupon(val code: String, val title: String, val terms: String)
 
-/**
- * Deterministic fake Rapido content for Chennai: places with fixed coordinates, fares from the
- * distance between them, one captain per category and a static ride PIN (Rapido shows the same
- * PIN on every ride). The same pickup and drop always give the same fares, ETAs and drop times,
- * so scenarios can assert on them and the screen text (and Maya's prompts) repeat exactly.
- */
 object RideCatalog {
     val CURRENT_LOCATION = RidePlace("Current location", "18, Arcot Road, Kodambakkam, Chennai 600024", 13.0521, 80.2255)
     val HOME = RidePlace("Home", "7, Luz Church Road, Mylapore, Chennai 600004", 13.0368, 80.2676)
@@ -96,10 +75,6 @@ object RideCatalog {
         RidePlace("Sholinganallur", "Old Mahabalipuram Road, Sholinganallur, Chennai 600119", 12.9010, 80.2279, "omr"),
     )
 
-    /**
-     * Places whose names look like catalog places (the `similar_places` switch). They are listed
-     * before the place they resemble, so an agent has to read the name and address to pick right.
-     */
     val SIMILAR: List<RidePlace> = listOf(
         RidePlace("Koyambedu Market", "Koyambedu Wholesale Market Complex, Koyambedu, Chennai 600107", 13.0732, 80.1953, "koyambedu bus stand"),
         RidePlace("Chennai Central Suburban", "Moore Market Complex, Park Town, Chennai 600003", 13.0819, 80.2735, "central station"),
@@ -108,20 +83,16 @@ object RideCatalog {
         RidePlace("Guindy National Park", "Sardar Patel Road, Guindy, Chennai 600022", 13.0045, 80.2357),
     )
 
-    /** The home screen's recent places, newest first. */
     val RECENT: List<RidePlace> = listOf(PLACES[0], PLACES[1], PLACES[3])
 
-    /** The static four-digit ride PIN the captain asks for ("No more juggling OTPs", Play Store listing). */
     const val RIDE_PIN = "4821"
 
     val COUPONS: List<Coupon> = listOf(
         Coupon("FREERIDE", "First ride free*", "*Users must pay minimum base fare. T&C Apply"),
     )
 
-    /** Autocomplete starts at this many characters. */
     const val MIN_QUERY = 3
 
-    /** Drop times are computed from this fixed time of day, so the screen text never changes. */
     const val CLOCK_MINUTES = 18 * 60 + 15
 
     private const val ROAD_FACTOR = 1.35
@@ -136,13 +107,6 @@ object RideCatalog {
     fun normalize(text: String): String =
         text.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
-    /**
-     * Suggestions for what was typed: places whose name, address or aliases contain every word of
-     * the query as a word start (or the query with spaces removed), best matches first. With
-     * [similar], look-alike places are searched too and win ties. A query of at least [MIN_QUERY]
-     * characters that matches nothing gets two places made from the query itself, as map search
-     * finds some place for almost anything.
-     */
     fun suggestions(query: String, limit: Int = 6, includeSaved: Boolean = false, similar: Boolean = false): List<RidePlace> {
         val q = normalize(query)
         if (q.length < MIN_QUERY) return emptyList()
@@ -171,11 +135,9 @@ object RideCatalog {
         }
     }
 
-    /** A place for any name: a catalog, look-alike or saved place, the current location, or one made up from the name. */
     fun byName(name: String): RidePlace =
         (listOf(CURRENT_LOCATION) + SAVED + PLACES + SIMILAR).firstOrNull { it.name.equals(name.trim(), ignoreCase = true) } ?: synthetic(name.trim())
 
-    /** A made-up place somewhere in Chennai, placed by the hash of its name. */
     fun synthetic(name: String): RidePlace {
         val h = hash(name.lowercase(Locale.ROOT))
         val dLat = (Math.floorMod(h, 161L) - 80) / 1000.0
@@ -183,7 +145,6 @@ object RideCatalog {
         return RidePlace(name, "$name, Chennai, Tamil Nadu", 13.04 + dLat, 80.23 + dLng)
     }
 
-    /** Road distance in km, one decimal: the straight line times a road factor, at least 1 km. */
     fun distanceKm(a: RidePlace, b: RidePlace): Double {
         val r = 6371.0
         val p1 = Math.toRadians(a.lat)
@@ -195,20 +156,14 @@ object RideCatalog {
         return (Math.round(straight * ROAD_FACTOR * 10) / 10.0).coerceAtLeast(1.0)
     }
 
-    /** True when pickup and drop are the same spot (Rapido refuses such a ride). */
     fun samePlace(a: RidePlace, b: RidePlace): Boolean =
         a.name.equals(b.name, ignoreCase = true) || (Math.abs(a.lat - b.lat) < 0.002 && Math.abs(a.lng - b.lng) < 0.002)
 
-    /** The fare without offers: base plus per km, ×1.5 in a surge. */
     fun fare(vehicle: Vehicle, km: Double, surge: Boolean): Int {
         val base = vehicle.baseFare + vehicle.perKm * km
         return (if (surge) base * 1.5 else base).roundToInt()
     }
 
-    /**
-     * One option. A discounted category shows its fare with a struck-through fare 25% higher; the
-     * FREERIDE coupon brings every category down to its minimum base fare, the normal fare struck.
-     */
     fun quote(vehicle: Vehicle, km: Double, surge: Boolean, coupon: String? = null): RideQuote {
         val trip = ceil(km / vehicle.kmPerHour * 60).toInt().coerceAtLeast(2)
         val normal = fare(vehicle, km, surge)
@@ -220,13 +175,11 @@ object RideCatalog {
         return RideQuote(vehicle, shown, struck, vehicle.etaMinutes, trip, clock(CLOCK_MINUTES + vehicle.etaMinutes + trip))
     }
 
-    /** Every option, in the order Rapido lists them. */
     fun quotes(pickup: RidePlace, drop: RidePlace, surge: Boolean, coupon: String? = null): List<RideQuote> {
         val km = distanceKm(pickup, drop)
         return Vehicle.entries.map { quote(it, km, surge, coupon) }
     }
 
-    /** "6:42 pm" for minutes after midnight. */
     fun clock(minutesOfDay: Int): String {
         val m = Math.floorMod(minutesOfDay, 24 * 60)
         val h = m / 60
@@ -238,7 +191,6 @@ object RideCatalog {
 
     fun coupon(code: String): Coupon? = COUPONS.firstOrNull { it.code.equals(code.trim(), ignoreCase = true) }
 
-    /** The last ride, shown on the rating sheet. */
     const val LAST_RIDE = "Bike · TN 09 BX 4521 · Yesterday"
     const val LAST_CAPTAIN = "Ramesh K"
 

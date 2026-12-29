@@ -14,7 +14,6 @@ import app.maya.contracts.Slot
 import app.maya.contracts.TurnCtx
 import app.maya.contracts.Utterance
 
-/** Scripted resolver returning [resolution] and [headerMatch], recording each call. */
 class FakeEntityResolver(
     var resolution: (LabelledIntent) -> Resolution = { Resolution.Missing(it, Slot.RECIPIENT) },
     var headerMatch: HeaderMatch = HeaderMatch.MATCH,
@@ -37,7 +36,6 @@ class FakeEntityResolver(
     }
 }
 
-/** Scripted grounding gate recording each check. */
 class FakeGroundingGate(var result: Grounding = Grounding.Ok) : GroundingGate {
     val calls = mutableListOf<ResolvedIntent>()
 

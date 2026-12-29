@@ -106,7 +106,7 @@ Maya uses Material 3 window size classes for layout adaptation and safe-area ins
 
 Overlays apply the same rules:
 - Confirm card enforces horizontal outer margins (`16dp` compact, capped at `560dp` width on tablets) and adds bottom `navigationBars` / `displayCutout` inset offsets so it never touches screen edges or hides behind gesture bars.
-- Model trace pill uses top `statusBars` / `displayCutout` inset plus `8dp` breathing room.
+- Status and model trace pill anchors at the bottom with `navigationBars` / `displayCutout` inset offsets so it matches `OverlayController.kt` and stays clear of gesture bars.
 - Floating mascot uses `56dp` (`MASCOT_SIZE`) diameter and snaps cleanly away from screen edges using `16dp` horizontal margin.
 
 ## Accessibility and motion checklist

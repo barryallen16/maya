@@ -7,11 +7,15 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.util.Base64
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.CountDownLatch
@@ -179,7 +183,6 @@ class SarvamClientTest {
         assertEquals(true, SarvamClient.shouldPrewarm(10_000L, 30_000L))
     }
 
-    // HTTP 429 is retried (no Retry-After header, so the 400 ms back-off) and the second attempt's body is returned
     @Test
     fun retries429ThenSucceeds() {
         val attempts = AtomicInteger(0)
@@ -191,7 +194,6 @@ class SarvamClientTest {
         assertEquals(2, attempts.get())
     }
 
-    // A lone HTTP 5xx on the first attempt is retried (the merged test only covers 500 after an IO failure)
     @Test
     fun retries500ThenSucceeds() {
         val attempts = AtomicInteger(0)
@@ -203,7 +205,6 @@ class SarvamClientTest {
         assertEquals(2, attempts.get())
     }
 
-    // Two transient IO failures still leave the third and last attempt free to succeed
     @Test
     fun succeedsOnThirdAttemptAfterTwoIoFailures() {
         val attempts = AtomicInteger(0)
@@ -216,8 +217,6 @@ class SarvamClientTest {
         assertEquals(3, attempts.get())
     }
 
-    // SarvamClient.cancel() during a call (the path MayaService uses to stop speech and planner calls)
-    // turns the IO failure into SarvamException(499) via call.isCanceled() and does not retry
     @Test
     fun cancelledCallThrows499WithoutRetry() {
         val attempts = AtomicInteger(0)
@@ -233,7 +232,6 @@ class SarvamClientTest {
         assertEquals(1, attempts.get())
     }
 
-    // UnknownHostException on a retry (after one transient timeout) still fails fast, with no third attempt
     @Test
     fun unknownHostAfterTransientFailureFailsFast() {
         val attempts = AtomicInteger(0)
@@ -244,5 +242,101 @@ class SarvamClientTest {
         val client = SarvamClient(apiKey = "test", http = http)
         assertThrows(UnknownHostException::class.java) { client.translate("hi") }
         assertEquals(2, attempts.get())
+    }
+
+    @Test
+    fun supportsAllTwelveCloneLanguagesAndRejectsUnsupported() {
+        val supported = listOf(
+            "as-IN", "bn-IN", "en-IN", "gu-IN", "hi-IN", "kn-IN",
+            "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN",
+        )
+        for (lang in supported) {
+            assertTrue(lang, SarvamClient.isCloneLanguageSupported(lang))
+            assertEquals(lang, SarvamClient.normalizeCloneLanguage(lang.lowercase().replace('-', '_')))
+        }
+        assertEquals("od-IN", SarvamClient.normalizeCloneLanguage("or-IN"))
+        assertFalse(SarvamClient.isCloneLanguageSupported("ur-IN"))
+        assertFalse(SarvamClient.isCloneLanguageSupported("fr-FR"))
+        assertFalse(SarvamClient.isCloneLanguageSupported(""))
+        assertFalse(SarvamClient.isCloneLanguageSupported(null))
+
+        val attempts = AtomicInteger(0)
+        val http = stubHttp(attempts) { chain, _ -> ok(chain.request()) }
+        val client = SarvamClient(apiKey = "test", http = http)
+        val err = assertThrows(SarvamException::class.java) {
+            client.synthesizeClone("hello", languageCode = "ur-IN", voiceId = "svc-test-voice")
+        }
+        assertEquals(400, err.statusCode)
+        assertEquals(0, attempts.get())
+    }
+
+    @Test
+    fun chunksLongCloneTextOnSentenceAndWhitespaceBoundaries() {
+        val s1 = "A".repeat(600) + "."
+        val s2 = "B".repeat(600) + "."
+        val chunks = SarvamClient.chunkTextForClone("$s1 $s2")
+        assertEquals(2, chunks.size)
+        assertEquals(s1, chunks[0])
+        assertEquals(s2, chunks[1])
+        assertTrue(chunks.all { it.length <= SarvamClient.CLONE_MAX_CHARS })
+
+        val noPunct = List(250) { "word" }.joinToString(" ")
+        val spaceChunks = SarvamClient.chunkTextForClone(noPunct)
+        assertTrue(spaceChunks.size >= 2)
+        assertTrue(spaceChunks.all { it.length <= SarvamClient.CLONE_MAX_CHARS })
+        assertEquals(noPunct, spaceChunks.joinToString(" "))
+
+        val unbroken = "x".repeat(2_050)
+        val hardChunks = SarvamClient.chunkTextForClone(unbroken)
+        assertEquals(listOf(1000, 1000, 50), hardChunks.map { it.length })
+    }
+
+    @Test
+    fun synthesizeCloneChunksLongTextAndJoinsWavPcm() {
+        val pcm1 = ByteArray(4) { (it + 1).toByte() }
+        val pcm2 = ByteArray(4) { (it + 5).toByte() }
+        val wav1 = app.maya.agent.voice.AudioIO.wrapWav(pcm1, 22_050, 1, 16)
+        val wav2 = app.maya.agent.voice.AudioIO.wrapWav(pcm2, 22_050, 1, 16)
+        val attempts = AtomicInteger(0)
+        val bodies = mutableListOf<String>()
+        val http = stubHttp(attempts) { chain, attempt ->
+            val buf = okio.Buffer()
+            chain.request().body?.writeTo(buf)
+            bodies.add(buf.readUtf8())
+            val wav = if (attempt == 1) wav1 else wav2
+            val encoded = Base64.getEncoder().encodeToString(wav)
+            ok(chain.request(), """{"audio_b64":"$encoded"}""")
+        }
+        val client = SarvamClient(apiKey = "test", http = http)
+        val longText = "${"a".repeat(700)}. ${"b".repeat(700)}."
+        val merged = client.synthesizeClone(longText, languageCode = "ta-IN", voiceId = "svc-test-voice")
+        assertEquals(2, attempts.get())
+        assertTrue(bodies.all { !it.contains("name=\"pace\"") })
+        val assembler = app.maya.agent.voice.PcmStreamAssembler()
+        assertArrayEquals(pcm1 + pcm2, assembler.accept(merged))
+        assertEquals(22_050, assembler.sampleRate)
+    }
+
+    @Test
+    fun validateVoiceIdMapsResponsesWithoutLeakingVoiceId() {
+        val okHttp = stubHttp(AtomicInteger(0)) { chain, _ ->
+            ok(chain.request(), """{"audio_b64":"AQID"}""")
+        }
+        assertEquals(VoiceValidationResult.OK, SarvamClient("k", http = okHttp).validateVoiceId("svc-test-123"))
+
+        val badVoiceHttp = stubHttp(AtomicInteger(0)) { chain, _ ->
+            errorResponse(chain.request(), 400, "Voice not accessible for this subscription")
+        }
+        assertEquals(VoiceValidationResult.INACCESSIBLE, SarvamClient("k", http = badVoiceHttp).validateVoiceId("svc-test-123"))
+
+        val badKeyHttp = stubHttp(AtomicInteger(0)) { chain, _ ->
+            errorResponse(chain.request(), 401, "Unauthorized")
+        }
+        assertEquals(VoiceValidationResult.UNAUTHORIZED, SarvamClient("k", http = badKeyHttp).validateVoiceId("svc-test-123"))
+
+        val offlineHttp = stubHttp(AtomicInteger(0)) { _, _ -> throw UnknownHostException("api.sarvam.ai") }
+        assertEquals(VoiceValidationResult.NETWORK_ERROR, SarvamClient("k", http = offlineHttp).validateVoiceId("svc-test-123"))
+
+        assertEquals(VoiceValidationResult.INVALID_FORMAT, SarvamClient("k", http = okHttp).validateVoiceId("   "))
     }
 }

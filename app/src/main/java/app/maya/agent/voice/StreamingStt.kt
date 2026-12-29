@@ -16,27 +16,14 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * One spoken command over Sarvam's realtime speech-to-text WebSocket (saaras:v4). Audio is
- * streamed while the user speaks, so the transcript is ready about when they stop, instead of
- * after recording, uploading and transcribing a whole WAV file.
- *
- * The server closes a sentence after a short pause; a command can span several sentences
- * ("Jaya-kku message pannu ... naan late-aa varen"), so every final sentence is kept and joined.
- *
- * Usage: [start] before recording, [sendAudio] for each PCM16 mono 16 kHz chunk, then [awaitFinal].
- * Audio sent before the socket opens is queued. [close] may be called from any thread to abort.
- */
 class StreamingStt(
     private val apiKey: String,
     private val mode: String = "codemix",
     private val languageCode: String = "auto",
     private val keyterms: List<String> = emptyList(),
-    // 1000 ms: at 700 ms a one-second pause inside a command split it into two sentences.
     private val silenceMs: Int = 1000,
     private val onPartial: ((String) -> Unit)? = null,
     private val onLog: ((String) -> Unit)? = null,
-    /** The API origin; only debug builds can point it at the local Sarvam mock ([SarvamEndpoint]). */
     private val baseUrl: String = SarvamEndpoint.baseUrl,
 ) {
     data class Result(val text: String, val language: String?)
@@ -48,14 +35,11 @@ class StreamingStt(
     private val segments = CopyOnWriteArrayList<String>()
     private val signal = Object()
 
-    // Orders queued audio against live sends: without it a chunk queued just after onOpen drained
-    // the queue would stay unsent, or a live chunk could overtake older queued audio.
     private val sendLock = Any()
 
     @Volatile
     private var language: String? = null
 
-    /** The server heard speech that has not been finalised into a sentence yet. */
     @Volatile
     private var speechOpen = false
 
@@ -63,10 +47,8 @@ class StreamingStt(
     private var socket: WebSocket? = null
     private var startMs = 0L
 
-    /** True once at least one sentence is final and no newer speech is still being transcribed. */
     fun hasFinal(): Boolean = segments.isNotEmpty() && !speechOpen
 
-    /** Everything finalised so far. */
     fun currentText(): String = segments.joinToString(" ")
 
     fun isFailed(): Boolean = failed.get()
@@ -99,23 +81,18 @@ class StreamingStt(
                             json.optString("language").ifBlank { null }?.let { language = it }
                         }
                         speechOpen = false
-                        // Metadata only: transcripts are personal and stay out of the logs.
                         onLog?.invoke("final ms=${System.currentTimeMillis() - startMs} lang=${json.optString("language")} chars=${segment.length} segments=${segments.size}")
                         wake()
                     }
                     "error" -> {
-                        // Code only: the message text can quote the request, and logs carry metadata.
                         onLog?.invoke("error code=${json.optString("code")} fatal=${json.optBoolean("is_fatal")}")
                         if (json.optBoolean("is_fatal", true)) fail()
                     }
-                    // Nothing follows the end of the session, so a waiting awaitFinal returns now
-                    // instead of at its timeout, e.g. after "end" when the user said nothing.
                     "session.end" -> close()
                 }
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                // The server is closing: answer it, which also ends any wait at once.
                 close()
             }
 
@@ -140,10 +117,6 @@ class StreamingStt(
         wake()
     }
 
-    /**
-     * Sends PCM16 mono 16 kHz audio. Each frame carries at most 100 ms (3,200 bytes), so frames stay
-     * well under 500 ms whatever buffer size the device's recorder uses.
-     */
     fun sendAudio(chunk: ByteArray) {
         if (chunk.isEmpty() || failed.get() || closed.get()) return
         var off = 0
@@ -171,11 +144,6 @@ class StreamingStt(
         }
     }
 
-    /**
-     * Waits for the transcript after recording stopped. If speech is still being transcribed, ends
-     * the session so the buffered audio is finalised. Returns null on failure, timeout or abort with
-     * no text, so the caller can fall back to the REST upload. The session is closed on every exit.
-     */
     fun awaitFinal(timeoutMs: Long): Result? {
         try {
             if (failed.get() && segments.isEmpty()) return null
@@ -189,7 +157,6 @@ class StreamingStt(
                         try {
                             signal.wait(left)
                         } catch (_: InterruptedException) {
-                            // Keep the interrupt for the caller; the text so far is still returned.
                             Thread.currentThread().interrupt()
                             break
                         }
@@ -203,11 +170,9 @@ class StreamingStt(
         }
     }
 
-    /** Ends the session; safe from any thread and more than once. A pending [awaitFinal] returns at once. */
     fun close() {
         if (closed.compareAndSet(false, true)) {
             val ws = socket
-            // close() refuses a socket that already failed; cancel() still releases it.
             if (ws != null && !runCatching { ws.close(1000, "done") }.getOrDefault(false)) {
                 runCatching { ws.cancel() }
             }
@@ -220,11 +185,6 @@ class StreamingStt(
         private const val MAX_KEYTERMS = 50
         private const val MAX_KEYTERM_CHARS = 64
 
-        /**
-         * The session URL; [base] is the API origin (wss for https, ws for the debug mock's http).
-         * Blank keyterms are dropped before the 50-item cap, so they cannot crowd out real names,
-         * and spaces are sent as %20: every query parser reads that as a space, '+' only some.
-         */
         fun realtimeUrl(base: String, languageCode: String, mode: String, silenceMs: Int, keyterms: List<String>): String =
             buildString {
                 append(SarvamEndpoint.realtimeSttUrl(base))
@@ -247,8 +207,6 @@ class StreamingStt(
         fun looksTruncated(audioWavBytes: Int, text: String): Boolean =
             audioWavBytes >= 96_044 && text.trim().length <= 20
 
-        // Built from the REST client so the socket shares its dispatcher, connection pool and TLS
-        // setup. A socket needs no read timeout; pings keep an idle mobile connection alive.
         private val client: OkHttpClient by lazy {
             SarvamClient.sharedHttpClient.newBuilder()
                 .connectTimeout(5, TimeUnit.SECONDS)

@@ -5,12 +5,6 @@ import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 
-/**
- * File-backed [KeyValueStore] for app-private storage (base design §6.4, PN9 Stores).
- * Keys are hex-encoded so they cannot escape [dir]; each value is one UTF-8 file written atomically.
- * Device-backed ports (SecretStore, ContactsPort, PackagesPort) and the "WhatsApp raw-contact flag"
- * and "launchable list" acceptance items need device probes and are not implemented here.
- */
 class AtomicKeyValueStore(private val dir: File) : KeyValueStore {
     private val lock = Any()
 

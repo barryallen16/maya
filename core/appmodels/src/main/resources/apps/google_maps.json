@@ -44,7 +44,7 @@
     "choose_destination_header": "text:\"Choose destination\"",
     "routes_tab": "id:directions_mode_tabs",
     "routes_trip_summary": "id:trip_details_summary_header",
-    "routes_summary_text": "text~:/(?<dur>\\d+)\\s+min\\s*\\((?<km>[\\d.,]+)\\s*km\\)/",
+    "routes_summary_text": "text~:/(?:\\d+\\s+hrs?(?:\\s+\\d+\\s+mins?)?|\\d+\\s+mins?)\\s*\\(([\\d.,]+)\\s*km\\)/",
     "routes_mode_tab_desc": "desc~:/mode: /",
     "routes_options_button": "id:directions_header_preference_action_button",
     "routes_options_close": "id:terra_navigation_header_close_button",
@@ -250,7 +250,7 @@
       ],
       "entryStates": ["explore", "planner", "routes"],
       "steps": [
-        { "id": "open_route", "op": "launch_link", "uriTemplate": "https://www.google.com/maps/dir/?api=1&origin={from}&destination={to}&travelmode=driving", "expectState": "routes", "skipIfMissingSlot": "from", "timeoutMs": 10000, "onFail": "fallback_agent" },
+        { "id": "open_route", "op": "launch_link", "uriTemplate": "https://www.google.com/maps/dir/?api=1&origin={from}&destination={to}&travelmode=driving", "expectState": "routes", "timeoutMs": 10000, "onFail": "fallback_agent" },
         { "id": "settle_routes", "op": "settle", "quietMs": 300, "maxMs": 2000 },
         { "id": "read_mode_tab", "op": "read_text", "target": "@routes_mode_tab_desc", "into": "mode", "timeoutMs": 6000 },
         { "id": "read_summary", "op": "read_text", "target": "@routes_summary_text", "into": "summary", "parser": "maps_summary", "timeoutMs": 6000 },
@@ -320,8 +320,7 @@
   "pii": [
     "@account_disc",
     "@ask_maps_greeting",
-    "@account_header",
-    "@routes_summary_text"
+    "@account_header"
   ],
   "allowedHandoffPackages": [
     "com.google.android.gms"
@@ -332,7 +331,7 @@
     {
       "id": "maps_summary",
       "appliesTo": "@routes_summary_text",
-      "pattern": "^(?<dur>\\d+)\\s+min\\s*\\((?<km>[\\d.,]+)\\s*km\\)$",
+      "pattern": "^(?<dur>(?:\\d+\\s+hrs?(?:\\s+\\d+\\s+mins?)?|\\d+\\s+mins?))\\s*\\((?<km>[\\d.,]+)\\s*km\\)$",
       "types": {
         "dur": "duration",
         "km": "text"

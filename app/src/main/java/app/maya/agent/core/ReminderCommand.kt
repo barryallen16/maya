@@ -3,15 +3,8 @@ package app.maya.agent.core
 import java.util.Calendar
 import java.util.Locale
 
-/** Something to remind the user of: [text] is in their own words, [triggerAtMillis] is when. */
 data class Reminder(val text: String, val triggerAtMillis: Long)
 
-/**
- * "Remind me to take tablets at 8", "remind me in 20 minutes to call Amma", "8 manikku tablet
- * saapda remind pannu", "8 baje dawai yaad dilana". A reminder only speaks and notifies at that
- * time; it never runs the task itself. Only an explicit reminder word counts, so "message Amma
- * that I will reach at 9" stays a message.
- */
 object ReminderCommand {
     private const val TIME = "(\\d{1,2})(?:[:.](\\d{2}))?\\s*(?:([ap])\\.?\\s?m\\b\\.?)?"
     private const val UNIT = "(minutes?|mins?|hours?|hrs?)"
@@ -19,20 +12,14 @@ object ReminderCommand {
     private const val REMIND_ME = "(?:please\\s+)?(?:remind\\s+me|set\\s+(?:a\\s+)?reminder|add\\s+(?:a\\s+)?reminder)"
     private const val TASK_LEAD = "(?:\\s+(?:to|about|that|for))?\\s+"
 
-    // "remind me to X at 8", "set a reminder to X at 8:30 pm"
     private val TASK_AT = Regex("^$REMIND_ME$TASK_LEAD(.+?)\\s+(?:at|by)\\s+$TIME$", RegexOption.IGNORE_CASE)
-    // "remind me at 8 to X", "set a reminder for 8 pm to X"
     private val AT_TASK = Regex("^$REMIND_ME\\s+(?:at|for|by)\\s+$TIME\\s+(?:to|about|that)\\s+(.+)$", RegexOption.IGNORE_CASE)
-    // "remind me to X in 20 minutes"
     private val TASK_IN = Regex("^$REMIND_ME$TASK_LEAD(.+?)\\s+in\\s+(\\d{1,3}|an?|one)\\s+$UNIT$", RegexOption.IGNORE_CASE)
-    // "remind me in 20 minutes to X"
     private val IN_TASK = Regex("^$REMIND_ME\\s+in\\s+(\\d{1,3}|an?|one)\\s+$UNIT\\s+(?:to|about|that)\\s+(.+)$", RegexOption.IGNORE_CASE)
-    // Tanglish: "8 manikku tablet saapda remind pannu", "tablet saapda 8 manikku remind pannu"
     private val TANGLISH = Regex(
         "^(?:(.+?)\\s+)?$TIME\\s*(?:-?\\s*)?(?:manikku|மணிக்கு)\\s+(?:(.+?)\\s+)?(?:remind|ரிமைண்ட்|ஞாபகப்படுத்து[\\p{L}\\p{M}]*)(?:\\s+(?:pannu|pannunga|panni\\s+vidu|பண்ணு|பண்ணுங்க))?$",
         RegexOption.IGNORE_CASE,
     )
-    // Hinglish: "8 baje dawai lena yaad dilana", "dawai lena 8 baje yaad dilana", "mujhe 8 baje ... remind karna"
     private val HINGLISH = Regex(
         "^(?:mujhe\\s+)?(?:(.+?)\\s+)?$TIME\\s+baje\\s+(?:(.+?)\\s+)?(?:yaad\\s+dila(?:na|o|iye|dena|\\s+dena)?|remind\\s+kar(?:na|o|dena|\\s+dena)?)$",
         RegexOption.IGNORE_CASE,
@@ -54,7 +41,6 @@ object ReminderCommand {
         return null
     }
 
-    /** "HH:MM" on a 24-hour clock, as Maya says it back. */
     fun clockTime(triggerAtMillis: Long): String {
         val cal = Calendar.getInstance().apply { timeInMillis = triggerAtMillis }
         return String.format(Locale.US, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
@@ -68,7 +54,6 @@ object ReminderCommand {
             .trim()
             .takeIf { it.any(Char::isLetter) && it.length <= MAX_TEXT_CHARS }
 
-    /** The next time the clock shows [hourText]:[minuteText]; without am/pm, whichever of the two comes first. */
     private fun at(task: String, hourText: String, minuteText: String, meridiem: String, nowMillis: Long): Reminder? {
         val text = cleanTask(task) ?: return null
         val hour = hourText.toIntOrNull() ?: return null

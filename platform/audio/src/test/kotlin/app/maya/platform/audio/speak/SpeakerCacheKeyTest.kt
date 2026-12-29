@@ -38,7 +38,6 @@ class SpeakerCacheKeyTest {
             SpeakerCacheKey.of("Message sent.", "gokul_ta_narration", 201, Lang.TA, "bulbul:gokul_ta_narration")
             fail("expected rejection")
         } catch (e: IllegalArgumentException) {
-            // expected
         }
     }
 
@@ -48,13 +47,11 @@ class SpeakerCacheKeyTest {
             SpeakerCacheKey.of("", "gokul_ta_narration", 100, Lang.TA, "bulbul:gokul_ta_narration")
             fail("expected rejection")
         } catch (e: IllegalArgumentException) {
-            // expected
         }
         try {
             SpeakerCacheKey.of("x", "", 100, Lang.TA, "bulbul:gokul_ta_narration")
             fail("expected rejection")
         } catch (e: IllegalArgumentException) {
-            // expected
         }
     }
 

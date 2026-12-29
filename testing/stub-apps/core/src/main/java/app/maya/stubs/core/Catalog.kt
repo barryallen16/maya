@@ -2,17 +2,11 @@ package app.maya.stubs.core
 
 import java.util.Locale
 
-/**
- * Deterministic fake content: the same query always gives the same results, so a scenario can
- * assert on the exact title Maya chose. Titles reuse the query words, which is what makes the
- * screen agent's "tap the matching result" decision meaningful.
- */
 object Catalog {
     fun titleCase(text: String): String = text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ") { w ->
         w.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
     }
 
-    /** A stable, URL-safe id for an item, like the 11-character ids YouTube uses. */
     fun stableId(prefix: String, vararg parts: Any): String {
         var h = 1125899906842597L
         for (c in parts.joinToString("|")) h = 31 * h + c.code
@@ -35,7 +29,6 @@ data class Video(
     val views: Long,
     val age: String,
 ) {
-    /** The label YouTube gives a result row; the screen agent reads this, not the visible text. */
     val contentDescription: String
         get() = "$title - ${YouTubeCatalog.spokenDuration(seconds)} - Go to channel - $channel - " +
             "${YouTubeCatalog.compactCount(views)} views - $age - play video"
@@ -69,7 +62,6 @@ object YouTubeCatalog {
         }
     }
 
-    /** "4 minutes, 2 seconds", "1 hour, 2 minutes, 5 seconds", as YouTube speaks durations. */
     fun spokenDuration(totalSeconds: Int): String {
         val h = totalSeconds / 3600
         val m = (totalSeconds % 3600) / 60
@@ -81,7 +73,6 @@ object YouTubeCatalog {
         return parts.joinToString(", ")
     }
 
-    /** "4:02" or "1:02:05", as shown on the thumbnail. */
     fun clockDuration(totalSeconds: Int): String {
         val h = totalSeconds / 3600
         val m = (totalSeconds % 3600) / 60
@@ -89,7 +80,6 @@ object YouTubeCatalog {
         return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%d:%02d", m, s)
     }
 
-    /** "1M", "23M", "870K", "5.6M", "12K", "450". */
     fun compactCount(n: Long): String {
         fun fmt(v: Double, suffix: String): String {
             val rounded = if (v < 10) Math.round(v * 10) / 10.0 else Math.round(v).toDouble()
@@ -181,7 +171,6 @@ object MapsCatalog {
         )
     }
 
-    /** A deterministic route estimate for a destination. */
     fun route(destination: String): Place {
         val km = 3.0 + (destination.lowercase().sumOf { it.code } % 220) / 10.0
         return Place(destination, "Route via the fastest roads", Math.round(km * 10) / 10.0)

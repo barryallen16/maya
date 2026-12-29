@@ -35,10 +35,23 @@ class Playbooks(val all: List<Playbook>) {
     }
 
     fun forPrompt(goal: String, foregroundPackage: String?): String? =
-        pick(goal, foregroundPackage).takeIf { it.isNotEmpty() }?.joinToString("\n") { it.toPrompt() }
+        pick(goal, foregroundPackage).let { list ->
+            val fg = foregroundPackage
+            val isThirdPartyApp = !fg.isNullOrBlank() &&
+                !fg.contains("launcher", ignoreCase = true) &&
+                !fg.contains("settings", ignoreCase = true)
+            val filtered = if (isThirdPartyApp && IN_APP_SETTINGS.containsMatchIn(goal) && !SYSTEM_SETTINGS_CUE.containsMatchIn(goal)) {
+                list.filterNot { pb -> "com.android.settings" in pb.packages }
+            } else {
+                list
+            }
+            filtered.takeIf { it.isNotEmpty() }?.joinToString("\n") { it.toPrompt() }
+        }
 
     companion object {
         val EMPTY = Playbooks(emptyList())
+        private val IN_APP_SETTINGS = Regex("\\b(inside the app|in the app|in-app)\\b", RegexOption.IGNORE_CASE)
+        private val SYSTEM_SETTINGS_CUE = Regex("\\b(phone|system|android|device)\\b", RegexOption.IGNORE_CASE)
 
         fun norm(s: String): String = s.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 

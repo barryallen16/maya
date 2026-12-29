@@ -84,7 +84,6 @@ class PlanCacheTest {
         val u = utterance("Amma 919000000001 call pannu")
         val li = labelled(spans = mapOf(Slot.RECIPIENT to Span(0, 4), Slot.NUMBER to Span(5, 17)))
         cache.onVerified(u, li, verified())
-        // A message body is never written: VERBATIM content is not a placeholder-free tail.
         cache.onVerified(
             utterance("Amma message on the way"),
             labelled(

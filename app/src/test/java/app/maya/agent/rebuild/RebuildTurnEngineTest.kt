@@ -36,7 +36,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Debug rebuild bridge engine: debug gate, allowlist gate, pending stickiness, confirm, no leaks. */
 class RebuildTurnEngineTest {
     private val phraseTable = PhraseTableHolder.table
 
@@ -110,7 +109,6 @@ class RebuildTurnEngineTest {
         }
     }
 
-    /** Fake no-UI leg for the confirm test (CALL is not in the shipped allowlist). */
     private class RecordingLeg(
         override val id: ExecutorId,
         private val line: LineSpec = LineSpec(PhraseId("NOUI_APP_OPENED"), mapOf("Name" to LineArg.Name("Amma"))),
@@ -188,7 +186,6 @@ class RebuildTurnEngineTest {
         assertTrue(spoken.isEmpty())
     }
 
-    /** Criterion 1: with the debug flag off the engine abstains for every utterance. */
     @Test
     fun debugFlagOffReturnsNullWithNoSpeechOrExecutorCall() {
         val actions = FakeActions()
@@ -204,7 +201,6 @@ class RebuildTurnEngineTest {
         assertFalse(engine.hasPending())
     }
 
-    /** Criterion 2: rule abstain returns null, no speech, no side effects, fresh state. */
     @Test
     fun ruleAbstainReturnsNullWithoutSpeechOrSideEffects() {
         val actions = FakeActions()
@@ -220,14 +216,11 @@ class RebuildTurnEngineTest {
         assertTrue(engine.state.queue.isEmpty())
     }
 
-    /** Criterion 2: a non-allowlisted labelled intent returns null and resets stale state. */
     @Test
     fun nonAllowlistedIntentReturnsNullAndResetsStaleState() {
         val actions = FakeActions()
         val spoken = mutableListOf<String>()
         val traces = mutableListOf<String>()
-        // No YouTube in the packages: OPEN_APP is allowlisted but resolves to NotInstalled, so the
-        // refusal leaves `partial` set (stale state) even though the rebuild handled the turn.
         val engine = engine(
             actions = actions,
             packages = FakePackages(apps = emptyList()),
@@ -241,7 +234,6 @@ class RebuildTurnEngineTest {
 
         traces.clear()
         spoken.clear()
-        // "call amma" is labelled CALL (outside the allowlist); the rebuild must stay silent.
         assertNull(engine.handle(request("call amma")))
         assertNoSpeechOrSideEffects(actions, spoken)
         assertTrue(traces.isEmpty())
@@ -250,7 +242,6 @@ class RebuildTurnEngineTest {
         assertTrue(engine.state.queue.isEmpty())
     }
 
-    /** Criterion 3: an allowlisted OPEN_APP routes through the orchestrator to the legacy leg. */
     @Test
     fun mixedAllowlistedAndNonAllowlistedUtteranceFallsBackToLegacy() {
         val actions = FakeActions()
@@ -281,11 +272,19 @@ class RebuildTurnEngineTest {
         assertEquals(listOf("rebuild: RULE → noui.apps"), traces)
         assertEquals(1, spoken.size)
         assertTrue(spoken.single().contains("YouTube"))
+        assertFalse(spoken.single().contains("native review pending", ignoreCase = true))
+        assertFalse(result.summary.contains("native review pending", ignoreCase = true))
         assertTrue(result.spoken)
         assertTrue(result.followUp)
     }
 
-    /** Criterion 3: an allowlisted ALARM_SET resolves the time and calls the legacy alarm leg. */
+    @Test
+    fun stripReviewMarkerRemovesEnglishHindiAndTamilPlaceholders() {
+        assertEquals("Opened YouTube.", stripReviewMarker("Opened YouTube. (native review pending)"))
+        assertEquals("YouTube खुल गया।", stripReviewMarker("YouTube खुल गया। (अनुवाद समीक्षा बाकी)"))
+        assertEquals("YouTube திறந்தது.", stripReviewMarker("YouTube திறந்தது. (மொழிபெயர்ப்பு மதிப்பாய்வு நிலுவையில்)"))
+    }
+
     @Test
     fun allowlistedAlarmSetRoutesToClockLeg() {
         val actions = FakeActions()
@@ -299,7 +298,6 @@ class RebuildTurnEngineTest {
         assertEquals(listOf("rebuild: RULE → noui.clock"), traces)
     }
 
-    /** Criterion 4: a pending question sticks to the rebuild path even when the answer abstains. */
     @Test
     fun pendingQuestionSticksToRebuildForFollowUpAnswer() {
         val actions = FakeActions()
@@ -312,7 +310,6 @@ class RebuildTurnEngineTest {
         assertTrue(engine.hasPending())
 
         traces.clear()
-        // "7 am" alone abstains in the rule tier, but the pending question must still route here.
         val answered = engine.handle(request("7 am"))
         assertNotNull(answered)
         assertEquals("done", answered!!.status)
@@ -321,7 +318,6 @@ class RebuildTurnEngineTest {
         assertFalse(engine.hasPending())
     }
 
-    /** Criterion 5: a YES confirm executes, and a NO confirm ends the turn without falling back. */
     @Test
     fun confirmYesExecutesAndConfirmNoDoesNotFallBack() {
         val callAllowlist = setOf(IntentId.CALL)
@@ -361,7 +357,6 @@ class RebuildTurnEngineTest {
         assertTrue(noLeg.runs.isEmpty())
     }
 
-    /** Criterion 6: no utterance or content string leaks into telemetry or the trace callback. */
     @Test
     fun noUtteranceContentLeaksIntoTelemetryOrTrace() {
         val actions = FakeActions()
@@ -381,7 +376,6 @@ class RebuildTurnEngineTest {
         val utteranceLower = utterance.lowercase()
         assertTrue(traces.none { it.lowercase().contains(utteranceLower) })
         assertTrue(telemetry.events.none { it.toString().lowercase().contains(utteranceLower) })
-        // Speech is the rendered phrase (from the phrase table), never the raw utterance.
         assertTrue(spoken.isEmpty())
     }
 

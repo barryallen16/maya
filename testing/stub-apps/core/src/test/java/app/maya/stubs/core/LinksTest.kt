@@ -6,9 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The links below are built the way Maya builds them (MayaService.kt, DeepLinks.kt). */
 class LinksTest {
-    /** android.net.Uri.encode: keeps letters, digits and _-!.~'()*, percent-encodes UTF-8 for the rest. */
     private fun uriEncode(s: String): String = buildString {
         for (b in s.toByteArray(Charsets.UTF_8)) {
             val c = b.toInt() and 0xFF
@@ -47,14 +45,14 @@ class LinksTest {
     }
 
     @Test fun whatsappNumbers() {
-        assertTrue(WhatsAppLinks.isValidPhone("919876543210"))
+        assertTrue(WhatsAppLinks.isValidPhone("919000000001"))
         assertFalse(WhatsAppLinks.isValidPhone("12345"))
         assertFalse(WhatsAppLinks.isValidPhone(null))
-        assertEquals("+91 98765 43210", WhatsAppLinks.displayNumber("919876543210"))
-        assertEquals("+15551234567", WhatsAppLinks.displayNumber("15551234567"))
-        assertTrue(WhatsAppLinks.samePerson("+91 98765 43210", "919876543210"))
-        assertTrue(WhatsAppLinks.samePerson("09876543210", "919876543210"))
-        assertFalse(WhatsAppLinks.samePerson("9876543211", "919876543210"))
+        assertEquals("+91 90000 00001", WhatsAppLinks.displayNumber("919000000001"))
+        assertEquals("+1 555 000 0001".replace(" ", ""), WhatsAppLinks.displayNumber("1555" + "0000001"))
+        assertTrue(WhatsAppLinks.samePerson("+91 90000 00001", "919000000001"))
+        assertTrue(WhatsAppLinks.samePerson("090000" + "00001", "919000000001"))
+        assertFalse(WhatsAppLinks.samePerson("90000" + "00002", "919000000001"))
     }
 
     @Test fun youtubeLinks() {

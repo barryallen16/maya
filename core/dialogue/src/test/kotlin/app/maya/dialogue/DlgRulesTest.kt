@@ -111,7 +111,6 @@ class DlgRulesTest {
 
     @Test
     fun dlg5_idleGapMeasuredFromDecisionCallExpiresPending() {
-        // Time spent in onDecision counts as activity: the pending it sets is fresh, then ages out.
         val d = state()
         val asked = manager.onDecision(d, Decision.Ask(Slot.CONTENT, askLine, AnswerType.TextAns))
         assertNotNull(asked.pending)

@@ -81,7 +81,6 @@ class PreSynthPlannerTest {
         for (i in bulbulItems.indices) {
             assertTrue(bulbulItems[i].cacheKey != clonedItems[i].cacheKey)
         }
-        // The item's key uses the actual voice identity, not a hardcoded Bulbul one.
         assertEquals(
             SpeakerCacheKey.of("${fixed.first().id.v}|", "svc-clone-1", 100, Lang.TA, "cloned:svc-clone-1"),
             clonedItems.first().cacheKey,

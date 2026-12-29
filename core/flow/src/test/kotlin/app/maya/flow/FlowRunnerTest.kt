@@ -20,7 +20,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** SCR5 FlowRunner acceptance tests: happy path, traps, hazards, confirm, tapMode, await, resume. */
 class FlowRunnerTest {
     private val runner: FlowRunner = DefaultFlowRunner(
         currentEpoch = { it.epoch },
@@ -49,7 +48,6 @@ class FlowRunnerTest {
     private fun run(model: AppModel, rt: FlowRuntimeFixture, resume: FlowCursor? = null): FlowOutcome =
         runner.run(model, FlowId("play_media"), emptyMap(), resume, rt, turnCtx())
 
-    /** Snapshot with the home marker plus the named nodes; the first snapshot is always used as the entry. */
     private fun snap(vararg nodes: app.maya.contracts.Node, seq: Long = 1L): ScreenSnapshot =
         Snapshots.snapshot(nodes.toList(), seq = seq)
 
@@ -59,7 +57,6 @@ class FlowRunnerTest {
     private fun homeWith(vararg extra: app.maya.contracts.Node, seq: Long = 1L): ScreenSnapshot =
         snap(node(0, "home_bar"), *extra, seq = seq)
 
-    // ---- 1. happy path ------------------------------------------------------------------------
 
     @Test
     fun happyPathFromHomeReachesPostconditionAndReturnsDone() {
@@ -97,7 +94,6 @@ class FlowRunnerTest {
         assertEquals("p_done", (outcome as FlowOutcome.Done).postcondition.id)
     }
 
-    // ---- 2. traps ---------------------------------------------------------------------------
 
     private val trapDef = """
         [{
@@ -163,7 +159,6 @@ class FlowRunnerTest {
         assertEquals(3, rt.screen.actions.count { it == UiAction.Tap(NodeKey(1)) })
     }
 
-    // ---- 3. skip gates ----------------------------------------------------------------------
 
     @Test
     fun skipIfStateSkipsTheStep() {
@@ -195,7 +190,6 @@ class FlowRunnerTest {
         assertTrue(rt.screen.actions.isEmpty())
     }
 
-    // ---- 4. blocked target ------------------------------------------------------------------
 
     @Test
     fun blockedSelectorStepTargetIsDeniedWithBlockedTarget() {

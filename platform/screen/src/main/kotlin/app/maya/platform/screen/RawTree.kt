@@ -5,7 +5,6 @@ import app.maya.contracts.NodeFlags
 import app.maya.contracts.Rect
 import app.maya.contracts.WindowType
 
-/** One accessibility window before conversion to the contracts `WindowInfo`. Base design §5.1. */
 data class RawWindow(
     val id: Int,
     val type: WindowType,
@@ -16,10 +15,6 @@ data class RawWindow(
     val focused: Boolean,
 )
 
-/**
- * One accessibility node flattened from a window tree in document order; [ordinal] indexes the
- * platform-side live node list so a contracts `NodeKey` can be mapped back to the live node.
- */
 data class RawNode(
     val ordinal: Int,
     val windowId: Int,

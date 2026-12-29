@@ -5,7 +5,6 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The labeller prompt: byte-stable prefix, caps and env markers. Base design §4.3. */
 class LabellerPromptTest {
     private val ctx = LabellerContext(
         installedApps = listOf("WhatsApp", "Maps", "Clock"),

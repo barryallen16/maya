@@ -39,7 +39,6 @@ import app.maya.screen.state.TrapSpec
 import app.maya.screen.state.VariantEnvironment
 import app.maya.telemetry.FlowTelemetryEvent
 
-/** Flow execution: schema §4 rules plus FR-1..FR-16 of base design §5.3. */
 interface FlowRunner {
     fun run(
         model: AppModel,
@@ -51,14 +50,6 @@ interface FlowRunner {
     ): FlowOutcome
 }
 
-/**
- * Default [FlowRunner]; the per-run state lives in a fresh [FlowRun].
- *
- * [currentEpoch] reports the epoch live on the device now. FR-1 stops the run when it differs from
- * the epoch the run started with; `ctx.epoch` is the epoch the turn started with. [variantEnv] is the
- * device's OEM/app version, used to pick the most specific variant for every snapshot in the run.
- * Both are required: wiring must supply real values, never a silent no-op default.
- */
 class DefaultFlowRunner(
     private val currentEpoch: (TurnCtx) -> Long,
     private val variantEnv: VariantEnvironment,
@@ -75,7 +66,6 @@ class DefaultFlowRunner(
 
 internal data class TrapMatch(val def: TrapDef, val spec: TrapSpec)
 
-/** One run of one flow. Holds only the state that lives across steps of this invocation. */
 internal class FlowRun(
     private val model: AppModel,
     private val flowId: FlowId,
@@ -114,12 +104,9 @@ internal class FlowRun(
         return finish(def)
     }
 
-    // ---- FR-1 cancel / epoch -------------------------------------------------------------------
 
-    /** FR-1: cancelled token, or a live epoch that moved past the epoch this turn started with. */
     private fun cancelled(): Boolean = ctx.cancel.isCancelled || currentEpoch(ctx) != ctx.epoch
 
-    // ---- FR-2 snapshot, FR-4 states, FR-5 traps -------------------------------------------------
 
     private fun runStep(def: FlowDef, step: FlowStepDef): FlowOutcome? {
         val snap = dismissTraps(rt.screen.snapshot(ctx))
@@ -140,7 +127,6 @@ internal class FlowRun(
         }
     }
 
-    /** FR-5: dismiss model traps at most [TrapGuard.MAX_FIRES] times, never a payment sheet or forbidding one. */
     private fun dismissTraps(initial: ScreenSnapshot): ScreenSnapshot {
         var snap = initial
         repeat(TrapGuard.MAX_FIRES + 1) {
@@ -185,7 +171,6 @@ internal class FlowRun(
         rt.screen.act(action, basis, ctx)
     }
 
-    // ---- step ops ------------------------------------------------------------------------------
 
     private fun executeOp(def: FlowDef, step: FlowStepDef, snap: ScreenSnapshot, screen: FlowScreen): StepOutcome =
         when (step.op) {
@@ -238,7 +223,6 @@ internal class FlowRun(
         return actAndAwait(step, snap, action, screen)
     }
 
-    /** FR-10/11 gate on the resolved node plus its subtree; null when safe. */
     private fun gate(step: FlowStepDef, node: Node, snap: ScreenSnapshot, screen: FlowScreen): StepOutcome? {
         val verdict = FlowHazards(snap, model, screen).verdictFor(node)
         if (verdict == HazardVerdict.BLOCKED) return StepOutcome.Stop(denied(DenyReasons.BLOCKED_TARGET, snap))
@@ -272,7 +256,6 @@ internal class FlowRun(
         return FlowOutcome.Denied(reason)
     }
 
-    /** FR-12a tap chain: ACTION_CLICK -> clickable ancestor within 3 hops -> single clickable descendant -> gesture. */
     private fun tapAction(node: Node, screen: FlowScreen, tapMode: String, hazards: FlowHazards): UiAction? {
         val gestureTarget = tapMode == "gesture" || screen.matchesAny(node, model.gestureOnly)
         if (tapMode != "gesture" && !gestureTarget) {
@@ -476,7 +459,6 @@ internal class FlowRun(
     private fun timeoutOf(step: FlowStepDef): Int =
         step.timeoutMs.takeIf { it in 300L..15000L }?.toInt() ?: DEFAULT_TIMEOUT_MS
 
-    // ---- FR-14 failure mapping -----------------------------------------------------------------
 
     private fun handleFailure(def: FlowDef, step: FlowStepDef, reason: String): FlowOutcome? {
         val milestone = activeMilestone ?: def.milestones.firstOrNull { step.id in it.steps }
@@ -535,9 +517,7 @@ internal class FlowRun(
         return outcome
     }
 
-    // ---- FR-16 restore -------------------------------------------------------------------------
 
-    /** Clears a prefilled send-capable field, BACKs out of known states, HOMEs when lost. */
     private fun restoreAfterFailure(): Boolean {
         if (!touched) return false
         var fresh = rt.screen.snapshot(ctx)
@@ -564,7 +544,6 @@ internal class FlowRun(
         return clearedOk && FlowScreen(current, model, variantEnv).stateId() != null
     }
 
-    // ---- FR-15 postcondition on fresh state ----------------------------------------------------
 
     private fun finish(def: FlowDef): FlowOutcome {
         if (cancelled()) return FlowOutcome.Stopped
@@ -593,7 +572,6 @@ internal class FlowRun(
         app.maya.screen.parse.Parsers.parse(parserId, node.desc.ifBlank { node.text })
             ?: app.maya.screen.parse.Parsers.parse(parserId, node.label)
 
-    // ---- mid-flow ask (resume / restart) -------------------------------------------------------
 
     private fun resumeIndex(def: FlowDef, entry: ScreenSnapshot): Int {
         val cursor = resume ?: return 0
@@ -622,7 +600,6 @@ internal class FlowRun(
             cursorFor(step.id),
         )
 
-    // ---- rendering -----------------------------------------------------------------------------
 
     private fun render(raw: String): String {
         var out = raw
@@ -640,7 +617,6 @@ internal class FlowRun(
         return out
     }
 
-    // ---- telemetry (metadata only, PRIV-1) ------------------------------------------------------
 
     private fun modelId(): ModelId = ModelId(model.id)
 
@@ -701,7 +677,6 @@ internal class FlowRun(
     }
 }
 
-/** Internal step result; `Stop` ends the flow with a terminal outcome. */
 internal sealed interface StepOutcome {
     data object Ok : StepOutcome
     data class Fail(val reason: String) : StepOutcome

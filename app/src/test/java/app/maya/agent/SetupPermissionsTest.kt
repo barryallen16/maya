@@ -7,7 +7,6 @@ import org.junit.Test
 import java.io.File
 
 class SetupPermissionsTest {
-    /** Granted at install time, so no setup button is needed. */
     private val installTime = setOf(
         Manifest.permission.INTERNET,
         Manifest.permission.MODIFY_AUDIO_SETTINGS,
@@ -20,7 +19,6 @@ class SetupPermissionsTest {
     )
 
     private fun declaredPermissions(): Set<String> {
-        // Unit tests run from the module directory.
         val manifest = File("src/main/AndroidManifest.xml").readText()
         return Regex("""<uses-permission\s+android:name="([^"]+)"""").findAll(manifest).map { it.groupValues[1] }.toSet()
     }
@@ -32,7 +30,6 @@ class SetupPermissionsTest {
         val requested = SetupPermissions.MICROPHONE + SetupPermissions.CONTACTS_AND_CALLS +
             SetupPermissions.NOTIFICATIONS + SetupPermissions.EXACT_ALARMS +
             SetupPermissions.BATTERY_OPTIMIZATIONS
-        // A new permission must either be granted at install time or get a button on the setup screen.
         assertEquals(emptySet<String>(), declared - installTime - requested.toSet())
         assertEquals(emptySet<String>(), requested.toSet() - declared)
     }

@@ -16,7 +16,6 @@ import app.maya.contracts.Utterance
 import app.maya.contracts.UttSource
 import app.maya.contracts.VisionRequest
 
-/** Fixtures shared by the labeller tests. */
 internal object LabellerTestSupport {
     private val clock = object : Clock {
         override fun nowMs(): Long = 0
@@ -53,7 +52,6 @@ internal object LabellerTestSupport {
         lastUtteranceText = null,
     )
 
-    /** Local fake LlmPort: records every request and replays queued results in order. */
     class FakeLlm(
         private val results: ArrayDeque<LlmResult> = ArrayDeque(),
         private val fallback: LlmResult = LlmResult.Ok("{}", 0),
@@ -74,7 +72,6 @@ internal object LabellerTestSupport {
         override fun vision(req: VisionRequest, ctx: TurnCtx): LlmResult = LlmResult.Ok("{}", 0)
     }
 
-    /** JSON for one labelled intent with the §4.3 shape. */
     fun json(
         intent: String,
         spans: String = "{}",

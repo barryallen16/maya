@@ -9,7 +9,6 @@ class OffsetTokenizerTest {
     fun normaliseIsNfcTrimCollapse() {
         assertEquals("Jaya kku", OffsetTokenizer.normalise("  Jaya   kku  "))
         assertEquals("அம்மா", OffsetTokenizer.normalise("அம்மா"))
-        // NFD "a" + combining acute composes to "á" under NFC.
         assertEquals("á", OffsetTokenizer.normalise("a\u0301"))
     }
 
@@ -24,7 +23,6 @@ class OffsetTokenizerTest {
 
     @Test
     fun tokenOffsetsAreHalfOpenSpansIntoTheNormalisedTextWithoutExpanding() {
-        // Tokens are text values; tokenizeRaw carries offsets into the original string.
         val raw = "  Jaya-க்கு   call Amma"
         val tokens = OffsetTokenizer.tokenizeRaw(raw)
         assertEquals(listOf("Jaya-க்கு", "call", "Amma"), tokens.map { it.text })

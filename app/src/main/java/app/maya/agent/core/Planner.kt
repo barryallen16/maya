@@ -3,29 +3,23 @@ package app.maya.agent.core
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One step of a plan. Tools run directly; [UiTask] hands a sub-goal to the screen agent. */
 sealed class PlanStep {
     data class Call(val contactIndex: Int) : PlanStep()
-    /** A spoken number, e.g. an emergency number ("108") or digits the user read out. */
     data class CallNumber(val number: String) : PlanStep()
-    /** WhatsApp voice call: the chat is opened directly, then the screen agent taps the call button. */
     data class WhatsAppCall(val contactIndex: Int) : PlanStep()
     data class WhatsAppMessage(val contactIndex: Int, val text: String) : PlanStep()
-    /** Reads recent message notifications aloud; [contactIndex] keeps only that person's. */
     data class ReadMessages(val contactIndex: Int?) : PlanStep()
-    /** Answers the person's latest message through the notification's own reply, without opening the app. */
     data class ReplyMessage(val contactIndex: Int, val text: String) : PlanStep()
     data class OpenApp(val packageName: String) : PlanStep()
     data class SetTimer(val seconds: Int) : PlanStep()
     data class SetAlarm(val hour: Int, val minute: Int) : PlanStep()
     data class AlarmIn(val minutes: Int) : PlanStep()
-    data class Navigate(val place: String) : PlanStep()
+    data class Navigate(val place: String, val mode: String? = null, val origin: String? = null) : PlanStep()
     data class YouTubeSearch(val query: String) : PlanStep()
     data class WebSearch(val query: String) : PlanStep()
-    /** Opens [packageName] straight on its search results or on one named thing, through [DeepLinks]. */
     data class AppLink(val packageName: String, val action: LinkAction, val query: String) : PlanStep()
     data class Media(val action: String) : PlanStep()
-    data class Volume(val direction: String) : PlanStep()
+    data class Volume(val direction: String, val percent: Int? = null) : PlanStep()
     data class Torch(val on: Boolean) : PlanStep()
     data class SettingsPanel(val panel: String) : PlanStep()
     data class Global(val action: String) : PlanStep()
@@ -33,36 +27,23 @@ sealed class PlanStep {
     data class Say(val text: String) : PlanStep()
     data class Ask(val question: String) : PlanStep()
     data class UiTask(val goal: String, val app: String?, val hint: String?) : PlanStep()
-    /** A multi-screen errand with the user's choices on the way: a ride, a metro ticket. */
     data class AppTask(val task: app.maya.agent.task.AppTask) : PlanStep()
 }
 
-/**
- * [awaiting] is set when the plan is one question about a message (the person or the text is
- * missing). The answer then goes to [ConversationFlow] in that state and becomes the message
- * itself, without another planner call that could reword it.
- */
 data class Plan(val say: String, val steps: List<PlanStep>, val awaiting: FlowState? = null) {
-    /** Steps that change something for someone else and need the user's spoken yes first. */
     val needsConfirmation: Boolean get() = steps.any {
         it is PlanStep.Call || it is PlanStep.CallNumber || it is PlanStep.WhatsAppMessage || it is PlanStep.WhatsAppCall ||
             it is PlanStep.ReplyMessage
     }
 }
 
-/**
- * Turns one spoken command into a whole plan with a single model call ("plan once, act locally").
- * Contacts and apps are offered as numbered lists, so the model picks from what exists instead of
- * inventing names, and direct tools are preferred over driving the screen.
- */
 object Planner {
     private const val FRAME_CONTACT_SCORE = 0.85
     private val CALL_WORD = Regex("(?i)\\b(call|phone|ring|dial|koopidu|koopdu|vilikku|lagao|kaal)\\b|கால்|போன்|फोन|कॉल")
     private val CLOCK_WORD = Regex("(?i)\\b(alarm|timer|wake|remind)\\b|அலாரம்|டைமர்|अलार्म|टाइमर")
     private val MEDIA_ACTIONS = setOf("play", "pause", "play_pause", "next", "previous", "stop")
-    private val VOLUME = setOf("up", "down", "mute", "unmute", "max")
+    private val VOLUME = setOf("up", "down", "mute", "unmute", "max", "set")
     private val PANELS = setOf("wifi", "bluetooth", "internet", "display", "sound", "battery", "location", "nfc", "settings", "apps", "notifications")
-    // Names models use for a setting rather than its screen.
     private val PANEL_ALIASES = mapOf(
         "airplane" to "internet", "airplane_mode" to "internet", "aeroplane" to "internet", "flight_mode" to "internet",
         "mobile_data" to "internet", "data" to "internet", "hotspot" to "internet", "network" to "internet",
@@ -87,29 +68,19 @@ object Planner {
     )
     private fun isBarePayWithMedia(text: String): Boolean =
         MEDIA_APP_CONTEXT.containsMatchIn(text) && !PAYMENT_STRONG_SIGNAL.containsMatchIn(text)
-    // A message verb: payment words after it are the message itself ("message pannu GPay la panam anuppitten").
     private val MESSAGE_VERB = Regex("\\b(message|msg|text|sollu|tell|bolo|kelu)\\b|\\bnu\\s+anuppu\\b", RegexOption.IGNORE_CASE)
     private val SEARCH_WORDS = Regex("\\b(search|google|thedu|theduu|look up|find)\\b", RegexOption.IGNORE_CASE)
     const val PAYMENT_REFUSAL = "மன்னிக்கவும், payment Maya பண்ணாது."
 
-    /** Payment wording anywhere; such commands are never replayed from the plan cache. */
     fun mentionsPayment(transcript: String): Boolean = PAYMENT_REQUEST.containsMatchIn(transcript)
 
-    // "... and pay the bill", "message Rahul, then recharge": a payment beside another request.
     private val COMPOUND_PAYMENT = Regex(
         "\\b(?:and|then|also|aur|phir)\\s+(?:pay|recharge|transfer|send\\s+\\d|bill)|,\\s*(?:pay|recharge|transfer)\\b",
         RegexOption.IGNORE_CASE,
     )
     private val BALANCE_QUERY = Regex("\\b(?:tell|show|check)\\s+(?:me\\s+)?(?:my\\s+)?(?:bank\\s+)?balance\\b", RegexOption.IGNORE_CASE)
-    // A Tamil quote ending ("... nu Vikram-kku anuppu"): what comes before it is a message.
     private val QUOTED_MESSAGE = Regex("[\\s-](?:nu|appadinnu|ன்னு|னு)\\s+\\S.*\\b(?:anuppu|sollu|kelu|bhejo|அனுப்பு|சொல்லு)\\b", RegexOption.IGNORE_CASE)
 
-    /**
-     * A request to move money, checked before any model call so it is refused even offline. Only
-     * clear cases count: when the payment words could be the text of a message ("message pannu
-     * GPay la panam anuppitten", "I'll pay you tomorrow nu anuppu"), the planner decides and
-     * [parse] still refuses anything that is not a plain message.
-     */
     fun isPaymentRequest(transcript: String): Boolean {
         val text = transcript.trim()
         if (text.isEmpty() || !PAYMENT_REQUEST.containsMatchIn(text)) return false
@@ -141,7 +112,7 @@ Tools (use these whenever they fit; they are instant and reliable):
 {"tool":"app_search","app":"<package from the app list>","query":"<what to search for inside that app>"}
 {"tool":"app_open","app":"<package from the app list>","target":"<username, channel handle, email address, app package or ride destination>"}
 {"tool":"media","action":"play|pause|play_pause|next|previous|stop"}
-{"tool":"volume","direction":"up|down|mute|unmute|max"}
+{"tool":"volume","direction":"up|down|mute|unmute|max|set","percent":<0-100 optional>}
 {"tool":"torch","on":true|false}
 {"tool":"settings","panel":"wifi|bluetooth|internet (mobile data, airplane mode, hotspot)|display (dark mode, brightness, rotation)|sound (do not disturb)|battery|location|nfc|apps|notifications|settings"}
 {"tool":"global","action":"back|home|recents|notifications|quick_settings|screenshot|lock"}
@@ -160,17 +131,19 @@ Rules:
 - Indirect instructions ("ask Vikram if he reached home", "Vikram கிட்ட வீட்டுக்கு வந்துட்டானா கேளு", "tell Vikram I'll call him"): rewrite into natural, short, recipient-facing phrasing in the user's language and script ("Did you reach home?", "வீட்டுக்கு வந்துட்டியா?", "I'll call you"). If asking someone else about a third person (e.g. ask Amma if Vikram reached home), keep the third person ("Did Vikram reach home?"). Never copy instruction words (ask, kelu, கேளு, "if he...").
 - Strict task boundary: for plain open requests ("Open YouTube", "YouTube open pannu"), output ONLY open_app (never add ui_task, youtube_search, or media). Set "say" to "What should I do now?" (English) or "என்ன பண்ணணும்?" (Tamil).
 - Never guess: if the person, the message text or the request itself is missing or unclear (fragments, noise, a lone number), use one "ask" step.
+- Phatic or mic-check words ("okay da", "ok", "seri", "kekudha", "கேக்குதா", "hello", "hmm") are not commands: emit one "ask" step ("என்ன பண்ணணும்?") instead of repeating the previous command.
 - The user cannot tap. Settings toggles (Wi-Fi, Bluetooth, mobile data, hotspot, airplane mode, dark mode...) = settings, then ui_task "turn <it> on/off with its switch; finish if it already is".
 - Use ui_task only when no tool fits (liking a post, replying inside an app, reading a chat, changing an in-app setting). Give a concrete hint that uses search when the target may not be visible.
 - Play something on YouTube = youtube_search, then ui_task "play the first matching video" (hint: if YouTube shows "Did you mean", tap it first). A channel's latest video = youtube_search the channel name, then ui_task "open the channel's Videos tab and play the newest video".
 - New messages ("read my messages", "Vikram enna sonnaan", "any messages?") = read_messages. Replying to a message that just came ("Vikram-kku reply pannu ...", "reply to Amma ...") = reply_message.
 - Reading or checking an older/sent chat ("Vikram-க்கு கடைசியா என்ன message அனுப்பிச்சிருக்கேன்னு பாக்க சொல்லு", "check last message I sent to Vikram") = ui_task "open the chat with <name> and finish with a one-line summary of the last messages" (app: com.whatsapp). Never use whatsapp_message for checking or reading messages.
+- WhatsApp group polls ("put a poll in the trip WhatsApp group", "trip group-ல poll போடு") = ui_task "open the exact group chat, tap Attach (#input_attach_button), tap 'Poll', enter the question and options, and stop before tapping Send poll until confirmed" (app: com.whatsapp, hint: "tap the matching group row, never tap group info/header/settings rows; tap #input_attach_button, then 'Poll', and stop before Send poll"). Keep the exact spoken group name in the goal and hint (e.g. 'munnar porom'). Never use whatsapp_message or read_messages to create a poll. Creating or posting the poll is enough: do NOT add a call step, do NOT emit ask, and do NOT check the recent call log in a poll flow. Only call when the user explicitly asks to call in a separate command.
 - Recent call history ("Naan yaarukku call pannirukkenu paarthu sollu", "who did I call last") = ui_task "check the recent call log and tell me who I called last" on the dialer app directly. Never run read_messages first.
 - Booking a ride (Rapido, Uber, Ola, "auto book pannu", "cab to the airport") = book_ride; fare or cost-to-go questions ("CMBT-க்கு போறதுக்கு எவ்ளோ ஆகும்னு பாரு", "fare to airport") = book_ride with only_fares true (navigate for route or time). Metro tickets ("metro ticket Koyambedu to Airport", "Chennai One-la ticket") = metro_ticket. Never ui_task for these, and never search Play Store (com.android.vending) for fares or rides.
 - Never send money (UPI, bank transfer, GPay/PhonePe/Paytm payments, bill payments, recharges): use "say" to explain that Maya does not do payments.
 - Searching inside an app ("Swiggy la biryani", "Amazon la phone cover", "Spotify la Ilaiyaraaja songs", "Netflix la Money Heist") = app_search, then a short ui_task for only what is left (e.g. "open the first result"). Never a ui_task that searches when app_search fits.
 - A named profile, channel or chat (Instagram user, Telegram username, YouTube channel handle), an email to an address = app_open, then a short ui_task for what is left.
-- Ordering food, groceries or shopping = app_search (or open_app when there is nothing to search), then ui_task in that app up to the final "Place order"/"Pay" button, which Maya asks the user about. Rides and metro tickets use book_ride and metro_ticket.
+- Ordering food, groceries or shopping = app_search (or open_app when there is nothing to search), then ui_task in that app up to the final "Place order"/"Pay" button, which Maya asks the user about. Rides and metro tickets use book_ride and metro_ticket. For price/ETA questions on Swiggy or Instamart, add to cart, check coupons and COD, read address/ETA/total, and never place the order.
 - If the command continues, answers or corrects the previous command ("continue", "again", "kaalai anju manikku", "illa, ..."), plan the full corrected request with the same action: a call stays a call, an alarm stays a set_alarm at the new time.
 - "say", "ask" and spoken answers: short, natural spoken Tamil in Tamil script with English nouns kept in English (e.g. "சரி, alarm வச்சிட்டேன்.", "என்ன பண்ணணும்?"), never formal/literary Tamil or Romanized Tanglish. Use plain English if the user spoke only English. Keep "say" under 6 words. Never invent travel times/ETAs, and never claim a ui_task is already done in "say" before it runs.
 - Tamil numbers: onnu 1, rendu 2, moonu 3, naalu 4, anju 5, aaru 6, ezhu 7, ettu 8, onbadhu 9, pathu 10; ara/arai = half (ara mani = 30 minutes), kaal = quarter, mukkal = three quarters; saayangalam/raathiri = pm.
@@ -179,8 +152,10 @@ Rules:
 - Never default navigate to home_label or "home" unless the user explicitly said home, my home, veedu, veetukku, வீடு, வீட்டுக்கு, or ghar. If a distance/route command names no place, emit ask "எந்த இடத்துக்கு போகணும்?".
 - In Tamil STT, "add பண்ணு" is often transcribed as "add பண்ணேன்". When the command mentions "new task" or "add" together with an obligation verb (வாங்கணும், எடுக்கணும், செய்யணும், போகணும், பண்ணணும்), open Google Tasks and create a new task (tap #tasks_fab, type the task title, and save it) instead of reading existing tasks.
 - A question you can answer from general knowledge or simple arithmetic, or a joke or short story = one "say" step only, no search, no app.
+- Current time, date, and day questions MUST emit only a single "say" step using "Current time:" (no open_app, no deskclock).
 - Directions or a route to a place = navigate (never a ui_task in Maps). Nearby places ("pakkathula petrol bunk", "nearest ATM") = navigate "<place> near me"; home ("veetukku", "ghar") = navigate "home"; travel time or traffic to a place = navigate.
 - Bare "paatu podu"/"play music"/"resume" with no song, artist or app = media play; "adutha"/"next" = next, "munthaiya"/"previous" = previous.
+- When Foreground app is a music app and the user asks to play, search, or queue a song without naming another music app, stay in that Foreground app.
 - youtube_search is only for YouTube. For YouTube Music, Spotify, Swiggy, Zomato, Blinkit, Netflix, Maps, Play Store, Chrome and Google App use app_search; for apps without search links (like Google Tasks, JioSaavn) use open_app then ui_task.
 - In hints, quote screen labels with single quotes, never double quotes.
 - "About the user" lists places and people the user taught Maya: "veedu"/"home", "office" and relations such as "en friend" mean those (e.g. "veetukku vazhi kaattu" = navigate to the home place). Use them only when the command refers to them.
@@ -217,6 +192,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         previous: String? = null,
         about: String? = null,
         replyLanguage: ReplyLanguage? = null,
+        nowLabel: String? = null,
     ): String {
         val selectedApps = selectAppsForPrompt(
             apps = apps,
@@ -235,6 +211,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 append("English meaning: ").append(english.trim()).append('\n')
             }
             if (!previous.isNullOrBlank()) append("Previous command: ").append(previous.trim().take(300)).append('\n')
+            if (!nowLabel.isNullOrBlank()) append("Current time: ").append(nowLabel.trim()).append('\n')
             replyLanguageRule(replyLanguage)?.let { append(it).append('\n') }
             append("Foreground app: ").append(foregroundPackage.ifEmpty { "unknown" }).append("\n\n")
             if (!about.isNullOrBlank()) append(about.trim().take(MAX_ABOUT_CHARS)).append("\n\n")
@@ -243,26 +220,18 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         }
     }
 
-    /**
-     * The prompt's rule for spoken replies already covers Tamil and English. For any other language
-     * the user spoke, this line asks for "say" and "ask" in that language; message text stays verbatim.
-     */
     fun replyLanguageRule(lang: ReplyLanguage?): String? {
-        if (lang == null || lang == ReplyLanguages.TAMIL || lang == ReplyLanguages.ENGLISH) return null
+        if (lang == null || lang == ReplyLanguages.TAMIL) return null
+        if (lang == ReplyLanguages.ENGLISH) {
+            return "Reply language: English. Write \"say\", \"ask\" and spoken answers in English."
+        }
         return "Reply language: ${lang.englishName}. Write \"say\", \"ask\" and spoken answers in ${lang.englishName} script, " +
             "with English words kept in English."
     }
 
-    /** Parses and validates the model's JSON. Invalid steps are dropped; returns null if nothing usable is left. */
     fun parse(raw: String, contactCount: Int, appPackages: Set<String>): Plan? =
         parse(raw, List(contactCount) { "" }, appPackages, transcript = null)
 
-    /**
-     * Parses and validates the model's JSON against the contact names and apps that were offered,
-     * and repairs the mistakes models make most: a contact given as "3. Vikram" or by name, a
-     * relative alarm sent as set_alarm, an app relaunch or a stray "home" after a step that already
-     * opened the right screen, and a message whose text is the whole spoken command.
-     */
     fun parse(
         raw: String,
         contactNames: List<String>,
@@ -271,12 +240,11 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         previous: String? = null,
         english: String? = null,
         homePlaces: Set<String> = emptySet(),
+        foregroundPackage: String = "",
     ): Plan? {
         val json = extractJson(raw) ?: return null
         var say = json.optString("say").trim().take(120)
-        // The message, cut from the user's words: dictated text is sent as said, whatever the model wrote.
         val frame = transcript?.let { MessageFrames.parse(it, contactNames) }
-        // An exact name wins over a near one ("Jaya Akka" is never "Jaya ❤️").
         val frameContact = frame?.recipient?.let { r ->
             contactNames.indices.firstOrNull { ContactResolver.normalize(contactNames[it]) == ContactResolver.normalize(r) }
                 ?: contactNames.indices.maxByOrNull { ContactResolver.score(r, contactNames[it]) }
@@ -284,13 +252,10 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         }
         val arr = json.optJSONArray("steps") ?: JSONArray()
         val steps = ArrayList<PlanStep>()
-        // An app search with no link became a screen task; the screen task after it must not be lost.
         var linkFallback: PlanStep.UiTask? = null
-        // A call or message the model could not complete (no person, no text) becomes a question
-        // instead of a blind hand-off to the screen agent.
         var missing: PlanStep.Ask? = null
+        var missingReply = false
         var droppedInvalidAppOpen = false
-        // The message state behind each question asked about a message, by identity.
         val awaiting = java.util.IdentityHashMap<PlanStep, FlowState>()
         fun askFor(question: String, contact: Int?, text: String?): PlanStep.Ask =
             PlanStep.Ask(question).also { awaiting[it] = FlowState.DraftingMessage(contact = contact?.let(contactNames::getOrNull)?.takeIf { n -> n.isNotBlank() }, draft = text) }
@@ -302,9 +267,14 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 if (droppedTool == "app_open" || droppedTool == "app_search") droppedInvalidAppOpen = true
                 if (missing == null) {
                     missing = missingDetail(o, contactNames)?.let { ask ->
-                        // Text that was really spoken is kept, so only the person is asked for.
+                        if (droppedTool == "reply_message") missingReply = true
                         val text = o.optString("text").trim().takeIf { t -> t.isNotEmpty() && transcript != null && textCameFrom(t, transcript) }
-                        if (o.optString("tool").trim().lowercase() == "whatsapp_message") askFor(ask.question, null, text?.let(::stripQuoteMarker)) else ask
+                        if (droppedTool == "whatsapp_message") askFor(ask.question, null, text?.let(::stripQuoteMarker)) else ask
+                    }
+                } else if (droppedTool == "reply_message" && !missingReply) {
+                    missingDetail(o, contactNames)?.let { ask ->
+                        missing = ask
+                        missingReply = true
                     }
                 }
                 continue
@@ -328,29 +298,37 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             if (step is PlanStep.UiTask && step.app != null && (opened || step.app.contains("launcher"))) {
                 step = step.copy(app = null)
             }
-            if (step is PlanStep.Call && transcript != null && transcript.contains("whatsapp", ignoreCase = true)) {
+            if (step is PlanStep.Call && transcript != null && transcript.contains("whatsapp", ignoreCase = true) &&
+                (!isPollCreateRequest(transcript) || WHATSAPP_CALL_PHRASE.containsMatchIn(transcript))
+            ) {
                 step = PlanStep.WhatsAppCall(step.contactIndex)
             }
-            // A WhatsApp call only when WhatsApp (or video) was said; "Vikram-a koopdu" is a phone call.
             if (step is PlanStep.WhatsAppCall && transcript != null &&
                 !Regex("whatsapp|video", RegexOption.IGNORE_CASE).containsMatchIn(transcript)
             ) {
                 step = PlanStep.Call(step.contactIndex)
             }
             if (step is PlanStep.WhatsAppMessage) {
-                step = if (transcript != null && isCheckMessageQuery(transcript)) {
-                    val name = contactNames.getOrNull(step.contactIndex).orEmpty().ifBlank { "that contact" }
-                    PlanStep.UiTask(
-                        goal = "open the chat with $name and finish with a one-line summary of the last messages",
-                        app = "com.whatsapp",
-                        hint = "open WhatsApp and tap the chat with $name",
-                    )
-                } else {
-                    step.copy(text = stripQuoteMarker(step.text))
+                step = when {
+                    transcript != null && isPollCreateRequest(transcript) -> {
+                        val name = contactNames.getOrNull(step.contactIndex).orEmpty().ifBlank { "the requested group" }
+                        PlanStep.UiTask(
+                            goal = "create a poll in WhatsApp group $name with '${step.text}' and stop before tapping Send poll until confirmed",
+                            app = "com.whatsapp",
+                            hint = "open the exact group chat, tap Attach (#input_attach_button), tap 'Poll', enter the question and options, and stop before Send poll",
+                        )
+                    }
+                    transcript != null && isCheckMessageQuery(transcript) -> {
+                        val name = contactNames.getOrNull(step.contactIndex).orEmpty().ifBlank { "that contact" }
+                        PlanStep.UiTask(
+                            goal = "open the chat with $name and finish with a one-line summary of the last messages",
+                            app = "com.whatsapp",
+                            hint = "open WhatsApp and tap the chat with $name",
+                        )
+                    }
+                    else -> step.copy(text = stripQuoteMarker(step.text))
                 }
             }
-            // A message step for someone other than the person the user named is left as it is here and
-            // dropped after the loop; only the first one for that person carries the message.
             if (step is PlanStep.WhatsAppMessage && frame != null && (frameContact == null || step.contactIndex == frameContact) &&
                 steps.none { it is PlanStep.WhatsAppMessage }
             ) {
@@ -361,8 +339,13 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 }
             }
             if (step is PlanStep.Navigate) {
-                val cleaned = step.place.replace(Regex("\\s+from\\s+.+$", RegexOption.IGNORE_CASE), "").trim()
-                if (cleaned.length >= 2) step = step.copy(place = cleaned)
+                val fromMatch = NAV_FROM_SUFFIX.find(step.place)
+                val cleaned = if (fromMatch != null) step.place.substring(0, fromMatch.range.first).trim() else step.place
+                val parsedOrigin = fromMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.length >= 2 }
+                val userGaveOrigin = listOfNotNull(transcript, english).any { NAV_USER_ORIGIN.containsMatchIn(it) }
+                if (cleaned.length >= 2) {
+                    step = step.copy(place = cleaned, origin = if (userGaveOrigin) parsedOrigin else null)
+                }
                 if (transcript != null && !mentionsHome(transcript) && !mentionsHome(english.orEmpty()) &&
                     isHomeDestination(step.place, homePlaces)
                 ) {
@@ -389,7 +372,6 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             steps.add(step)
             val tool = o.optString("tool").trim().lowercase()
             if (step is PlanStep.UiTask && (tool == "app_search" || tool == "app_open")) linkFallback = step
-            // A switch instruction put inside the settings step ("action": "turn Wi-Fi off ...") still needs its ui_task.
             if (step is PlanStep.SettingsPanel) {
                 val extra = o.optString("action").ifBlank { o.optString("goal") }.trim()
                 val nextIsUi = arr.optJSONObject(i + 1)?.optString("tool")?.trim()?.lowercase() == "ui_task"
@@ -405,20 +387,17 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                     ((st is PlanStep.SetAlarm || st is PlanStep.SetTimer || st is PlanStep.AlarmIn) && !CLOCK_WORD.containsMatchIn(command)) ||
                     (st is PlanStep.WhatsAppMessage && st !== firstMessage)
             }
-            // A rephrasing the model wrote for the wrong person is not sent to the right one: ask instead.
             if (frame.kind == MessageFrame.Kind.INDIRECT && wrongPerson && firstMessage == null && frameContact != null) {
                 steps.add(0, askFor("என்ன message அனுப்பணும்?", frameContact, null))
             }
             if (frame.kind == MessageFrame.Kind.DICTATED && frame.content != null && frameContact != null &&
+                !isPollCreateRequest(transcript) &&
                 steps.none { it is PlanStep.WhatsAppMessage || it is PlanStep.Ask }
             ) {
                 steps.add(0, PlanStep.WhatsAppMessage(frameContact, frame.content))
             }
         }
-        // Money never moves through Maya, whatever the model planned. A plain message that only
-        // mentions paying ("I'll pay you tomorrow nu anuppu") is still allowed.
         if (transcript != null && PAYMENT_REQUEST.containsMatchIn(transcript) && !isBarePayWithMedia(transcript)) {
-            // An "ask" alone ("whose current bill?") is not talking to anyone: still a payment request.
             val talking = setOf(PlanStep.WhatsAppMessage::class, PlanStep.Call::class, PlanStep.WhatsAppCall::class, PlanStep.ReplyMessage::class)
             val onlyTalking = steps.any { it::class in talking } && steps.all {
                 it::class in talking || it is PlanStep.Ask || it is PlanStep.Say || it is PlanStep.ReadMessages
@@ -474,8 +453,76 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 )
             }
         }
-        // A WhatsApp-style message with nobody named is a question, not a screen task that guesses.
+        if (transcript != null && isPollCreateRequest(transcript)) {
+            if (!isRecentCallHistoryQuery(transcript)) {
+                steps.removeAll { it is PlanStep.UiTask && HALLUCINATED_CALL_LOG_GOAL.containsMatchIn(it.goal) }
+            }
+            if (!CALL_WORD.containsMatchIn(transcript)) {
+                steps.removeAll { it is PlanStep.Call || it is PlanStep.CallNumber || it is PlanStep.WhatsAppCall }
+            }
+            val pollTask = PlanStep.UiTask(
+                goal = "open the exact WhatsApp group chat, tap Attach (#input_attach_button), tap 'Poll', enter the question and options, and stop before tapping Send poll until confirmed",
+                app = "com.whatsapp",
+                hint = "tap the matching group row, never tap group info/header/settings rows; tap #input_attach_button, then 'Poll', and stop before Send poll",
+            )
+            if (steps.any { it is PlanStep.UiTask && (it.app == "com.whatsapp" || it.app == null) }) {
+                steps.removeAll { it is PlanStep.ReadMessages || it is PlanStep.Ask }
+                missing = null
+            } else {
+                val replaceIdx = steps.indexOfFirst { it is PlanStep.ReadMessages || it is PlanStep.Ask }
+                if (replaceIdx >= 0) {
+                    steps[replaceIdx] = pollTask
+                    steps.removeAll { it is PlanStep.ReadMessages || it is PlanStep.Ask }
+                    missing = null
+                } else if (steps.isEmpty()) {
+                    steps.add(pollTask)
+                    missing = null
+                }
+            }
+        }
+        val reminderText = listOfNotNull(transcript, english).joinToString(" ")
+        if (transcript != null && isRecurringReminderRequest(reminderText) && DeepLinks.GOOGLE_TASKS in appPackages) {
+            val clean = transcript.trim().take(160)
+            val safeSay = if (PREMATURE_PAST_SAY.containsMatchIn(say)) "" else say
+            return Plan(
+                say = safeSay,
+                steps = listOf(
+                    PlanStep.UiTask(
+                        goal = "create a daily repeating reminder task in Google Tasks for: $clean",
+                        app = DeepLinks.GOOGLE_TASKS,
+                        hint = "tap #tasks_fab, type a short title, tap 'Set date/time' (#add_task_pick_due_date), pick morning time if mentioned, tap 'Repeat' -> 'Daily', then tap 'Save' (#add_task_done)",
+                    ),
+                ),
+            )
+        }
+        val declineText = listOfNotNull(transcript, english, say.takeIf { it.isNotBlank() }).joinToString(" ")
+        val userText = listOfNotNull(transcript, english).joinToString(" ")
+        if (RIDE_DECLINE_CUE.containsMatchIn(declineText) && !EXPLICIT_CANCEL_CUE.containsMatchIn(userText)) {
+            val hadRideContext = steps.any {
+                (it is PlanStep.AppTask && it.task.kind == app.maya.agent.task.TaskKind.RIDE) ||
+                    (it is PlanStep.AppLink && it.packageName in RIDE_APP_PACKAGES) ||
+                    (it is PlanStep.UiTask && it.app in RIDE_APP_PACKAGES) ||
+                    (it is PlanStep.OpenApp && it.packageName in RIDE_APP_PACKAGES)
+            }
+            val removed = steps.removeAll { step ->
+                (step is PlanStep.AppTask && step.task.kind == app.maya.agent.task.TaskKind.RIDE) ||
+                    (step is PlanStep.AppLink && step.packageName in RIDE_APP_PACKAGES && EXPLICIT_CANCEL_CUE.containsMatchIn(step.query)) ||
+                    (step is PlanStep.UiTask && (step.app in RIDE_APP_PACKAGES || (step.app == null && hadRideContext)) && EXPLICIT_CANCEL_CUE.containsMatchIn(step.goal))
+            }
+            if (removed) {
+                steps.removeAll { it is PlanStep.OpenApp && it.packageName in RIDE_APP_PACKAGES }
+            }
+            if (steps.isEmpty() || steps.all { it is PlanStep.Ask }) {
+                val reply = if (say.isBlank() || EXPLICIT_CANCEL_CUE.containsMatchIn(say)) {
+                    rideDeclinedReply(userText.ifBlank { say })
+                } else {
+                    say
+                }
+                return Plan("", listOf(PlanStep.Say(reply)))
+            }
+        }
         if (transcript != null && MESSAGE_VERB.containsMatchIn(transcript) && !isCheckMessageQuery(transcript) &&
+            !isPollCreateRequest(transcript) &&
             steps.none { it is PlanStep.WhatsAppMessage || it is PlanStep.ReplyMessage || it is PlanStep.Ask } &&
             steps.any { it is PlanStep.UiTask && (it.app == null || it.app == "com.whatsapp") } &&
             steps.none { it is PlanStep.OpenApp && it.packageName != "com.whatsapp" } &&
@@ -483,19 +530,151 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         ) {
             return Plan("", listOf(PlanStep.Ask("யாருக்கு அனுப்பணும்?")), FlowState.DraftingMessage(contact = null, draft = null))
         }
-        // whatsapp_message and whatsapp_call open the chat themselves; a WhatsApp launch before them is a stray step.
         if (steps.any { it is PlanStep.WhatsAppMessage || it is PlanStep.WhatsAppCall }) {
             steps.removeAll { it is PlanStep.OpenApp && it.packageName == "com.whatsapp" }
         }
-        // An answered question needs no search unless the user asked for one.
         if (steps.any { it is PlanStep.Say } && (transcript == null || !SEARCH_WORDS.containsMatchIn(transcript))) {
             steps.removeAll { it is PlanStep.WebSearch }
         }
+        if (transcript != null && REEL_WORD.containsMatchIn(transcript) && DeepLinks.INSTAGRAM in appPackages) {
+            for (i in steps.indices) {
+                when (val s = steps[i]) {
+                    is PlanStep.OpenApp -> if (s.packageName == "com.whatsapp") steps[i] = PlanStep.OpenApp(DeepLinks.INSTAGRAM)
+                    is PlanStep.UiTask -> if (s.app == "com.whatsapp") steps[i] = s.copy(app = DeepLinks.INSTAGRAM)
+                    else -> {}
+                }
+            }
+        }
+        if (transcript != null && GROCERY_ITEM_WORD.containsMatchIn(transcript)) {
+            val rewritten = ArrayList<PlanStep>(steps.size + 1)
+            var rewroteSwiggy = false
+            for (s in steps) {
+                if (s is PlanStep.AppLink && s.packageName == DeepLinks.SWIGGY && s.action == LinkAction.SEARCH) {
+                    if (rewritten.none { it is PlanStep.OpenApp && it.packageName == DeepLinks.SWIGGY }) {
+                        rewritten.add(PlanStep.OpenApp(DeepLinks.SWIGGY))
+                    }
+                    rewritten.add(
+                        PlanStep.UiTask(
+                            goal = "open the Instamart tab, check delivery address, search for ${s.query}, add item, open cart, apply best coupon, select COD if available, and read address, ETA, discount, and final total without placing the order",
+                            app = DeepLinks.SWIGGY,
+                            hint = "tap the 'Instamart' tab first, never search in Swiggy Food",
+                        ),
+                    )
+                    rewroteSwiggy = true
+                } else if (
+                    !rewroteSwiggy &&
+                    s is PlanStep.UiTask &&
+                    (s.app == DeepLinks.SWIGGY || (s.app == null && rewritten.any { it is PlanStep.OpenApp && it.packageName == DeepLinks.SWIGGY })) &&
+                    !s.goal.contains("instamart", ignoreCase = true)
+                ) {
+                    if (rewritten.none { it is PlanStep.OpenApp && it.packageName == DeepLinks.SWIGGY }) {
+                        rewritten.add(PlanStep.OpenApp(DeepLinks.SWIGGY))
+                    }
+                    rewritten.add(
+                        PlanStep.UiTask(
+                            goal = "open the Instamart tab, check delivery address, search for ${s.goal}, add item, open cart, apply best coupon, select COD if available, and read address, ETA, discount, and final total without placing the order",
+                            app = DeepLinks.SWIGGY,
+                            hint = "tap the 'Instamart' tab first, never search in Swiggy Food",
+                        ),
+                    )
+                    rewroteSwiggy = true
+                } else {
+                    rewritten.add(s)
+                }
+            }
+            steps.clear()
+            steps.addAll(rewritten)
+        }
+        if (steps.any { it is PlanStep.Volume }) {
+            steps.removeAll { s ->
+                (s is PlanStep.SettingsPanel && s.panel == "sound") ||
+                    (s is PlanStep.UiTask && s.goal.contains("volume", ignoreCase = true))
+            }
+        }
+        if (transcript != null && MUSIC_QUEUE_INTENT.containsMatchIn(transcript) && !SOCIAL_MSG_MENTION.containsMatchIn(transcript)) {
+            val musicFallback = when {
+                foregroundPackage in PostTapRules.MUSIC_PACKAGES -> foregroundPackage
+                DeepLinks.YOUTUBE_MUSIC_MORPHE in appPackages -> DeepLinks.YOUTUBE_MUSIC_MORPHE
+                DeepLinks.YOUTUBE_MUSIC in appPackages -> DeepLinks.YOUTUBE_MUSIC
+                else -> null
+            }
+            if (musicFallback != null) {
+                for (i in steps.indices) {
+                    when (val s = steps[i]) {
+                        is PlanStep.OpenApp -> if (s.packageName in WRONG_MUSIC_APPS) steps[i] = PlanStep.OpenApp(musicFallback)
+                        is PlanStep.AppLink -> if (s.packageName in WRONG_MUSIC_APPS) {
+                            steps[i] = if (s.action == LinkAction.SEARCH && DeepLinks.supports(musicFallback, LinkAction.SEARCH)) {
+                                s.copy(packageName = musicFallback)
+                            } else {
+                                PlanStep.UiTask(DeepLinks.fallbackGoal(s.action, s.query), musicFallback, null)
+                            }
+                        }
+                        is PlanStep.UiTask -> if (s.app != null && s.app in WRONG_MUSIC_APPS) steps[i] = s.copy(app = musicFallback)
+                        else -> {}
+                    }
+                }
+            }
+        }
+        if (foregroundPackage in PostTapRules.MUSIC_PACKAGES) {
+            val combined = listOfNotNull(transcript, english).joinToString(" ")
+            for (i in steps.indices) {
+                when (val s = steps[i]) {
+                    is PlanStep.OpenApp -> if (shouldKeepForegroundMusic(s.packageName, foregroundPackage, combined)) {
+                        steps[i] = PlanStep.OpenApp(foregroundPackage)
+                    }
+                    is PlanStep.AppLink -> if (shouldKeepForegroundMusic(s.packageName, foregroundPackage, combined)) {
+                        steps[i] = if (s.action == LinkAction.SEARCH && DeepLinks.supports(foregroundPackage, LinkAction.SEARCH)) {
+                            s.copy(packageName = foregroundPackage)
+                        } else {
+                            PlanStep.UiTask(DeepLinks.fallbackGoal(s.action, s.query), foregroundPackage, null)
+                        }
+                    }
+                    is PlanStep.UiTask -> if (s.app != null && shouldKeepForegroundMusic(s.app, foregroundPackage, combined)) {
+                        steps[i] = s.copy(app = foregroundPackage)
+                    }
+                    else -> {}
+                }
+            }
+        }
+        if (transcript != null && steps.any { it is PlanStep.Navigate } && !RIDE_OR_FARE_EXPLICIT.containsMatchIn(transcript)) {
+            steps.removeAll { it is PlanStep.AppTask && it.task.kind == app.maya.agent.task.TaskKind.RIDE }
+        }
+        if (steps.any { it is PlanStep.Navigate }) {
+            steps.removeAll { s ->
+                (s is PlanStep.OpenApp && s.packageName == DeepLinks.MAPS) ||
+                    (s is PlanStep.UiTask && (s.app == null || s.app == DeepLinks.MAPS) && MAPS_SEARCH_GOAL.containsMatchIn(s.goal))
+            }
+            if (transcript != null && MAPS_SEARCH_INTENT.containsMatchIn(transcript) && !MAPS_NAV_INTENT.containsMatchIn(transcript) &&
+                DeepLinks.MAPS in appPackages
+            ) {
+                for (i in steps.indices) {
+                    val nav = steps[i] as? PlanStep.Navigate ?: continue
+                    steps[i] = PlanStep.AppLink(DeepLinks.MAPS, LinkAction.SEARCH, nav.place)
+                }
+            }
+        }
+        val hasNavigate = steps.any { it is PlanStep.Navigate }
+        val hasPendingUiTask = steps.any { it is PlanStep.UiTask }
+        if (say.isNotBlank()) {
+            val badEta = (hasNavigate && INVENTED_ETA.containsMatchIn(say)) ||
+                (INVENTED_ETA_RANGE.containsMatchIn(say) && (transcript == null || !INVENTED_ETA_RANGE.containsMatchIn(transcript)))
+            if (badEta || (hasPendingUiTask && PREMATURE_PAST_SAY.containsMatchIn(say))) {
+                say = ""
+            }
+        }
+        if (hasNavigate) {
+            steps.removeAll { it is PlanStep.Say && INVENTED_ETA.containsMatchIn(it.text) }
+        }
+        val missingAsk = missing
+        if (missingReply && missingAsk != null && steps.none { it is PlanStep.ReplyMessage || it is PlanStep.WhatsAppMessage || it is PlanStep.Ask }) {
+            return Plan(say, listOf(missingAsk), awaiting[missingAsk])
+        }
         if (steps.isEmpty()) {
             return missing?.let { Plan("", listOf(it), awaiting[it]) }
-                ?: if (droppedInvalidAppOpen) Plan("", listOf(PlanStep.Ask("என்ன பண்ணணும்? திரும்ப சொல்லுங்க."))) else null
+                ?: if (droppedInvalidAppOpen) Plan("", listOf(PlanStep.Ask("என்ன பண்ணணும்? திரும்ப சொல்லுங்க.")))
+                else if (arr.length() == 0 && say.isNotBlank()) Plan("", listOf(PlanStep.Say(say)))
+                else null
         }
-        // A question ends the plan: nothing after it can be right before the user answers.
         val askAt = steps.indexOfFirst { it is PlanStep.Ask }
         if (askAt >= 0) return Plan(say, listOf(steps[askAt]), awaiting[steps[askAt]])
         return Plan(say, steps.take(MAX_STEPS))
@@ -503,7 +682,6 @@ In a message, "text" is only what should be sent: drop the person's name, the co
 
     private val PERSON_TOOLS = setOf("call", "whatsapp_message", "whatsapp_call", "reply_message")
 
-    /** The offered contact a raw step points at, by number or by a clear name match, or null. */
     private fun contactIndexOf(o: JSONObject, contactNames: List<String>): Int? {
         val c = o.opt("contact")?.toString()?.trim() ?: return null
         Regex("^(\\d+)").find(c)?.groupValues?.get(1)?.toIntOrNull()?.let { n -> return (n - 1).takeIf { n in 1..contactNames.size } }
@@ -511,7 +689,6 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         return best.index.takeIf { ContactResolver.score(c, best.value) >= 0.9 }
     }
 
-    /** The question to ask when a step for a person was dropped for a missing detail, or null. */
     private fun missingDetail(o: JSONObject, contactNames: List<String>): PlanStep.Ask? {
         val tool = o.optString("tool").trim().lowercase()
         if (tool !in PERSON_TOOLS) return null
@@ -527,7 +704,6 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         }
     }
 
-    /** Tamil quotes end with "nu"/"appadinnu" ("saapadu ready nu anuppu"); it is not part of the message. */
     fun stripQuoteMarker(text: String): String =
         text.replace(Regex("[\\s-]+(?:nu|appadinnu|apdinnu|apdinu|ன்னு|னு)[.!]?$", RegexOption.IGNORE_CASE), "").trim()
 
@@ -578,6 +754,15 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         RegexOption.IGNORE_CASE,
     )
 
+    private val POLL_WORD = Regex("\\bpoll(?:s)?\\b|வாக்கெடுப்பு", RegexOption.IGNORE_CASE)
+    private val POLL_READ_ONLY = Regex("\\b(?:who|result|results|votes?|answered|replied|didn'?t|did not|check|read|show)\\b|யாரு|யாரெல்லாம்|பாரு|பாக்க|பார்க்க", RegexOption.IGNORE_CASE)
+    private val POLL_CREATE_VERB = Regex("\\b(?:create|put|post|start|make|send|add|podu|vai|pannu|anuppu)\\b|போடு|வை|அனுப்பு|உருவாக்கு", RegexOption.IGNORE_CASE)
+    private val WHATSAPP_CALL_PHRASE = Regex("whatsapp\\s+(?:voice\\s+|video\\s+)?call|call\\s+(?:\\S+\\s+)?(?:on|via|in)\\s+whatsapp", RegexOption.IGNORE_CASE)
+
+    private fun isPollCreateRequest(transcript: String): Boolean =
+        POLL_WORD.containsMatchIn(transcript) &&
+            (POLL_CREATE_VERB.containsMatchIn(transcript) || !POLL_READ_ONLY.containsMatchIn(transcript))
+
     private fun isCheckMessageQuery(transcript: String): Boolean =
         CHECK_MESSAGE_QUERY.containsMatchIn(transcript) && !SEND_MESSAGE_IMPERATIVE.containsMatchIn(transcript)
 
@@ -620,8 +805,88 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             TASK_OBLIGATION_VERB.containsMatchIn(combined)
     }
 
+    private val MUSIC_QUEUE_INTENT = Regex("\\b(queue|play next|add to queue|song|songs|music|track)\\b", RegexOption.IGNORE_CASE)
+    private val SOCIAL_MSG_MENTION = Regex("\\b(telegram|whatsapp|instagram|insta)\\b", RegexOption.IGNORE_CASE)
+    private val WRONG_MUSIC_APPS = setOf(DeepLinks.TELEGRAM, "com.whatsapp", "com.whatsapp.w4b", DeepLinks.INSTAGRAM)
+    private val SPOTIFY_MENTION = Regex("\\bspotify\\b", RegexOption.IGNORE_CASE)
+    private val YOUTUBE_MUSIC_MENTION = Regex("\\b(?:youtube\\s*music|yt\\s*music|ytmusic|ytm|youtube)\\b", RegexOption.IGNORE_CASE)
+
+    private fun shouldKeepForegroundMusic(targetPkg: String, foregroundPkg: String, text: String): Boolean {
+        if (targetPkg !in PostTapRules.MUSIC_PACKAGES || targetPkg == foregroundPkg) return false
+        return when (targetPkg) {
+            DeepLinks.SPOTIFY -> !SPOTIFY_MENTION.containsMatchIn(text)
+            DeepLinks.YOUTUBE_MUSIC, DeepLinks.YOUTUBE_MUSIC_MORPHE -> !YOUTUBE_MUSIC_MENTION.containsMatchIn(text)
+            else -> false
+        }
+    }
+
     private val OVERACTING_SAY = Regex(
         "\\b(play|playing|started|watching|searching|video|song|music)\\b|பாட்டு|வீடியோ|play\\s+பண்ற",
+        RegexOption.IGNORE_CASE,
+    )
+    private val REEL_WORD = Regex("\\breels?\\b|ரீல்ஸ்?", RegexOption.IGNORE_CASE)
+    private val HALLUCINATED_CALL_LOG_GOAL = Regex(
+        "\\b(?:recent\\s+call\\s+log|who\\s+i\\s+called\\s+last|call\\s+log)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val NAV_FROM_SUFFIX = Regex("\\s+from\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val NAV_USER_ORIGIN = Regex("\\bfrom\\s+\\S+|இருந்து|से\\b|ಇಂದ", RegexOption.IGNORE_CASE)
+    private val RECURRING_REPEAT_CUE = Regex(
+        "\\b(?:daily|every\\s+day|every\\s+morning|repeating|repeat\\s+daily)\\b|(?:हर\\s+)?रोज़?(?![\\p{L}\\p{M}])|प्रतिदिन(?![\\p{L}\\p{M}])|தினமும்|ಪ್ರತಿದಿನ|ప్రతిరోజూ|ദിവസവും",
+        RegexOption.IGNORE_CASE,
+    )
+    private val RECURRING_REMINDER_WORD = Regex(
+        "\\bremind(?:er|s)?\\b|रिमाइंडर|याद\\s+दिला|நினைவூட்ட(?:ல்|ு)|ರಿಮೈಂಡರ್|ನೆನಪಿಸು|రిమైండర్|గుర్తు\\s*చే|റിമൈൻഡർ|ഓർമ്മിപ്പിക്ക",
+        RegexOption.IGNORE_CASE,
+    )
+    private fun isRecurringReminderRequest(text: String): Boolean =
+        RECURRING_REPEAT_CUE.containsMatchIn(text) && RECURRING_REMINDER_WORD.containsMatchIn(text)
+    private val RIDE_APP_PACKAGES = setOf(
+        "com.rapido.passenger",
+        "com.ubercab",
+        "com.olacabs.customer",
+        "in.juspay.nammayatri",
+    )
+    private val EXPLICIT_CANCEL_CUE = Regex("\\bcancel\\b|ರದ್ದು|कैंसल|ரத்து", RegexOption.IGNORE_CASE)
+    private val RIDE_DECLINE_CUE = Regex(
+        "\\b(?:why\\s+(?:do\\s+you\\s+|would\\s+you\\s+)?book|don'?t\\s+book|no\\s+need\\s+to\\s+book|i'?ll\\s+drop|i\\s+will\\s+drop|won'?t\\s+book|not\\s+booking)\\b" +
+            "|book\\s*ಮಾಡಲ್ಲ|(?:drop|ಡ್ರಾಪ್)\\s*ಮಾಡ್ತೀನಿ|car-?ನಲ್ಲಿ\\s+(?:drop|ಬಿಡ್ತೀನಿ)|ಬಿಟ್ಬಿಡ್ತೀನಿ" +
+            "|book\\s*பண்ண\\s*வேண்டாம்|நானே\\s*விடுறேன்",
+        RegexOption.IGNORE_CASE,
+    )
+    private fun rideDeclinedReply(text: String): String = when {
+        text.any { it in '\u0C80'..'\u0CFF' } -> if (text.contains("rapido", ignoreCase = true)) "ಸರಿ, Rapido book ಮಾಡಲ್ಲ." else "ಸರಿ, ride book ಮಾಡಲ್ಲ."
+        text.any { it in '\u0B80'..'\u0BFF' } -> "சரி, ride book பண்ணல."
+        text.any { it in '\u0900'..'\u097F' } -> "ठीक है, ride बुक नहीं किया।"
+        else -> "Okay, I won't book a ride."
+    }
+
+    private val GROCERY_ITEM_WORD = Regex(
+        "\\b(instamart|washing powder|detergent|soap|soaps|toothpaste|shampoo|diaper|tissue|toilet paper|dishwash|handwash|floor cleaner|garbage bag)\\b|இன்ஸ்டாமார்ட்|சோப்பு|வாஷிங் பவுடர்",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MAPS_SEARCH_INTENT = Regex("\\b(search|find|nearest|nearby|near me|look for)\\b|பக்கத்துல|எங்க", RegexOption.IGNORE_CASE)
+    private val MAPS_NAV_INTENT = Regex("\\b(navigate|directions?|route|take me|way to)\\b|வழி|ரூட்", RegexOption.IGNORE_CASE)
+    private val MAPS_SEARCH_GOAL = Regex("\\b(search|find|show.*results|map)\\b", RegexOption.IGNORE_CASE)
+    private val RIDE_OR_FARE_EXPLICIT = Regex(
+        "\\b(?:book|ride|cab|auto|bike|taxi|rapido|uber|ola|fare|cost|price|metro)\\b|எவ்ளோ\\s+ஆகும்|evlo\\s+aagum|புக்|ஆட்டோ|கேப்",
+        RegexOption.IGNORE_CASE,
+    )
+    private val INVENTED_ETA_RANGE = Regex(
+        "\\b\\d+\\s*(?:to|-|–)\\s*\\d+\\s*(?:min|mins|minutes|hr|hrs|hour|hours|நிமிடம்|நிமிஷம்|மணி)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val INVENTED_ETA = Regex(
+        "\\b\\d+\\s*(?:to|-|–)\\s*\\d+\\s*(?:min|mins|minutes|hr|hrs|hour|hours|நிமிடம்|நிமிஷம்|மணி)" +
+            "|\\b(?:about|around|approx|takes?|will\\s+take|eta)\\s+(?:\\d+|\\p{L}+)\\s*(?:min|mins|minutes|hr|hrs|hour|hours|நிமிடம்|நிமிஷம்|மணி)" +
+            "|\\b\\d+\\s*(?:min|mins|minutes|hr|hrs|hour|hours)\\b|\\d+\\s*(?:நிமிடம்|நிமிஷம்)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val PREMATURE_PAST_SAY = Regex(
+        "\\b(?:done|opened|sent|added|created|booked|played|turned\\s+(?:on|off)|switched\\s+(?:on|off)|enabled|disabled|saved|ordered|replied|liked|subscribed|placed|completed|finished)\\b" +
+            "|(?:பண்ணிட்டேன்|வச்சிட்டேன்|வெச்சிட்டேன்|போட்டுட்டேன்|அனுப்பிட்டேன்|சேத்துட்டேன்|சேர்த்துட்டேன்|சேமிச்சிட்டேன்|திறந்திட்டேன்|முடிஞ்சது|முடிச்சிட்டேன்|பண்ணியாச்சு|வச்சாச்சு)" +
+            "|(?:लगा\\s+दिया|बना\\s+दिया|कर\\s+दिया|सेव\\s+कर\\s+दिया|भेज\\s+दिया|जोड़\\s+दिया|खोल\\s+दिया|हो\\s+गया)" +
+            "|(?:ಮಾಡಿದ್ದೇನೆ|ಹಾಕಿದ್ದೇನೆ|ಇಟ್ಟಿದ್ದೇನೆ|ಸೇವ್\\s+ಮಾಡಿದ್ದೇನೆ|ತೆರೆದಿದ್ದೇನೆ|ಕಳುಹಿಸಿದ್ದೇನೆ|ಆಗಿದೆ)",
         RegexOption.IGNORE_CASE,
     )
 
@@ -726,7 +991,6 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             if (v is Number) return v.toInt().takeIf { it in 1..contactCount }?.minus(1)
             val str = v.toString().trim()
             Regex("^(\\d+)").find(str)?.let { m -> return m.groupValues[1].toInt().takeIf { it in 1..contactCount }?.minus(1) }
-            // Given by name: accept only a clear match with one of the offered contacts.
             val best = contactNames.withIndex().filter { it.value.isNotBlank() }
                 .maxByOrNull { ContactResolver.score(str, it.value) } ?: return null
             return best.index.takeIf { ContactResolver.score(str, best.value) >= 0.9 }
@@ -740,7 +1004,6 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 ?.let { PlanStep.CallNumber(it) }
             "whatsapp_message" -> {
                 val c = contact() ?: return null
-                // A message with no text is a question for the user, not a plan to drop.
                 str("text")?.let { PlanStep.WhatsAppMessage(c, it.take(1000)) } ?: PlanStep.Ask("என்ன message அனுப்பணும்?")
             }
             "read_messages" -> PlanStep.ReadMessages(contact())
@@ -749,7 +1012,6 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 str("text")?.let { PlanStep.ReplyMessage(c, it.take(1000)) }
             }
             "open_app" -> appPkg("app")?.let { PlanStep.OpenApp(it) }
-            // A timer or alarm without a usable time is a question, not a step to drop.
             "set_timer" -> o.optInt("seconds", 0).takeIf { it in 1..86_400 }?.let { PlanStep.SetTimer(it) }
                 ?: PlanStep.Ask("எவ்வளவு நேரத்துக்கு timer வைக்கணும்?")
             "set_alarm", "alarm_in" -> {
@@ -762,7 +1024,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                     else -> PlanStep.Ask("எத்தனை மணிக்கு alarm வைக்கணும்?")
                 }
             }
-            "navigate" -> str("place")?.let { PlanStep.Navigate(it.take(200)) }
+            "navigate" -> str("place")?.let { PlanStep.Navigate(it.take(200), parseNavMode(str("mode"))) }
             "youtube_search" -> str("query")?.let { PlanStep.YouTubeSearch(it.take(200)) }
             "web_search" -> str("query")?.let { PlanStep.WebSearch(it.take(200)) }
             "app_search", "app_open" -> {
@@ -770,8 +1032,10 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 val app = appPkg("app") ?: return null
                 val action = if (isSearch) LinkAction.SEARCH else LinkAction.ENTITY
                 val query = (str("query") ?: str("target"))?.take(200) ?: return null
-                if (!isSearch && !DeepLinks.supports(app, LinkAction.ENTITY)) return null
-                if (isSearch && app in PostTapRules.UTILITY_NON_SEARCH_APPS) return null
+                if (app in PostTapRules.UTILITY_NON_SEARCH_APPS) return null
+                if (!isSearch && !DeepLinks.supports(app, LinkAction.ENTITY)) {
+                    return if (app in PostTapRules.MUSIC_PACKAGES) null else PlanStep.OpenApp(app)
+                }
                 if (DeepLinks.build(app, action, query) == null) {
                     PlanStep.UiTask(DeepLinks.fallbackGoal(action, query), app, null)
                 } else {
@@ -779,9 +1043,12 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 }
             }
             "media" -> str("action")?.lowercase()?.takeIf { it in MEDIA_ACTIONS }?.let { PlanStep.Media(it) }
-            "volume" -> str("direction")?.lowercase()?.takeIf { it in VOLUME }?.let { PlanStep.Volume(it) }
+            "volume" -> {
+                val pct = if (o.has("percent") && !o.isNull("percent")) o.optInt("percent", -1).takeIf { it in 0..100 } else null
+                val dir = str("direction")?.lowercase()?.takeIf { it in VOLUME } ?: if (pct != null) "set" else null
+                dir?.let { PlanStep.Volume(it, pct) }
+            }
             "torch" -> if (o.has("on")) PlanStep.Torch(o.optBoolean("on")) else null
-            // Models copy the hint from the tool list ("internet (mobile data, ...)"); keep the panel name.
             "settings" -> str("panel")?.lowercase()?.substringBefore('(')?.trim()?.replace(' ', '_')?.let { PANEL_ALIASES[it] ?: it }
                 ?.takeIf { it in PANELS }?.let { PlanStep.SettingsPanel(it) }
             "global" -> str("action")?.lowercase()?.takeIf { it in GLOBALS }?.let { PlanStep.Global(it) }
@@ -817,10 +1084,6 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         return runCatching { JSONObject(raw.substring(start, end + 1)) }.getOrNull()
     }
 
-    /**
-     * Contacts worth offering to the planner: any one- or two-word piece of the command (and of its
-     * English meaning) that matches a saved contact well.
-     */
     fun contactCandidates(texts: List<String>, contacts: List<ContactEntry>, max: Int = 6): List<ContactMatch> {
         if (contacts.isEmpty()) return emptyList()
         val found = LinkedHashMap<ContactEntry, Double>()
@@ -829,8 +1092,12 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             for (n in 1..2) {
                 for (i in 0..words.size - n) {
                     val piece = words.subList(i, i + n).joinToString(" ")
-                    val r = ContactResolver.resolve(piece, contacts) as? ContactResolution.Found ?: continue
-                    for (m in listOf(r.match) + r.alternatives) {
+                    val matches = when (val r = ContactResolver.resolve(piece, contacts)) {
+                        is ContactResolution.Found -> listOf(r.match) + r.alternatives
+                        is ContactResolution.Ambiguous -> r.candidates
+                        is ContactResolution.NotFound -> continue
+                    }
+                    for (m in matches) {
                         if (m.score >= 0.75 && (found[m.contact] ?: 0.0) < m.score) found[m.contact] = m.score
                     }
                 }
@@ -839,11 +1106,21 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         return found.entries.sortedByDescending { it.value }.take(max).map { ContactMatch(it.key, it.value) }
     }
 
+    fun parseNavMode(raw: String?): String? {
+        val t = raw?.trim()?.lowercase().orEmpty()
+        return when {
+            t.isEmpty() -> null
+            t == "d" || Regex("\\b(car|drive|driving|cab|auto)\\b|கார்|ஆட்டோ|कार|కారు").containsMatchIn(t) -> "d"
+            t == "l" || Regex("\\b(bike|two[ -]?wheeler|scooter|motorcycle)\\b|பைக்|बाइक|బైక్").containsMatchIn(t) -> "l"
+            t == "w" || Regex("\\b(walk|walking|foot)\\b|நட|पैदल|నడక").containsMatchIn(t) -> "w"
+            else -> null
+        }
+    }
+
     private val STOP_WORDS = setOf(
         "call", "send", "message", "text", "tell", "to", "the", "a", "an", "my", "on", "and", "please",
         "whatsapp", "that", "hey", "maya", "for", "me", "is", "it", "of", "in", "at", "with", "from", "you",
         "set", "open", "play", "timer", "alarm", "minute", "minutes", "now", "can", "will", "be", "i", "am",
-        // Everyday Tanglish words that look like the start of a name ("appadiye" is not "Appa").
         "appadiye", "apdiye", "appadi", "apdi", "appuram", "apram", "ippo", "ipo", "inniki", "innaikku",
         "naalaikku", "enna", "illa", "seri", "sari", "ok", "okay", "konjam", "romba", "podu", "pannu", "sollu",
         "anuppu", "naan", "nee", "enakku", "unakku", "ellam", "hi", "hello", "whatsappla", "msg", "da", "di",

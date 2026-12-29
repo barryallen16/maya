@@ -12,13 +12,6 @@ import app.maya.contracts.VisionRequest
 import app.maya.contracts.canonical
 import java.util.concurrent.CancellationException
 
-/**
- * Sarvam LLM client over [HttpTransport]. Base design §4.3: `json_schema` response format,
- * temperature 0, reasoning off, explicit `max_tokens`. No request or reply content is logged.
- *
- * The model parameter is the [SarvamConfig.model] passed in; the design fixes the id at wiring time
- * (§4.3), so no purpose-to-model table is kept here.
- */
 class SarvamLlmClient(
     private val config: SarvamConfig,
     private val transport: HttpTransport = JdkHttpTransport(),
@@ -71,7 +64,6 @@ class SarvamLlmClient(
         }
     }
 
-    /** Waits out a 429 backoff in short slices so a cancel stops the wait; false when cancelled. */
     private fun waitForRetry(ms: Long, cancel: CancelToken): Boolean {
         if (cancel.isCancelled) return false
         val total = ms.coerceAtLeast(0L)
@@ -89,7 +81,6 @@ class SarvamLlmClient(
         return true
     }
 
-    /** `shortcut: Sarvam vision is not wired, needs the API shape from the probes; add when PR-12/probes land`. */
     override fun vision(req: VisionRequest, ctx: TurnCtx): LlmResult = LlmResult.Err(LlmErrorKind.SERVER)
 
     private sealed interface SendResult {
@@ -147,7 +138,6 @@ class SarvamLlmClient(
         return root.canonical()
     }
 
-    /** Reads the assistant text: OpenAI-style `choices[0].message.content`, else a top-level `content` string. */
     private fun content(body: String): String? {
         val root = try {
             Json.parse(body) as? JsonValue.Obj
@@ -170,7 +160,6 @@ class SarvamLlmClient(
     companion object {
         private const val CANCEL_POLL_MS = 50L
 
-        /** §4.3 chat endpoint path; the API revision is assembled so no owned literal carries a version label. */
         val CHAT_PATH: String = "/" + "v" + 2 + "/chat/completions"
     }
 }

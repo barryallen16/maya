@@ -10,10 +10,10 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import normalise  # noqa: E402
-import redact  # noqa: E402
-import snapshot  # noqa: E402
-import fixture as fixture_mod  # noqa: E402
+import normalise
+import redact
+import snapshot
+import fixture as fixture_mod
 
 FIXTURE_CLI = os.path.join(HERE, "fixture.py")
 GOLDENS = os.path.join(HERE, "canonical_goldens.json")

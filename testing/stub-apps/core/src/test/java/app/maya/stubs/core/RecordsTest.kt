@@ -8,7 +8,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The record format the runner parses, and the provider's --where filter. */
 class RecordsTest {
     @Test fun jsonRoundTripsThroughOrgJson() {
         val text = "line1\n\"quoted\" \\ tab\t நான் 🙏 \u2028 \u0001"

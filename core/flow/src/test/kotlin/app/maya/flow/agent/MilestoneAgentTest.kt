@@ -38,12 +38,10 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** SCR6 MilestoneAgent acceptance tests: budget, gate, evidence rules, hazards, readback, telemetry. */
 class MilestoneAgentTest {
     private val clickable: NodeFlags = Snapshots.flags.copy(clickable = true)
     private val editable: NodeFlags = Snapshots.flags.copy(editable = true, clickable = true)
 
-    /** Inline fake tools: fixed snapshots in order, every call recorded, optional type mismatch. */
     private class FakeTools(private val snaps: MutableList<ScreenSnapshot>) : AgentTools {
         val calls: MutableList<String> = mutableListOf()
         var typeOk: Boolean = true
@@ -76,7 +74,6 @@ class MilestoneAgentTest {
         }
     }
 
-    /** Inline fake confirm port returning a fixed result. */
     private class FakeConfirmPort(private val result: ConfirmResult) : ConfirmPort {
         var calls: Int = 0
             private set
@@ -87,7 +84,6 @@ class MilestoneAgentTest {
         }
     }
 
-    /** Inline fake telemetry recording only the event names. */
     private class FakeTelemetry2 : Telemetry {
         val events: MutableList<TelemetryEvent> = mutableListOf()
         override fun emit(e: TelemetryEvent) {
@@ -96,7 +92,6 @@ class MilestoneAgentTest {
         fun names(): List<String> = events.mapNotNull { (it as? app.maya.telemetry.FlowTelemetryEvent)?.event }
     }
 
-    /** Inline runtime wiring the fakes above. */
     private class AgentRuntime(
         override val screen: ScreenPort = SnapshotScreen(
             mutableListOf(Snapshots.snapshot(listOf(Snapshots.node(0, viewId = "home_bar", text = "Home"))))
@@ -109,7 +104,6 @@ class MilestoneAgentTest {
         override val lang: Lang = Lang.EN
     }
 
-    /** Minimal screen port returning the first snapshot and recording actions. */
     private class SnapshotScreen(private val snaps: MutableList<ScreenSnapshot>) : ScreenPort {
         val actions: MutableList<UiAction> = mutableListOf()
         override fun snapshot(ctx: TurnCtx): ScreenSnapshot = snaps.first()
@@ -197,7 +191,6 @@ class MilestoneAgentTest {
     private fun variantEnv(oem: String? = null, appVersion: String? = null): VariantEnvironment =
         VariantEnvironment(oem = oem, appVersion = appVersion)
 
-    // ---- 1. milestone without agentAllowed is refused -----------------------------------------
 
     @Test
     fun milestoneWithoutAgentAllowedIsRefused() {
@@ -208,7 +201,6 @@ class MilestoneAgentTest {
         assertTrue(tools.calls.isEmpty())
     }
 
-    // ---- 2. budget is at most agentBudget, then GaveUp ----------------------------------------
 
     @Test
     fun stopsAfterTheBudgetIsSpentWithoutReaching() {
@@ -221,7 +213,6 @@ class MilestoneAgentTest {
         assertEquals(2, tools.calls.size)
     }
 
-    // ---- 3. optional step is never proof ------------------------------------------------------
 
     @Test
     fun optionalStepIsNeverEvidence() {
@@ -237,7 +228,6 @@ class MilestoneAgentTest {
         assertTrue(tools.calls.isEmpty())
     }
 
-    // ---- 4. empty/absent text is never evidence; fresh snapshot after action is ----------------
 
     @Test
     fun emptyTextMatchOnFreshSnapshotIsNotEvidence() {
@@ -252,7 +242,6 @@ class MilestoneAgentTest {
     fun staleSnapshotEvidenceIsRejected() {
         val m = model(agentAllowed = true, budget = 1)
         val empty = snap(node(0, "home_bar", "Home"), node(1, "target", "", clickable), seq = 1L)
-        // The snapshot after the tap shows the text but repeats seq 1, so it is not newer than the basis.
         val shown = empty.copy(seq = 1L, nodes = listOf(node(0, "home_bar", "Home"), node(1, "target", "Done", clickable)))
         val tools = FakeTools(mutableListOf(empty, shown))
         val result = DefaultMilestoneAgent(tools, variantEnv()).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
@@ -272,7 +261,6 @@ class MilestoneAgentTest {
         assertTrue(telemetry.names().contains("AGENT_SUCCESS"))
     }
 
-    // ---- 5. blocked selector is never tapped; confirmBefore without YES -> no action -----------
 
     @Test
     fun blockedSelectorIsNeverTapped() {
@@ -306,7 +294,6 @@ class MilestoneAgentTest {
         assertEquals(1, confirm.calls)
     }
 
-    // ---- 6. type verified by readback; mismatch is no evidence ---------------------------------
 
     @Test
     fun typedTextVerifiedByReadbackReaches() {
@@ -333,7 +320,6 @@ class MilestoneAgentTest {
         assertEquals(AgentResult.GaveUp("budget"), result)
     }
 
-    // ---- 7. unevidenced stop is GaveUp, never Reached -----------------------------------------
 
     @Test
     fun stopWithoutEvidenceIsGaveUpNeverReached() {
@@ -346,7 +332,6 @@ class MilestoneAgentTest {
         assertTrue(result is AgentResult.GaveUp)
     }
 
-    // ---- 8. telemetry contains only enum/ids (no text) -----------------------------------------
 
     @Test
     fun telemetryEventsContainOnlyIdsAndEnums() {
@@ -367,7 +352,6 @@ class MilestoneAgentTest {
         }
     }
 
-    // ---- 9. evidence helper freshness and optional rules --------------------------------------
 
     @Test
     fun evidenceFreshnessRequiresSeqAfterLastAction() {
@@ -376,7 +360,6 @@ class MilestoneAgentTest {
         assertTrue(!AgentEvidence.isFresh(s, 5L))
     }
 
-    // ---- 10. RuntimeAgentTools launch/read over the runtime ports ------------------------------
 
     @Test
     fun runtimeAgentToolsReadReturnsNodeTextWithoutSideEffect() {
@@ -407,9 +390,7 @@ class MilestoneAgentTest {
         assertTrue(!telemetry.names().contains("AGENT_SUCCESS"))
     }
 
-    // ---- 11. OEM variant drives the agent plan and its evidence --------------------------------
 
-    /** Model whose only matching home bar is the `oneplus` variant's `@home_bar` override. */
     private fun oemVariantModel(): AppModel = AppModelLoader.parse(
         """
         {
@@ -459,7 +440,6 @@ class MilestoneAgentTest {
             AgentAction.Tap(snap.nodes.first { it.viewId == "oneplus_target" }, "@target"),
             AgentPlan(m, milestone(m), variant, variantEnv(oem = "OnePlus")).next(snap),
         )
-        // A non-matching device keeps the base selectors, which match nothing here.
         assertTrue(AgentPlan(m, milestone(m), variant, variantEnv(oem = "Pixel")).next(snap) == null)
     }
 
@@ -475,7 +455,6 @@ class MilestoneAgentTest {
             .reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
         assertEquals(AgentResult.Reached, result)
         assertEquals(listOf("tap:1"), matched.calls)
-        // Without the matching env the variant override is inert: no target, no action, no evidence.
         val base = FakeTools(mutableListOf(before, after))
         val unmatched = DefaultMilestoneAgent(base, variantEnv(oem = "Pixel"))
             .reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())

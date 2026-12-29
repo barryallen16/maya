@@ -2,7 +2,6 @@ package app.maya.platform.sarvam
 
 import app.maya.contracts.CancelToken
 
-/** One HTTP reply as the transport sees it. Base design §6.2, §11.2 PS1. */
 data class HttpReply(
     val status: Int,
     val body: String,
@@ -12,7 +11,6 @@ data class HttpReply(
     val timedOut: Boolean = false,
 )
 
-/** The single seam a Sarvam call goes through; a fake replaces it in tests without any socket. */
 fun interface HttpTransport {
     fun post(
         url: String,
@@ -24,5 +22,4 @@ fun interface HttpTransport {
     ): HttpReply
 }
 
-/** Raised when a transport cannot reach the host at all; carries no detail so nothing leaks into logs. */
 class HttpTransportException(cause: Throwable? = null) : java.io.IOException(cause)

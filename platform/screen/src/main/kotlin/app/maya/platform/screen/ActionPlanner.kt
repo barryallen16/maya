@@ -12,30 +12,20 @@ import app.maya.screen.snapshot.ScreenInsets
 import app.maya.screen.snapshot.ZeroBoundsOutcome
 import app.maya.screen.snapshot.ZeroBoundsRule
 
-/** One way to dispatch an action chosen by [ActionPlanner]; the platform port executes it. */
 sealed interface ActionPlan {
-    /** Invoke an accessibility node action; [durationMs] is the fallback gesture press length. */
     data class NodeAction(val key: NodeKey, val action: A11yAction, val durationMs: Int) : ActionPlan
 
-    /** Dispatch a gesture press at screen `(x, y)` for [durationMs]. */
     data class Gesture(val x: Int, val y: Int, val durationMs: Int) : ActionPlan
 
-    /** No safe way to perform the action on this snapshot. */
     data object NotActionable : ActionPlan
 }
 
-/**
- * Pure tap-chain and action-target selection. Base design §5.1: tap chain is the target's
- * `ACTION_CLICK` (also clickable=false ListView rows, PR-1), the nearest clickable ancestor within
- * 3 hops, the single clickable descendant, then a gesture on the row's safe sub-rect.
- */
 object ActionPlanner {
     const val MAX_ANCESTOR_HOPS = 3
     const val TAP_DURATION_MS = 60
     const val DEFAULT_LONG_PRESS_MS = 600
     private const val MAX_DESCENDANT_DEPTH = 6
 
-    /** Resolves a tap on [key] to a node action or a gesture. */
     fun tap(snapshot: ScreenSnapshot, key: NodeKey, insets: ScreenInsets): ActionPlan {
         val node = snapshot.nodes.firstOrNull { it.key == key } ?: return ActionPlan.NotActionable
         if (!node.bounds.isVisible) return zeroBoundsTap(snapshot, node, insets)
@@ -53,7 +43,6 @@ object ActionPlanner {
         return ActionPlan.Gesture(point.x, point.y, TAP_DURATION_MS)
     }
 
-    /** Resolves a long press on [key] to `ACTION_LONG_CLICK` or a gesture of [ms] milliseconds. */
     fun longPress(snapshot: ScreenSnapshot, key: NodeKey, ms: Int): ActionPlan {
         val node = snapshot.nodes.firstOrNull { it.key == key } ?: return ActionPlan.NotActionable
         if (!node.flags.enabled || !node.bounds.isVisible) return ActionPlan.NotActionable
@@ -65,7 +54,6 @@ object ActionPlanner {
         return ActionPlan.Gesture(point.x, point.y, duration)
     }
 
-    /** Resolves a scroll on [key] (or the best visible scrollable when null) in [forward] direction. */
     fun scroll(snapshot: ScreenSnapshot, key: NodeKey?, forward: Boolean, insets: ScreenInsets): ActionPlan {
         val action = if (forward) A11yAction.SCROLL_FORWARD else A11yAction.SCROLL_BACKWARD
         val target: Node = when (key) {
@@ -79,7 +67,6 @@ object ActionPlanner {
         return ActionPlan.NodeAction(target.key, action, TAP_DURATION_MS)
     }
 
-    /** Maps a [GlobalAction] to the platform `AccessibilityService.GLOBAL_ACTION_*` constant. */
     fun globalConstant(g: GlobalAction): Int = when (g) {
         GlobalAction.BACK -> AccessibilityService.GLOBAL_ACTION_BACK
         GlobalAction.HOME -> AccessibilityService.GLOBAL_ACTION_HOME

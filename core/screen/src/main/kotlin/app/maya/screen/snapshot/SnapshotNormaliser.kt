@@ -4,17 +4,7 @@ import app.maya.contracts.Node
 import app.maya.contracts.ScreenSnapshot
 import java.text.Normalizer
 
-/**
- * Text normalisation for every selector, parser and readback. Base design §5.1.
- *
- * `rawText` on a node keeps the original characters and is display-only.
- */
 object SnapshotNormaliser {
-    /**
-     * Normalises [value] per §5.1: NBSP and U+202F become a space, U+2010/U+2011 become "-",
-     * U+A789 becomes ":", zero-width and tag characters are stripped, whitespace is trimmed and
-     * collapsed. [stripVariationSelectors] strips U+FE0F (used when comparing emoji).
-     */
     fun normalise(value: String, stripVariationSelectors: Boolean = false): String {
         val sb = StringBuilder(value.length)
         var pendingSpace = false
@@ -40,7 +30,6 @@ object SnapshotNormaliser {
         return Normalizer.normalize(sb.toString(), Normalizer.Form.NFC).trim()
     }
 
-    /** Returns the snapshot with every node's `text`, `desc` and `hint` normalised; `rawText` is kept. */
     fun normaliseSnapshot(snapshot: ScreenSnapshot): ScreenSnapshot =
         snapshot.copy(nodes = snapshot.nodes.map { normaliseNode(it) })
 

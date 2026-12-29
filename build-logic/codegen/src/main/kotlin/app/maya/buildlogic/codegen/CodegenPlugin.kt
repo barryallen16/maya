@@ -5,14 +5,12 @@ import org.gradle.api.Project
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 
-/** Configuration for the `maya.codegen` plugin. */
 abstract class MayaCodegenExtension {
     abstract val intentsFile: RegularFileProperty
     abstract val settingsPagesFile: RegularFileProperty
     abstract val outputDir: DirectoryProperty
 }
 
-/** Registers `generateContracts` and makes Kotlin compilation depend on it. */
 class CodegenPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val extension = project.extensions.create("mayaCodegen", MayaCodegenExtension::class.java)

@@ -11,22 +11,16 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import REPO, SKIP_DIRS  # noqa: E402
+from common import REPO, SKIP_DIRS
 
 ALLOWLIST = os.path.join("tools", "lint", "pii_allow.txt")
 NUMBER = re.compile(r"(?<![0-9A-Za-z])\+?\d{10,}(?![0-9A-Za-z])")
-# Kotlin labels (`this@Name`, `return@Name`) are not emails.
 EMAIL = re.compile(
     r"[A-Za-z0-9._%+-]+(?<!this)(?<!return)" + r"@" + r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
 )
 URL = re.compile(r"https?://\S+")
-# Known private tokens (local account name and similar). Add new ones here, never to pii_allow.txt.
-# Split so this guard's own source passes the scan.
+FIXTURE_HASH = re.compile(r'"(?:contentHash|hash)":(?:"[0-9a-f]{64}"|-?\d+)')
 KNOWN_PRIVATE_TOKENS = ("guru" "baravi" "kkram",)
-# Legacy pre-existing areas outside K0.2 ownership. The legacy app and harness carry synthetic test
-# numbers outside the sanctioned ranges (and one onboarding note id); ISSUES.md carries a historical
-# recording filename; base-design.md quotes the synthetic PRIV-6 acceptance examples. New rebuild
-# paths under testing/e2e/fixtures and testing/e2e/scenarios/rebuild stay scanned. Remove as retired.
 LEGACY_EXCLUDE_PREFIXES = (
     "app/",
     "research/",
@@ -34,8 +28,8 @@ LEGACY_EXCLUDE_PREFIXES = (
     "testing/stub-apps/",
 )
 LEGACY_EXCLUDE_FILES = (
-    "ISSUES.md",
-    "FINDINGS.md",
+    "docs/audit/ISSUES.md",
+    "docs/audit/FINDINGS.md",
     "docs/base-design.md",
     "testing/e2e/maya_e2e/setup.py",
     "testing/e2e/scenarios/calls.json",
@@ -87,8 +81,7 @@ def allowed_number(value, ranges, patterns):
 def scan_text(text, ranges, patterns):
     out = []
     for lineno, line in enumerate(text.splitlines(), start=1):
-        # Public links (demo, launch post) carry long numeric ids; skip URL tokens for the number rule.
-        without_urls = URL.sub(" ", line)
+        without_urls = FIXTURE_HASH.sub(" ", URL.sub(" ", line))
         for match in NUMBER.finditer(without_urls):
             if not allowed_number(match.group(0), ranges, patterns):
                 out.append((lineno, "pii_number"))
@@ -103,14 +96,14 @@ def scan_text(text, ranges, patterns):
 
 
 def tracked_files(base):
-    if os.path.isdir(os.path.join(base, ".git")):
+    if os.path.exists(os.path.join(base, ".git")):
         out = subprocess.check_output(["git", "ls-files"], cwd=base, text=True)
         return [p for p in out.splitlines() if p and os.path.isfile(os.path.join(base, p))]
     files = []
     for dirpath, dirnames, filenames in os.walk(base):
         dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
         for name in sorted(filenames):
-            files.append(os.path.relpath(os.path.join(dirpath, name), base))
+            files.append(os.path.relpath(os.path.join(dirpath, name), base).replace(os.sep, "/"))
     return files
 
 

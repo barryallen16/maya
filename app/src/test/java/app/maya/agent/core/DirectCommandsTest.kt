@@ -71,7 +71,6 @@ class DirectCommandsTest {
     }
     @Test
     fun samePersonListedPerAccountAndNumberIsOfferedOnce() {
-        // Real phonebooks: Google and WhatsApp copies, and a second number only in Google.
         val book = listOf(
             ContactEntry("Jaya \u2764\uFE0F", "+91 90000 00037", mobile = true),
             ContactEntry("Jaya \u2764\uFE0F", "+91 90000 00016", mobile = true, onWhatsApp = true),
@@ -79,7 +78,7 @@ class DirectCommandsTest {
             ContactEntry("Jayachitra V P", "9000000012"),
         )
         val r = ContactResolver.resolve("jaya", book) as ContactResolution.Found
-        assertEquals("+91 90000 00016", r.match.contact.number) // the number also on WhatsApp
+        assertEquals("+91 90000 00016", r.match.contact.number)
         val offered = (listOf(r.match) + r.alternatives).map { it.contact.name }
         assertEquals(offered.distinct(), offered)
         assertEquals("Jaya Akka", offered[1])
@@ -100,7 +99,7 @@ class DirectCommandsTest {
     fun normalizeDropsEmojiAndAccentsButKeepsIndicVowelSigns() {
         assertEquals("jaya", ContactResolver.normalize("Jaya \u2764\uFE0F"))
         assertEquals("jose kumar", ContactResolver.normalize("Jos\u00e9 \uD83D\uDE00 Kumar!!"))
-        val tamil = ContactResolver.normalize("\u0B9C\u0BC6\u0BAF\u0BBE") // ஜெயா
+        val tamil = ContactResolver.normalize("\u0B9C\u0BC6\u0BAF\u0BBE")
         assertTrue(tamil, tamil.contains('\u0BC6') && !tamil.contains(' '))
         assertEquals(1.0, ContactResolver.score("\u0B9C\u0BC6\u0BAF\u0BBE", "\u0B9C\u0BC6\u0BAF\u0BBE"), 0.0)
     }
@@ -150,5 +149,19 @@ class DirectCommandsTest {
         assertEquals(DirectCommand.Call("Vikram", false), DirectCommands.parse("Vikram-க்கு ஒரு கால் போடு"))
         assertTrue(DirectCommands.looksUnfinished("Vikram-க்கு message பண்ணு"))
         assertTrue(!DirectCommands.looksUnfinished("Jaya-க்கு call பண்ணு"))
+    }
+
+    @Test
+    fun tiedContactScoresAreAmbiguous() {
+        val book = listOf(
+            ContactEntry("Ravi Kumar", "9000000010", starred = true),
+            ContactEntry("Ravi Sharma", "9000000011"),
+        )
+        val r = ContactResolver.resolve("ravi", book)
+        assertTrue(r is ContactResolution.Ambiguous)
+        val candidates = (r as ContactResolution.Ambiguous).candidates.map { it.contact.name }
+        assertEquals(listOf("Ravi Kumar", "Ravi Sharma"), candidates)
+        assertNull(DirectCommands.splitRecipientAndBody("ravi that I am late", book))
+        assertEquals(2, Planner.contactCandidates(listOf("call ravi"), book).size)
     }
 }

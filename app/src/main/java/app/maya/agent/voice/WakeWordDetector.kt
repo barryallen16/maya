@@ -122,7 +122,7 @@ class WakeWordDetector(
         return "interactive=${pm.isInteractive} doze=${pm.isDeviceIdleMode} whitelisted=${pm.isIgnoringBatteryOptimizations(context.packageName)}"
     }
 
-    @SuppressLint("MissingPermission", "WakelockTimeout")
+    @SuppressLint("MissingPermission")
     private fun loop() {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val wakeLock = runCatching {
@@ -162,7 +162,7 @@ class WakeWordDetector(
 
                 val bufBytes = maxOf(minBuf * 2, STEP_SAMPLES * 4)
                 synchronized(micLock) { micHeld = true }
-                runCatching { if (wakeLock?.isHeld == false) wakeLock.acquire() }
+                runCatching { if (wakeLock?.isHeld == false) wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS) }
                 var triggered = false
                 var recorder: AudioRecord? = null
                 try {
@@ -382,5 +382,6 @@ class WakeWordDetector(
         private const val COOLDOWN_MS = 3_000L
         private const val MIN_SPEECH_RMS = 120.0
         private const val VAD_THRESHOLD = 0.40f
+        private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
     }
 }

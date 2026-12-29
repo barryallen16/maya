@@ -21,7 +21,6 @@ import com.spotify.music.R
 
 private const val EXTRA_QUERY = "app.maya.stubs.spotify.QUERY"
 
-/** Home with a Search tab; the screen agent's route when no link was sent. */
 class HomeActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,10 +43,6 @@ class HomeActivity : StubActivity() {
     }
 }
 
-/**
- * Search: opened by open.spotify.com/search/<query> or from Home. Shows four tracks; tapping one
- * records "play" and starts real playback (silence) with a now-playing bar, as Spotify does.
- */
 class SearchActivity : StubActivity() {
     private lateinit var input: EditText
     private lateinit var list: LinearLayout

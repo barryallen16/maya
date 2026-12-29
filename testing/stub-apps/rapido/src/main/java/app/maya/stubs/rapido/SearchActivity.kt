@@ -23,12 +23,6 @@ import app.maya.stubs.core.StubConfig
 import app.maya.stubs.core.Ui
 import com.rapido.passenger.R
 
-/**
- * The location search: the pickup field (#pickup_text) above the drop field (#drop_text). With
- * fewer than three characters the list shows saved places (Home, Work) and recent places; from
- * three characters on it shows matching places from the catalog. Choosing a drop opens the ride
- * options; while the pickup is unknown it asks for the pickup first.
- */
 class SearchActivity : StubActivity() {
     private enum class Field(val key: String) { PICKUP("pickup"), DROP("drop") }
 
@@ -38,7 +32,6 @@ class SearchActivity : StubActivity() {
     private lateinit var error: TextView
     private var active = Field.DROP
     private var programmatic = false
-    /** A drop chosen while the pickup was unknown; the ride options open once a pickup is set. */
     private var pendingDrop: RidePlace? = null
     private var vehicle: String? = null
     private var lastSearch: Pair<Field, String>? = null
@@ -128,7 +121,6 @@ class SearchActivity : StubActivity() {
         error.visibility = View.VISIBLE
     }
 
-    /** Shows the list for what the field holds, after the autocomplete delay when one is set. */
     private fun render(f: Field) {
         pendingRender?.let { handler.removeCallbacks(it) }
         pendingRender = null

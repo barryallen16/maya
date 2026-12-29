@@ -13,8 +13,8 @@ import unittest
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(REPO, "testing", "scenarios"))
 sys.path.insert(0, os.path.join(REPO, "tools", "lint"))
-import pii_guard  # noqa: E402
-import validate_rows  # noqa: E402
+import pii_guard
+import validate_rows
 
 DECISION_DIR = os.path.join(REPO, "testing", "scenarios", "decision", "rows")
 E2E_DIR = os.path.join(REPO, "testing", "e2e", "scenarios", "rebuild", "common")

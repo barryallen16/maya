@@ -5,9 +5,11 @@
 A voice-first assistant that runs your Android phone for you: say what you want in Tamil, Tanglish, Hindi, English or another Indian language, and Maya gets it done and answers in your language, using Sarvam AI models only.
 It is built first for people who cannot use their hands: every step, including confirmations, can be done by voice.
 
-`v0.3.0` · `Android 11+ (API 30) arm64-v8a` · `MIT`
+`v0.3.5` · `Android 11+ (API 30) arm64-v8a` · `MIT`
 
 Built for the Sarvam Year-End Hackathon (Resolution 05: Stop Procrastinating).
+Live page and interactive sandbox: [barryallen16.github.io/maya](https://barryallen16.github.io/maya/) (no login or test account needed; the Android APK uses your own Sarvam API key from `indus.sarvam.ai`).
+Latest APK: [v0.3.5](https://github.com/barryallen16/maya/releases/tag/v0.3.5).
 Watch the [30-second unedited demo](https://drive.google.com/file/d/1B5bzqSXABnp9QdhZg3M-VFNQxoq3UFRv/view?usp=sharing) or the [launch post on X](https://x.com/jayadithyx16/status/2136883494475468970).
 See [VISION.md](VISION.md) for scope and safety boundaries.
 
@@ -21,9 +23,9 @@ See [VISION.md](VISION.md) for scope and safety boundaries.
   - "8 manikku tablet saapda remind pannu": a reminder at 8, spoken and notified;
   - "Appa ko call karo" in Hinglish gets its answer in Hindi;
   - "YouTube-la Ilaiyaraaja songs podu", "10 nimishathukku timer vai", "Wi-Fi settings open pannu", or "cancel" at any point.
-- **Sarvam at the core:** Saaras streams speech to text while you talk, one Sarvam 105B call plans the whole command, Bulbul streams the spoken reply, Mayura gives the planner the English meaning of Indic-script commands, and Sarvam Prism scores risky taps.
+- **Sarvam at the core:** Saaras streams speech to text while you talk, one Sarvam 105B call plans the whole command, Bulbul streams the spoken reply (with optional user-provided Sarvam Instant Voice Cloning ID in Settings), Mayura gives the planner the English meaning of Indic-script commands, and Sarvam Prism scores risky taps.
 - **Safe by design:** every call and message needs an explicit spoken yes, silence never sends, and Maya never moves money.
-- **Evidence:** 397 unit tests, an emulator suite with stand-in apps and recorded Sarvam answers, and a research note behind each design choice in [research/](research/README.md).
+- **Evidence:** over 536 unit tests, an emulator suite with stand-in apps and recorded Sarvam answers, and a research note behind each design choice in [research/](research/README.md).
 
 ## Install
 
@@ -91,8 +93,10 @@ Pressing Volume Down bumps `turnEpoch` and stops active recording, playback, con
 
 | Read more | |
 |---|---|
+| [docs/README.md](docs/README.md) | Index of architecture, specs, plans, audits, and probes |
+| [docs/plans/fix-plan.md](docs/plans/fix-plan.md) | Prioritized fix plan from live device logs and the 2026-12-30 audit |
 | [docs/architecture.md](docs/architecture.md) | Pipeline, components and safety model, with diagrams |
-| [DESIGN.md](DESIGN.md) | Design system: spacing, type, color and contrast tokens (`ui/MayaTokens.kt`), responsive layout |
+| [docs/DESIGN.md](docs/DESIGN.md) | Design system: spacing, type, color and contrast tokens (`ui/MayaTokens.kt`), responsive layout |
 | [research/](research/README.md) | Evidence behind each design choice: device-log analysis, benchmarks, evaluations, references |
 | [testing/](testing/README.md) | One test runner: unit tests, emulator scenarios with stub apps, Sarvam record/replay, voice input |
 | [tools/device-tests/](tools/device-tests/README.md) | End-to-end phone tests that check real outcomes (dry run; nobody is called or messaged) |
@@ -104,7 +108,9 @@ Pressing Volume Down bumps `turnEpoch` and stops active recording, playback, con
   Requests that only mention a keyword ("message amma that my alarm is at 7") never set an alarm.
 - **Calls by name**: an on-phone contact resolver handles Indian spelling variants and partial names; Maya reads the match back and calls after a spoken yes.
 - **Call control**: answer, decline, end or speaker by voice, through Telecom, then the call notification's buttons, then the in-call screen.
-- **WhatsApp**: Maya reads the recipient and the message back and, after a spoken yes, opens the chat by deep link with the text filled in and taps Send. When the screen agent sends, a spoken change or the `Reply` button on its send card edits the draft or contact and confirms again. WhatsApp voice calls are confirmed the same way.
+- **WhatsApp**: Maya reads the recipient and the message back and, after a spoken yes, opens the chat by deep link with the text filled in and taps Send. When the screen agent sends, a spoken change or the `Reply` button on its send card edits the draft or contact and confirms again. WhatsApp voice calls are confirmed the same way. Group poll requests prepare the poll only and stop before Send poll until confirmed, without calling anyone unless you ask separately.
+- **Shopping, rides, and metro**: Multi-step shopping lists work across Instamart, Blinkit, Swiggy, and Zomato with fallback offers for missing items. Rapido handles Compose non-editable pickup/drop inputs via coordinate tap and IME paste. Chennai One metro reads the discounted fare from `#journey-info-pay-button`, dismisses the GPS sheet, and stops before payment.
+- **Google Tasks and YouTube Music**: Read-only Tasks goals stay on existing list tabs instead of opening `Create new list`, and recurring daily reminders route to Google Tasks. YouTube Music blocks premature mini-player taps and steers straight to matching `Play`/`Resume` result rows.
 - **Messages**: "read my messages" and "Vikram enna sonnaan" read recent chat notifications aloud; replies go through the notification's own reply action after a spoken yes.
 - **App deep links**: searches in YouTube, Swiggy, Zomato, Blinkit, Spotify, Netflix, Maps and other apps open straight on the results, skipping home feeds.
 - **Your language**: Maya answers in the language you speak. Tamil, English and Hindi replies are written by hand; Telugu, Kannada, Malayalam, Bengali, Marathi, Gujarati, Punjabi and Odia replies are translated by Mayura and cached. Message text is never translated.
@@ -122,9 +128,19 @@ Pressing Volume Down bumps `turnEpoch` and stops active recording, playback, con
 | `sarvam-105b-conversations` | `/v2/chat/completions` | One-call tool planner (JSON mode), the screen-tree action loop, and spoken screen summaries |
 | `qwen38-27b` | `/v2/chat/completions` | Vision fallback using downscaled JPEGs (max 720px wide, quality 75) |
 | `sarvam-prism` | `/v2/systemone` | `noul` risk probabilities for taps not covered by local rules |
-| `bulbul:v4-flash` | `/text-to-speech/stream`, `/text-to-speech` | Streaming `linear16` TTS at 24 kHz in the reply language, one voice per language (`gokul_ta_narration` for Tamil), with REST fallback |
+| `bulbul:v4-flash` | `/text-to-speech/stream`, `/text-to-speech` | Streaming `linear16` TTS at 24 kHz in the reply language, with REST fallback. Defaults to built-in voices (`gokul_ta_narration` for Tamil) until the user pastes their own Sarvam Instant Voice Cloning ID in Settings. |
+| Sarvam Content Studio | Voice cloning (optional, user-supplied) | Users may paste a voice ID from their own Sarvam account in Settings to stream through `/voices/clone/stream`, with automatic Bulbul fallback on error. |
 
 No other model provider is called.
+
+No voice ID or API key ships in the app.
+A cloned voice ID only works with the Sarvam API key from the same account.
+
+## Repository conventions
+
+- Code comments are banned across `.kt`, `.kts`, `.java`, and `.py` files (line-1 shebangs stay allowed).
+  `tools/lint/comments_guard.py` enforces this in `tools/lint/run_lint.py` and CI.
+- Note: `app/build.gradle.kts` currently sets `versionName = "0.3.4"`; bump it before tagging a `v0.3.5` release APK.
 
 ## Current status and honest limits
 
@@ -139,14 +155,15 @@ Screen-agent taps on payments, purchases, subscriptions, deletes, removals and c
 - Sensitive apps are blocked across all visible windows and inside `openApp`, including Paytm, PhonePe, Google Pay, SBI YONO, HDFC, IDBI, Axis, Kotak, Groww, Zerodha, MobiKwik, MetaMask, DigiLocker, password managers, and authenticators.
 - Wake word uses openWakeWord ONNX plus Silero VAD inside a foreground microphone service, speaks a cached Tamil cue before switching to BT SCO, and uses a 16x gain cap (peak-limited to 28,000 when gain exceeds 8x) for quiet Bluetooth headset mics.
 - Classic Bluetooth `bt_sco` routing works on this phone; LE Audio (`TYPE_BLE_HEADSET`) headsets are untested.
+- Auto reply mode supports all 11 Indian languages, with native `TaskPhrases` strings for English, Tamil, Hindi, Telugu, Kannada, and Malayalam.
+- API key storage uses Android Keystore encryption (`AES/GCM/NoPadding`) on device.
 
 ### Does not work with yet
 
-- Natural female Tamil TTS voice characters (none available yet in `bulbul:v4-flash`; currently uses male `gokul_ta_narration` / `ta-IN`).
+- Built-in female Tamil voice models in `bulbul:v4-flash` (none available yet, so Maya uses a friend's voice cloned in Sarvam Content Studio, which only works with our own Sarvam API key; other API keys fall back to built-in voices such as male `gokul_ta_narration`).
 - Spoken commands in languages other than Tamil, English and Hindi are not tested yet (typed commands and spoken replies are); Kannada and Bengali replies use a voice built for another language, Marathi replies are unverified, and the first time a fixed phrase is translated it adds about 2 s.
 - Always-on wake word over a Bluetooth headset mic (stays on the phone mic to avoid forcing call-mode audio).
 - Full-duplex streaming voice with mid-sentence acoustic echo cancellation.
-- Encrypted Keystore storage for the Sarvam API key (currently in `MODE_PRIVATE` `SharedPreferences`).
 - `armeabi-v7a` builds. Release APKs ship `arm64-v8a` only; emulator test builds add `x86_64` with `-Pmaya.abis=arm64-v8a,x86_64`.
 - Shortcut replay caching for repeated screen-agent flows, and a second vision model.
 - Instrumented on-device JUnit tests for `MayaService`, `ActionExecutor`, `OverlayController`, and `WakeWordDetector`; the emulator and phone suites exercise them end to end instead.

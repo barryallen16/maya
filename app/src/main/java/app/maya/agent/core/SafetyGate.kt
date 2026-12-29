@@ -9,10 +9,6 @@ data class TargetInfo(
 )
 
 object SafetyGate {
-    /**
-     * Every tap on the in-call screen (End, Hold, Mute, keypad) changes a live call, so it always
-     * asks, and it never counts as a message send that a trusted contact could auto-confirm.
-     */
     private val CALL_SCREEN_PACKAGES = setOf(
         "com.android.incallui",
         "com.xiaomi.incallui",
@@ -24,6 +20,8 @@ object SafetyGate {
     )
 
     private const val WHATSAPP_PACKAGE = "com.whatsapp"
+    private const val WHATSAPP_BUSINESS_PACKAGE = "com.whatsapp.w4b"
+    private val WHATSAPP_PACKAGES = setOf(WHATSAPP_PACKAGE, WHATSAPP_BUSINESS_PACKAGE)
     private const val WHATSAPP_SEND_ID = "com.whatsapp:id/send"
     private const val WHATSAPP_ENTRY_SUFFIX = ":id/entry"
     private const val WHATSAPP_COMPOSE_SUFFIX = ":id/compose"
@@ -44,6 +42,7 @@ object SafetyGate {
 
     private val MESSAGING_PACKAGES = setOf(
         WHATSAPP_PACKAGE,
+        WHATSAPP_BUSINESS_PACKAGE,
         "com.instagram.android",
         "com.android.mms",
         "com.google.android.apps.messaging",
@@ -106,6 +105,7 @@ object SafetyGate {
             ?.lineSequence()
             ?.firstOrNull()
             ?.substringBefore(" \u00b7 ")
+            ?.replace(Regex("\\s*\\(You\\)\\s*$", RegexOption.IGNORE_CASE), "")
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?: return null
@@ -142,13 +142,25 @@ object SafetyGate {
     }
 
     fun isWhatsAppComposerTarget(target: TargetInfo?): Boolean {
-        if (target == null || target.packageName != WHATSAPP_PACKAGE) return false
+        if (target == null || target.packageName !in WHATSAPP_PACKAGES) return false
         val vid = target.viewId?.lowercase().orEmpty()
         return vid.endsWith(WHATSAPP_ENTRY_SUFFIX) || vid.endsWith(WHATSAPP_COMPOSE_SUFFIX)
     }
 
+    fun isWhatsAppPollSend(target: TargetInfo?): Boolean {
+        if (target == null || target.packageName !in WHATSAPP_PACKAGES) return false
+        val vid = target.viewId?.lowercase().orEmpty()
+        if (isWhatsAppChatRow(vid)) return false
+        val viewIdText = viewIdShortName(vid)
+        if (vid.endsWith(":id/poll_send") || vid.endsWith(":id/send_poll")) return true
+        if (viewIdText.contains("poll") && viewIdText.contains("send")) return true
+        val label = target.label.trim()
+        if (label.isEmpty()) return false
+        return label.contains("poll", ignoreCase = true) && matchesWord(MESSAGE_REGEX, label, "")
+    }
+
     fun isWhatsAppSendTarget(target: TargetInfo?): Boolean {
-        if (target == null || target.packageName != WHATSAPP_PACKAGE) return false
+        if (target == null || target.packageName !in WHATSAPP_PACKAGES) return false
         val vid = target.viewId
         if (isWhatsAppChatRow(vid)) return false
         if (vid == WHATSAPP_SEND_ID || vid?.endsWith(":id/send") == true) return true
@@ -163,7 +175,7 @@ object SafetyGate {
     }
 
     fun verifyWhatsAppRecipient(target: TargetInfo?, expectedContact: String?): String? {
-        if (target == null || target.packageName != WHATSAPP_PACKAGE) return null
+        if (target == null || target.packageName !in WHATSAPP_PACKAGES) return null
         val requiresChat = isWhatsAppSendTarget(target) || isWhatsAppComposerTarget(target)
         if (!requiresChat) return null
         val header = extractWhatsAppHeaderTitle(target.activeContact) ?: return "MISSING_CHAT_HEADER"
@@ -205,15 +217,42 @@ object SafetyGate {
     fun isMessageSend(target: TargetInfo?): Boolean {
         if (target == null) return false
         if (target.packageName != WHATSAPP_PACKAGE) return false
+        if (isWhatsAppPollSend(target)) return false
         if (extractWhatsAppHeaderTitle(target.activeContact) == null) return false
         if (target.viewId == WHATSAPP_SEND_ID) return true
         return target.viewId == null && target.label.trim().equals("send", ignoreCase = true)
+    }
+
+    private val CHECKOUT_PACKAGES = setOf(
+        "in.swiggy.android",
+        "com.grofers.customerapp",
+        "com.application.zomato",
+    )
+
+    private val CHECKOUT_PAY_WORDS = listOf(
+        "place order",
+        "slide to pay",
+        "proceed to pay",
+        "pay",
+    )
+
+    private val CHECKOUT_PAY_REGEX = CHECKOUT_PAY_WORDS.map {
+        Regex("(^|[^\\p{L}\\p{M}])${Regex.escape(it)}([^\\p{L}\\p{M}]|$)", RegexOption.IGNORE_CASE)
+    }
+
+    fun isCartPreviewConfirm(target: TargetInfo?): Boolean {
+        if (target == null || target.packageName !in CHECKOUT_PACKAGES) return false
+        val label = target.label.trim()
+        val viewIdText = viewIdShortName(target.viewId)
+        return matchesWord(CHECKOUT_PAY_REGEX, label, viewIdText)
     }
 
     fun isMessagingSend(action: Action, target: TargetInfo?): Boolean {
         val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
         if (!acts || target == null) return false
         if (target.packageName in CALL_SCREEN_PACKAGES) return false
+        if (isCartPreviewConfirm(target)) return false
+        if (isWhatsAppPollSend(target)) return false
         val label = target.label.trim()
         val viewIdText = viewIdShortName(target.viewId)
         if (matchesWord(ALWAYS_REGEX, label, viewIdText)) return false
@@ -227,7 +266,7 @@ object SafetyGate {
         trustedContacts: Set<String> = emptySet(),
         expectedContact: String? = null,
     ): Boolean {
-        if (target == null || !isMessagingSend(action, target) || !isMessageSend(target)) return false
+        if (target == null || isWhatsAppPollSend(target) || !isMessagingSend(action, target) || !isMessageSend(target)) return false
         val contact = target.activeContact?.trim() ?: return false
         if (expectedContact != null && !matchesExpectedRecipient(contact, expectedContact)) return false
         return trustedContacts.any { it.trim().equals(contact, ignoreCase = true) }
@@ -241,6 +280,8 @@ object SafetyGate {
         val acts = action is Action.Tap || action is Action.LongPress || action is Action.Point
         if (!acts || target == null) return false
         if (target.packageName in CALL_SCREEN_PACKAGES) return false
+        if (isCartPreviewConfirm(target)) return false
+        if (isWhatsAppPollSend(target)) return false
         val label = target.label.trim()
         if (label.isEmpty()) return false
         val viewIdText = viewIdShortName(target.viewId)
@@ -262,12 +303,14 @@ object SafetyGate {
         if (!acts) return null
         if (target == null) return formatPrompt(null)
         if (target.packageName in CALL_SCREEN_PACKAGES) return formatPrompt(target)
+        if (isCartPreviewConfirm(target)) return formatPrompt(target)
         val recipientError = verifyWhatsAppRecipient(target, expectedContact)
-        if (recipientError == "MISSING_CHAT_HEADER") {
-            return "Refused: WhatsApp chat header is missing"
-        }
         if (recipientError == "WRONG_OPEN_CHAT") {
             return "Refused: open WhatsApp chat does not match ${expectedContact.orEmpty().trim()}"
+        }
+        if (isWhatsAppPollSend(target)) return formatPrompt(target)
+        if (recipientError == "MISSING_CHAT_HEADER") {
+            return "Refused: WhatsApp chat header is missing"
         }
         val label = target.label.trim()
         if (label.isEmpty()) {
@@ -332,8 +375,8 @@ object VoiceConfirm {
         "sure", "approve", "haan", "han", "bhejo", "bhej", "theek", "thik",
         "avunu", "pampinchu", "pampu", "sare",
         "aama", "aamaa", "ama", "amaa", "sari", "seri",
-        "anuppu", "anuppunga", "pannunga", "panlam",
-        "ஆமா", "ஆமாம்", "சரி", "அனுப்பு", "அனுப்புங்க", "பண்ணுங்க", "பண்ணலாம்", "சென்ட்",
+        "anuppu", "anuppunga", "pannu", "pannunga", "panlam",
+        "ஆமா", "ஆமாம்", "சரி", "அனுப்பு", "அனுப்புங்க", "பண்ணு", "பண்ணுங்க", "பண்ணலாம்", "சென்ட்",
     )
 
     private val FILLER_WORDS = setOf("um", "umm", "uh", "uhh", "hmm", "hm", "er", "ah")

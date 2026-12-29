@@ -5,14 +5,6 @@ data class DialogueTurn(
     val text: String,
 )
 
-/**
- * Short-term memory of one conversation with Maya: the recent turns, who and what the current
- * task is about, and how many clarifying questions are left. It expires after a pause, so an old
- * request never leaks into a new one.
- *
- * [turnEpoch] changes whenever the user starts a new turn or stops Maya. Work started under an
- * older epoch checks it and gives up, so a barge-in is never overtaken by a stale result.
- */
 class ConversationSession(
     private val idleTimeoutMs: Long = DEFAULT_IDLE_TIMEOUT_MS,
     private val maxTurns: Int = DEFAULT_MAX_TURNS,
@@ -75,7 +67,6 @@ class ConversationSession(
         appendTurn(MAYA, clean)
     }
 
-    /** Ends the current task but keeps the turns, so "again" or a correction still has context. */
     @Synchronized
     fun clearTaskContext() {
         activeApp = null
@@ -85,7 +76,6 @@ class ConversationSession(
         lastActivityMs = clockMs()
     }
 
-    /** Forgets everything: after a cancel, a sent message or a failure. */
     @Synchronized
     fun resetAll() = clear()
 
@@ -115,7 +105,6 @@ class ConversationSession(
         return (maxTurns - clarifyCount).coerceAtLeast(0)
     }
 
-    /** Uses up one clarifying question; false once the budget is spent and Maya should stop asking. */
     @Synchronized
     fun nextClarify(maxTurns: Int = DEFAULT_MAX_CLARIFY_TURNS): Boolean {
         expireIfIdle()
@@ -131,10 +120,6 @@ class ConversationSession(
         return turns.toList()
     }
 
-    /**
-     * The user's command before the latest one, for the planner's "Previous command" line, or null.
-     * The latest user turn is the command being planned, so it is skipped.
-     */
     @Synchronized
     fun previousCommand(): String? {
         expireIfIdle()

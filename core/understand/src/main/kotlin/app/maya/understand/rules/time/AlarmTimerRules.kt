@@ -13,17 +13,6 @@ import app.maya.understand.rules.RuleLabel
 import app.maya.understand.rules.RuleTokens
 import app.maya.understand.rules.control.NegationRules
 
-/**
- * Alarm, timer and reminder frames of base design §4.2 tier 2 (`AlarmTimerRules`).
- *
- * A frame is recognised only when the utterance names it as a content word ("alarm", "timer",
- * "reminder", ta "டைமர்"), so "good night" and "what's the time" never become an alarm. A frame
- * without a spoken time or duration carries no TIME/DURATION span: the resolver reports Missing and
- * policy asks, never a default. The time and duration text is parsed with `:core:text` [NumberWords],
- * which owns "ara mani" = 30 min and "6 am". A cancel word anywhere in the utterance makes the frame
- * a cancel ("alarm vendam" is a negated ALARM_CANCEL), and a ringing-alarm dismiss/snooze is decided
- * by the `lastOutcome` ringing state, not by the transcript alone.
- */
 internal object AlarmTimerRules : RuleFamily {
     private val ALARM_KEYS = setOf("alarm", "alarum", "alaram")
     private val TIMER_KEYS = setOf("timer", "taimer", "taimaru", "taimar")
@@ -51,7 +40,6 @@ internal object AlarmTimerRules : RuleFamily {
         "onnu", "rendu", "moonu", "naalu", "anju", "aaru", "ezhu", "ettu", "onbadhu",
         "pattu", "pathu", "paththu", "aimbadhu", "noortu",
         "ek", "do", "teen", "char", "paanch", "chhe", "saat", "aath", "nau", "das",
-        // fraction words that open a duration ("ara mani" = 30 min)
         "ara", "aadha", "paathi", "paadhi", "half", "sawa", "quarter",
     )
     private val UNIT_WORDS: Set<String> = setOf(
@@ -73,11 +61,6 @@ internal object AlarmTimerRules : RuleFamily {
         }
     }
 
-    /**
-     * Snooze or dismiss of a ringing alarm: the ringing state (`lastOutcome.verified`) decides
-     * whether the ringing verbs are a snooze/dismiss. Without an alarm word and without a ringing
-     * state the verb stays whatever the surrounding frame says ("stop", "cancel").
-     */
     private fun snoozeOrDismiss(t: RuleTokens, d: DialogueState): List<LabelledIntent>? {
         if (t.latin.any { it in SNOOZE_WORDS }) return listOf(RuleLabel.intent(IntentId.ALARM_SNOOZE))
         if (d.lastOutcome?.verified == true && t.latin.any { it in DISMISS_WORDS }) {
@@ -86,7 +69,6 @@ internal object AlarmTimerRules : RuleFamily {
         return null
     }
 
-    /** Alarm frame: cancel on any cancel word, else set with TIME if spoken. */
     private fun alarm(t: RuleTokens, alarmAt: Int): List<LabelledIntent> {
         val spans = mutableMapOf<Slot, Span>()
         clockSpan(t)?.let { spans[Slot.TIME] = it }
@@ -97,7 +79,6 @@ internal object AlarmTimerRules : RuleFamily {
         return listOf(RuleLabel.intent(IntentId.ALARM_SET, spans))
     }
 
-    /** Timer frame: cancel on any cancel word, else set with the spoken duration when present. */
     private fun timer(t: RuleTokens): List<LabelledIntent> {
         val spans = mutableMapOf<Slot, Span>()
         durationSpan(t)?.let { spans[Slot.DURATION] = it }
@@ -105,7 +86,6 @@ internal object AlarmTimerRules : RuleFamily {
         return listOf(RuleLabel.intent(IntentId.TIMER_SET, spans))
     }
 
-    /** Reminder frame: DURATION or TIME plus the reminder text said with the frame. */
     private fun reminder(t: RuleTokens): List<LabelledIntent> {
         val spans = mutableMapOf<Slot, Span>()
         durationSpan(t)?.let { spans[Slot.DURATION] = it }
@@ -115,7 +95,6 @@ internal object AlarmTimerRules : RuleFamily {
         return listOf(RuleLabel.intent(IntentId.REMINDER_SET, spans, contentMode = ContentMode.VERBATIM))
     }
 
-    /** Span of the clock-time phrase validated with [NumberWords], or null. */
     private fun clockSpan(t: RuleTokens): Span? {
         val start = t.content.indexOfFirst { it.latin in TIME_WORDS || it.latin in NUMBER_WORDS || it.latin.toIntOrNull() != null }
         if (start < 0) return null
@@ -125,13 +104,6 @@ internal object AlarmTimerRules : RuleFamily {
         return Span(t.content[start].span.start, t.content[end].span.end)
     }
 
-    /**
-     * Span of a duration phrase ("ara mani", "5 minute", ta "பத்து நிமிடம்"), or null.
-     *
-     * A quantity word or number must precede the unit word. [NumberWords] owns the Latin value
-     * ("ara mani" = 30 min); a Tamil-script quantity is still a DURATION span as spoken and the
-     * resolver owns the TimeSpec value.
-     */
     private fun durationSpan(t: RuleTokens): Span? {
         val unitAt = t.content.indexOfFirst { it.latin in UNIT_WORDS }
         if (unitAt <= 0) return null
@@ -140,7 +112,6 @@ internal object AlarmTimerRules : RuleFamily {
         return Span(quantity.span.start, t.content[unitAt].span.end)
     }
 
-    /** Span of repeat-day wording ("daily", "every day") in [t], or null. */
     private fun repeatSpan(t: RuleTokens): Span? {
         val start = t.content.indexOfFirst { it.latin in REPEAT_WORDS || it.latin in DAY_WORDS }
         if (start < 0) return null

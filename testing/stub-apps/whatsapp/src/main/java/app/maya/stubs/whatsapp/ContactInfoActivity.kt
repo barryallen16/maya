@@ -7,7 +7,6 @@ import app.maya.stubs.core.StubActivity
 import app.maya.stubs.core.Ui
 import app.maya.stubs.core.WhatsAppLinks
 
-/** Contact info: the dead end Maya's agent must avoid when it means to type a message. */
 class ContactInfoActivity : StubActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
