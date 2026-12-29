@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Maya Probe</string>
+    <string name="a11y_description">Probe service: dumps all windows for the K0.0 device probes.</string>
+    <string name="ime_label">Maya Probe IME</string>
+    <string name="ime_subtype">Probe keyboard</string>
+</resources>
