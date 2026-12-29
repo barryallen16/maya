@@ -635,4 +635,71 @@ class PlannerPlainOpenTest {
         )!!
         assertEquals(listOf(PlanStep.OpenApp(DeepLinks.YOUTUBE_MORPHE)), plan.steps)
     }
+
+    @Test
+    fun reroutesReelRequestFromWhatsAppToInstagramWhenInstalled() {
+        val raw = """{"steps":[{"tool":"open_app","app":"com.whatsapp"},{"tool":"ui_task","goal":"open reels","app":"com.whatsapp"}]}"""
+        val withInsta = Planner.parse(raw, emptyList(), setOf("com.whatsapp", DeepLinks.INSTAGRAM), "reels podu")!!
+        assertEquals(PlanStep.OpenApp(DeepLinks.INSTAGRAM), withInsta.steps[0])
+        assertEquals(PlanStep.UiTask("open reels", null, null), withInsta.steps[1])
+
+        val uiOnlyRaw = """{"steps":[{"tool":"ui_task","goal":"open reels","app":"com.whatsapp"}]}"""
+        val uiOnly = Planner.parse(uiOnlyRaw, emptyList(), setOf("com.whatsapp", DeepLinks.INSTAGRAM), "reels kaattu")!!
+        assertEquals(DeepLinks.INSTAGRAM, (uiOnly.steps.single() as PlanStep.UiTask).app)
+
+        val withoutInsta = Planner.parse(raw, emptyList(), setOf("com.whatsapp"), "reel podu")!!
+        assertEquals(PlanStep.OpenApp("com.whatsapp"), withoutInsta.steps[0])
+    }
+
+    @Test
+    fun routesInstamartRequestToOpenAppAndInstamartUiTask() {
+        val raw = """{"steps":[{"tool":"app_search","app":"in.swiggy.android","query":"washing powder"}]}"""
+        val plan = Planner.parse(raw, emptyList(), setOf(DeepLinks.SWIGGY), "Instamart la washing powder order pannu")!!
+        assertEquals(2, plan.steps.size)
+        assertEquals(PlanStep.OpenApp(DeepLinks.SWIGGY), plan.steps[0])
+        val task = plan.steps[1] as PlanStep.UiTask
+        assertTrue(task.goal.contains("Instamart"))
+        assertTrue(task.goal.contains("washing powder"))
+    }
+
+    @Test
+    fun dropsHallucinatedBookRideAlongsideNavigateForPureEtaCommand() {
+        val raw = """{"steps":[{"tool":"navigate","place":"Airport"},{"tool":"book_ride","app":"com.ubercab","to":"Airport","only_fares":true}]}"""
+        val eta = Planner.parse(raw, emptyList(), setOf(DeepLinks.MAPS, DeepLinks.UBER), "Airport-க்கு எவ்வளவு நேரம் ஆகும்")!!
+        assertEquals(listOf(PlanStep.Navigate("Airport")), eta.steps)
+
+        val explicitRide = Planner.parse(raw, emptyList(), setOf(DeepLinks.MAPS, DeepLinks.UBER), "Airport cab fare check pannu")!!
+        assertEquals(2, explicitRide.steps.size)
+        assertTrue(explicitRide.steps[1] is PlanStep.AppTask)
+    }
+
+    @Test
+    fun clearsInventedEtasAndPrematurePastTenseSay() {
+        val etaRaw = """{"say":"It will take 30 to 40 minutes.","steps":[{"tool":"navigate","place":"Airport"},{"tool":"say","text":"About 35 minutes"}]}"""
+        val etaPlan = Planner.parse(etaRaw, emptyList(), setOf(DeepLinks.MAPS), "Airport route kaattu")!!
+        assertEquals("", etaPlan.say)
+        assertEquals(listOf(PlanStep.Navigate("Airport")), etaPlan.steps)
+
+        val rangeOnly = """{"say":"30 to 40 minutes ஆகும்.","steps":[{"tool":"open_app","app":"com.google.android.apps.maps"}]}"""
+        assertEquals("", Planner.parse(rangeOnly, emptyList(), setOf(DeepLinks.MAPS), "Maps open")!!.say)
+
+        val pastRaw = """{"say":"Done, added it.","steps":[{"tool":"open_app","app":"com.google.android.apps.tasks"},{"tool":"ui_task","goal":"create a task","app":"com.google.android.apps.tasks"}]}"""
+        assertEquals("", Planner.parse(pastRaw, emptyList(), setOf(DeepLinks.GOOGLE_TASKS), "add milk task")!!.say)
+
+        val pastTamil = """{"say":"சரி, பண்ணிட்டேன்.","steps":[{"tool":"ui_task","goal":"toggle wifi","app":null}]}"""
+        assertEquals("", Planner.parse(pastTamil, emptyList(), emptySet(), "wifi on pannu")!!.say)
+    }
+
+    @Test
+    fun replyMessageWithNullContactAsksInsteadOfKeepingOnlyReadMessages() {
+        val raw = """{"say":"","steps":[{"tool":"read_messages","contact":null},{"tool":"reply_message","contact":null,"text":"ok"}]}"""
+        val plan = Planner.parse(raw, listOf("Vikram"), setOf("com.whatsapp"), "reply ok")!!
+        assertEquals(listOf(PlanStep.Ask("யாருக்கு அனுப்பணும்?")), plan.steps)
+    }
+
+    @Test
+    fun systemPromptHandlesPhaticUtterances() {
+        assertTrue(Planner.SYSTEM_PROMPT.contains("okay da"))
+        assertTrue(Planner.SYSTEM_PROMPT.contains("kekudha"))
+    }
 }

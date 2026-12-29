@@ -160,6 +160,7 @@ Rules:
 - Indirect instructions ("ask Vikram if he reached home", "Vikram கிட்ட வீட்டுக்கு வந்துட்டானா கேளு", "tell Vikram I'll call him"): rewrite into natural, short, recipient-facing phrasing in the user's language and script ("Did you reach home?", "வீட்டுக்கு வந்துட்டியா?", "I'll call you"). If asking someone else about a third person (e.g. ask Amma if Vikram reached home), keep the third person ("Did Vikram reach home?"). Never copy instruction words (ask, kelu, கேளு, "if he...").
 - Strict task boundary: for plain open requests ("Open YouTube", "YouTube open pannu"), output ONLY open_app (never add ui_task, youtube_search, or media). Set "say" to "What should I do now?" (English) or "என்ன பண்ணணும்?" (Tamil).
 - Never guess: if the person, the message text or the request itself is missing or unclear (fragments, noise, a lone number), use one "ask" step.
+- Phatic or mic-check words ("okay da", "ok", "seri", "kekudha", "கேக்குதா", "hello", "hmm") are not commands: emit one "ask" step ("என்ன பண்ணணும்?") instead of repeating the previous command.
 - The user cannot tap. Settings toggles (Wi-Fi, Bluetooth, mobile data, hotspot, airplane mode, dark mode...) = settings, then ui_task "turn <it> on/off with its switch; finish if it already is".
 - Use ui_task only when no tool fits (liking a post, replying inside an app, reading a chat, changing an in-app setting). Give a concrete hint that uses search when the target may not be visible.
 - Play something on YouTube = youtube_search, then ui_task "play the first matching video" (hint: if YouTube shows "Did you mean", tap it first). A channel's latest video = youtube_search the channel name, then ui_task "open the channel's Videos tab and play the newest video".
@@ -289,6 +290,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         // A call or message the model could not complete (no person, no text) becomes a question
         // instead of a blind hand-off to the screen agent.
         var missing: PlanStep.Ask? = null
+        var missingReply = false
         var droppedInvalidAppOpen = false
         // The message state behind each question asked about a message, by identity.
         val awaiting = java.util.IdentityHashMap<PlanStep, FlowState>()
@@ -302,9 +304,15 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 if (droppedTool == "app_open" || droppedTool == "app_search") droppedInvalidAppOpen = true
                 if (missing == null) {
                     missing = missingDetail(o, contactNames)?.let { ask ->
+                        if (droppedTool == "reply_message") missingReply = true
                         // Text that was really spoken is kept, so only the person is asked for.
                         val text = o.optString("text").trim().takeIf { t -> t.isNotEmpty() && transcript != null && textCameFrom(t, transcript) }
-                        if (o.optString("tool").trim().lowercase() == "whatsapp_message") askFor(ask.question, null, text?.let(::stripQuoteMarker)) else ask
+                        if (droppedTool == "whatsapp_message") askFor(ask.question, null, text?.let(::stripQuoteMarker)) else ask
+                    }
+                } else if (droppedTool == "reply_message" && !missingReply) {
+                    missingDetail(o, contactNames)?.let { ask ->
+                        missing = ask
+                        missingReply = true
                     }
                 }
                 continue
@@ -491,6 +499,55 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         if (steps.any { it is PlanStep.Say } && (transcript == null || !SEARCH_WORDS.containsMatchIn(transcript))) {
             steps.removeAll { it is PlanStep.WebSearch }
         }
+        if (transcript != null && REEL_WORD.containsMatchIn(transcript) && DeepLinks.INSTAGRAM in appPackages) {
+            for (i in steps.indices) {
+                when (val s = steps[i]) {
+                    is PlanStep.OpenApp -> if (s.packageName == "com.whatsapp") steps[i] = PlanStep.OpenApp(DeepLinks.INSTAGRAM)
+                    is PlanStep.UiTask -> if (s.app == "com.whatsapp") steps[i] = s.copy(app = DeepLinks.INSTAGRAM)
+                    else -> {}
+                }
+            }
+        }
+        if (transcript != null && INSTAMART_WORD.containsMatchIn(transcript)) {
+            val rewritten = ArrayList<PlanStep>(steps.size + 1)
+            for (s in steps) {
+                if (s is PlanStep.AppLink && s.packageName == DeepLinks.SWIGGY && s.action == LinkAction.SEARCH) {
+                    if (rewritten.none { it is PlanStep.OpenApp && it.packageName == DeepLinks.SWIGGY }) {
+                        rewritten.add(PlanStep.OpenApp(DeepLinks.SWIGGY))
+                    }
+                    rewritten.add(
+                        PlanStep.UiTask(
+                            goal = "open the Instamart tab and search for ${s.query}",
+                            app = null,
+                            hint = "tap the 'Instamart' tab, then search for '${s.query}'",
+                        ),
+                    )
+                } else {
+                    rewritten.add(s)
+                }
+            }
+            steps.clear()
+            steps.addAll(rewritten)
+        }
+        if (transcript != null && steps.any { it is PlanStep.Navigate } && !RIDE_OR_FARE_EXPLICIT.containsMatchIn(transcript)) {
+            steps.removeAll { it is PlanStep.AppTask && it.task.kind == app.maya.agent.task.TaskKind.RIDE }
+        }
+        val hasNavigate = steps.any { it is PlanStep.Navigate }
+        val hasPendingUiTask = steps.any { it is PlanStep.UiTask }
+        if (say.isNotBlank()) {
+            val badEta = (hasNavigate && INVENTED_ETA.containsMatchIn(say)) ||
+                (INVENTED_ETA_RANGE.containsMatchIn(say) && (transcript == null || !INVENTED_ETA_RANGE.containsMatchIn(transcript)))
+            if (badEta || (hasPendingUiTask && PREMATURE_PAST_SAY.containsMatchIn(say))) {
+                say = ""
+            }
+        }
+        if (hasNavigate) {
+            steps.removeAll { it is PlanStep.Say && INVENTED_ETA.containsMatchIn(it.text) }
+        }
+        val missingAsk = missing
+        if (missingReply && missingAsk != null && steps.none { it is PlanStep.ReplyMessage || it is PlanStep.WhatsAppMessage || it is PlanStep.Ask }) {
+            return Plan(say, listOf(missingAsk), awaiting[missingAsk])
+        }
         if (steps.isEmpty()) {
             return missing?.let { Plan("", listOf(it), awaiting[it]) }
                 ?: if (droppedInvalidAppOpen) Plan("", listOf(PlanStep.Ask("என்ன பண்ணணும்? திரும்ப சொல்லுங்க."))) else null
@@ -622,6 +679,27 @@ In a message, "text" is only what should be sent: drop the person's name, the co
 
     private val OVERACTING_SAY = Regex(
         "\\b(play|playing|started|watching|searching|video|song|music)\\b|பாட்டு|வீடியோ|play\\s+பண்ற",
+        RegexOption.IGNORE_CASE,
+    )
+    private val REEL_WORD = Regex("\\breels?\\b|ரீல்ஸ்?", RegexOption.IGNORE_CASE)
+    private val INSTAMART_WORD = Regex("\\binstamart\\b|இன்ஸ்டாமார்ட்", RegexOption.IGNORE_CASE)
+    private val RIDE_OR_FARE_EXPLICIT = Regex(
+        "\\b(?:book|ride|cab|auto|bike|taxi|rapido|uber|ola|fare|cost|price|metro)\\b|எவ்ளோ\\s+ஆகும்|evlo\\s+aagum|புக்|ஆட்டோ|கேப்",
+        RegexOption.IGNORE_CASE,
+    )
+    private val INVENTED_ETA_RANGE = Regex(
+        "\\b\\d+\\s*(?:to|-|–)\\s*\\d+\\s*(?:min|mins|minutes|hr|hrs|hour|hours|நிமிடம்|நிமிஷம்|மணி)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val INVENTED_ETA = Regex(
+        "\\b\\d+\\s*(?:to|-|–)\\s*\\d+\\s*(?:min|mins|minutes|hr|hrs|hour|hours|நிமிடம்|நிமிஷம்|மணி)" +
+            "|\\b(?:about|around|approx|takes?|will\\s+take|eta)\\s+(?:\\d+|\\p{L}+)\\s*(?:min|mins|minutes|hr|hrs|hour|hours|நிமிடம்|நிமிஷம்|மணி)" +
+            "|\\b\\d+\\s*(?:min|mins|minutes|hr|hrs|hour|hours)\\b|\\d+\\s*(?:நிமிடம்|நிமிஷம்)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val PREMATURE_PAST_SAY = Regex(
+        "\\b(?:done|opened|sent|added|created|booked|played|turned\\s+(?:on|off)|switched\\s+(?:on|off)|enabled|disabled|saved|ordered|replied|liked|subscribed|placed|completed|finished)\\b" +
+            "|(?:பண்ணிட்டேன்|வச்சிட்டேன்|அனுப்பிட்டேன்|சேத்துட்டேன்|முடிஞ்சது|முடிச்சிட்டேன்)",
         RegexOption.IGNORE_CASE,
     )
 

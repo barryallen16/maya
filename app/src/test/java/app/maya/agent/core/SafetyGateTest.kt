@@ -261,6 +261,10 @@ class SafetyGateTest {
         }
         assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("அனுப்பு"))
         assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("ஆமா"))
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("Pannu."))
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("பண்ணு"))
+        assertEquals(VoiceReply.DENY, VoiceConfirm.parse("no pannu"))
+        assertEquals(VoiceReply.DENY, VoiceConfirm.parse("வேண்டாம் பண்ணு"))
         assertEquals(VoiceReply.DENY, VoiceConfirm.parse("வேண்டாம்"))
         assertEquals(VoiceReply.DENY, VoiceConfirm.parse("நிறுத்து"))
     }

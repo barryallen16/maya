@@ -332,8 +332,8 @@ object VoiceConfirm {
         "sure", "approve", "haan", "han", "bhejo", "bhej", "theek", "thik",
         "avunu", "pampinchu", "pampu", "sare",
         "aama", "aamaa", "ama", "amaa", "sari", "seri",
-        "anuppu", "anuppunga", "pannunga", "panlam",
-        "ஆமா", "ஆமாம்", "சரி", "அனுப்பு", "அனுப்புங்க", "பண்ணுங்க", "பண்ணலாம்", "சென்ட்",
+        "anuppu", "anuppunga", "pannu", "pannunga", "panlam",
+        "ஆமா", "ஆமாம்", "சரி", "அனுப்பு", "அனுப்புங்க", "பண்ணு", "பண்ணுங்க", "பண்ணலாம்", "சென்ட்",
     )
 
     private val FILLER_WORDS = setOf("um", "umm", "uh", "uhh", "hmm", "hm", "er", "ah")
