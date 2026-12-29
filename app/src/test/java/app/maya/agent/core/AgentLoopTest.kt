@@ -2076,4 +2076,31 @@ class AgentLoopTest {
         assertEquals("Read tasks: Buy milk.", result.summary)
         assertTrue(runtime.executed.isEmpty())
     }
+
+    @Test
+    fun prefersTrailingDoneOnReadOnlyGoalAcrossNewlineAndScroll() {
+        val tree = ScreenTree(
+            "com.whatsapp",
+            listOf(
+                ScreenNode(1, "com.whatsapp", "self-jio", "TextView", null, Bounds(0, 100, 500, 160), true, false, false),
+            ),
+        )
+        val runtimeNewline = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("tap 1\ndone Last sent message: photo at 18:44.")),
+        )
+        val r1 = AgentLoop(runtimeNewline, maxSteps = 3).run("open the chat and read the last sent message")
+        assertEquals("done", r1.status)
+        assertEquals("Last sent message: photo at 18:44.", r1.summary)
+        assertTrue(runtimeNewline.executed.isEmpty())
+
+        val runtimeScroll = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("scroll down | done Last sent message: voice note.")),
+        )
+        val r2 = AgentLoop(runtimeScroll, maxSteps = 3).run("summarize the last messages")
+        assertEquals("done", r2.status)
+        assertEquals("Last sent message: voice note.", r2.summary)
+        assertTrue(runtimeScroll.executed.isEmpty())
+    }
 }

@@ -623,7 +623,7 @@ class AgentLoop(
         goal: String = "",
     ): Action {
         var resolved: Action = parsed
-        if (resolved is Action.Tap && isReadOnlyGoal(goal)) {
+        if ((resolved is Action.Tap || resolved is Action.Scroll) && isReadOnlyGoal(goal)) {
             extractTrailingDone(raw)?.let { return it }
         }
         if (resolved is Action.Tap) {
@@ -1051,7 +1051,7 @@ class AgentLoop(
             READ_ONLY_GOAL.containsMatchIn(goal) && !MUTATING_GOAL.containsMatchIn(goal)
 
         private fun extractTrailingDone(raw: String): Action.Done? {
-            val segments = raw.split('|').map { it.trim() }
+            val segments = raw.split(Regex("[|\\r\\n]+")).map { it.trim() }
             for (seg in segments.drop(1)) {
                 val parsed = Action.parse(seg)
                 if (parsed is Action.Done && parsed.summary.isNotBlank()) return parsed
