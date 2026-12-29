@@ -21,7 +21,7 @@ See [VISION.md](VISION.md) for scope and safety boundaries.
   - "8 manikku tablet saapda remind pannu": a reminder at 8, spoken and notified;
   - "Appa ko call karo" in Hinglish gets its answer in Hindi;
   - "YouTube-la Ilaiyaraaja songs podu", "10 nimishathukku timer vai", "Wi-Fi settings open pannu", or "cancel" at any point.
-- **Sarvam at the core:** Saaras streams speech to text while you talk, one Sarvam 105B call plans the whole command, Bulbul streams the spoken reply, Mayura gives the planner the English meaning of Indic-script commands, and Sarvam Prism scores risky taps.
+- **Sarvam at the core:** Saaras streams speech to text while you talk, one Sarvam 105B call plans the whole command, Bulbul streams the spoken reply using a custom cloned voice created in Sarvam Content Studio, Mayura gives the planner the English meaning of Indic-script commands, and Sarvam Prism scores risky taps.
 - **Safe by design:** every call and message needs an explicit spoken yes, silence never sends, and Maya never moves money.
 - **Evidence:** 397 unit tests, an emulator suite with stand-in apps and recorded Sarvam answers, and a research note behind each design choice in [research/](research/README.md).
 
@@ -122,9 +122,13 @@ Pressing Volume Down bumps `turnEpoch` and stops active recording, playback, con
 | `sarvam-105b-conversations` | `/v2/chat/completions` | One-call tool planner (JSON mode), the screen-tree action loop, and spoken screen summaries |
 | `qwen38-27b` | `/v2/chat/completions` | Vision fallback using downscaled JPEGs (max 720px wide, quality 75) |
 | `sarvam-prism` | `/v2/systemone` | `noul` risk probabilities for taps not covered by local rules |
-| `bulbul:v4-flash` | `/text-to-speech/stream`, `/text-to-speech` | Streaming `linear16` TTS at 24 kHz in the reply language, one voice per language (`gokul_ta_narration` for Tamil), with REST fallback |
+| `bulbul:v4-flash` | `/text-to-speech/stream`, `/text-to-speech` | Streaming `linear16` TTS at 24 kHz in the reply language, with REST fallback. By default Maya uses a custom cloned voice ID created in Sarvam Content Studio (`custom` speaker), falling back to built-in voices (`gokul_ta_narration` for Tamil) when no custom voice ID is available. |
+| Sarvam Content Studio | Voice cloning (studio web UI) | Used to clone a friend's voice into a custom voice ID for Maya because `bulbul:v4-flash` has no built-in Tamil female voice model. |
 
 No other model provider is called.
+
+Custom voice ID limitation: the cloned voice ID created in Sarvam Content Studio is tied to our own Sarvam API key.
+Anyone running Maya with a different API key cannot use that cloned voice ID and must either clone their own voice in Sarvam Content Studio or use the built-in `bulbul:v4-flash` voices.
 
 ## Current status and honest limits
 
@@ -142,7 +146,7 @@ Screen-agent taps on payments, purchases, subscriptions, deletes, removals and c
 
 ### Does not work with yet
 
-- Natural female Tamil TTS voice characters (none available yet in `bulbul:v4-flash`; currently uses male `gokul_ta_narration` / `ta-IN`).
+- Built-in female Tamil voice models in `bulbul:v4-flash` (none available yet, so Maya uses a friend's voice cloned in Sarvam Content Studio, which only works with our own Sarvam API key; other API keys fall back to built-in voices such as male `gokul_ta_narration`).
 - Spoken commands in languages other than Tamil, English and Hindi are not tested yet (typed commands and spoken replies are); Kannada and Bengali replies use a voice built for another language, Marathi replies are unverified, and the first time a fixed phrase is translated it adds about 2 s.
 - Always-on wake word over a Bluetooth headset mic (stays on the phone mic to avoid forcing call-mode audio).
 - Full-duplex streaming voice with mid-sentence acoustic echo cancellation.
