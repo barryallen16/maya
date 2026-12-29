@@ -135,4 +135,25 @@ class MessageStoreTest {
         assertEquals(MessageKind.TEXT, MessageStore.classify(msg("Amma", "Look at this photo from yesterday")))
         assertEquals(MessageKind.TEXT, MessageStore.classify(msg("Vikram", "Will send a voice message later")))
     }
+
+    @Test
+    fun stripsInvisibleCharsAndSkipsPromoGmail() {
+        val promoMail = IncomingMessage(
+            "g1",
+            "com.google.android.gm",
+            "Team Unstop",
+            "Extended on Popular Demand! Apply Now! \uFEFF\u034F\uFEFF\u034F\u200B",
+            now,
+        )
+        assertEquals(MessageKind.PROMO_SMS, MessageStore.classify(promoMail))
+        val cleanMail = IncomingMessage(
+            "g2",
+            "com.google.android.gm",
+            "Amma",
+            "Train leaves at 7 PM \uFEFF\u034F\u200Bsharp",
+            now,
+        )
+        val lines = MessageStore.spokenLines(listOf(cleanMail), lang = ReplyLanguages.ENGLISH)
+        assertEquals(listOf("Amma, Gmail: Train leaves at 7 PM sharp"), lines)
+    }
 }

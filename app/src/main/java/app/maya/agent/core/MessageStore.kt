@@ -142,24 +142,26 @@ class MessageStore(
             return listOfNotNull(intro) + lines
         }
 
+        private val INVISIBLE_CHARS = Regex("[\\uFEFF\\u034F\\u200B-\\u200F\\u2060]+")
         private val UUID_TOKEN = Regex("\\b(?:[a-z0-9]{1,8}-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b", RegexOption.IGNORE_CASE)
         private val PROMO_SMS = Regex(
-            "\\b(recharge|unlimited\\s+[45]g|annual\\s+plan|validity|cashback|discount|%\\s*off|limited\\s+period|mega\\s+offer|data\\s+pack|rs\\.?\\s*\\d+.*plan|plan.*rs\\.?\\s*\\d+|subscribe\\s+now|t&c\\s+apply)\\b|வருடாந்திர\\s+பிளான்|அன்லிமிடெட்|ஆஃபர்|ரீசார்ஜ்|रिचार्ज|ऑफर|अनलिमिटेड|రీఛార్జ్|ఆఫర్|అన్లిమిటెడ్",
+            "\\b(recharge|unlimited\\s+[45]g|annual\\s+plan|validity|cashback|discount|%\\s*off|limited\\s+period|mega\\s+offer|data\\s+pack|rs\\.?\\s*\\d+.*plan|plan.*rs\\.?\\s*\\d+|subscribe\\s+now|t&c\\s+apply|apply\\s+now|register\\s+now|days\\s+left\\s+to\\s+register|extended\\s+on\\s+popular\\s+demand|webinar|take\\s+the\\s+next\\s+step)\\b|வருடாந்திர\\s+பிளான்|அன்லிமிடெட்|ஆஃபர்|ரீசார்ஜ்|रिचार्ज|ऑफर|अनलिमिटेड|రీఛార్జ్|ఆఫర్|అన్లిమిటెడ్",
             RegexOption.IGNORE_CASE,
         )
         private val VOICE_NOTE = Regex("^(?:\\W*\\s*)?(?:voice\\s+(?:message|note)|audio\\s+message)(?:\\s*\\(\\d+:\\d+\\))?$", RegexOption.IGNORE_CASE)
         private val PHOTO_MSG = Regex("^(?:\\W*\\s*)?(?:photo|image|picture|sticker|gif)(?:\\s*\\(.*\\))?$", RegexOption.IGNORE_CASE)
 
         fun classify(m: IncomingMessage): MessageKind {
-            val normalized = m.text.replace(Regex("\\s+"), " ").trim()
+            val normalized = INVISIBLE_CHARS.replace(m.text, " ").replace(Regex("\\s+"), " ").trim()
             if (VOICE_NOTE.matches(normalized)) return MessageKind.VOICE_NOTE
             if (PHOTO_MSG.matches(normalized)) return MessageKind.PHOTO
-            if (appLabel(m.app) == "SMS" && PROMO_SMS.containsMatchIn(normalized)) return MessageKind.PROMO_SMS
+            val label = appLabel(m.app)
+            if ((label == "SMS" || label == "Gmail") && PROMO_SMS.containsMatchIn(normalized)) return MessageKind.PROMO_SMS
             return MessageKind.TEXT
         }
 
         private fun formatSpokenBody(m: IncomingMessage, app: String, limit: Int, lang: ReplyLanguage): String {
-            val normalized = m.text.replace(Regex("\\s+"), " ").trim()
+            val normalized = INVISIBLE_CHARS.replace(m.text, " ").replace(Regex("\\s+"), " ").trim()
             return when (classify(m)) {
                 MessageKind.VOICE_NOTE -> when (lang) {
                     ReplyLanguages.TAMIL -> "voice message அனுப்பி இருக்காங்க. play பண்ணவா?"

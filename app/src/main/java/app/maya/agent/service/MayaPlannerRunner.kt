@@ -461,7 +461,8 @@ internal fun MayaService.runPlan(
         }
         if (step is PlanStep.UiTask) {
             verify("ui_task", "app" to step.app)
-            val needsLocation = LOCATION_TASK_REGEX.containsMatchIn(step.goal)
+            val needsLocation = step.app !in setOf(DeepLinks.SWIGGY, DeepLinks.BLINKIT, DeepLinks.ZOMATO) &&
+                LOCATION_TASK_REGEX.containsMatchIn(step.goal)
             if (needsLocation && !isLocationEnabled()) {
                 RawLog.log("location", "disabled_auto_open_settings")
                 speakBlocking(apiKey, "Location off-ல இருக்கு. Settings open பண்றேன்.", localize = false)
@@ -613,7 +614,7 @@ private val MAPS_CHROME_LABELS = setOf(
     "start", "call", "save", "share", "filters", "open now", "top rated", "you",
     "more filters", "list view", "map view", "re-center", "layers", "back", "clear",
     "close", "relevance", "distance", "sort", "sort by", "price", "rating", "nearest",
-    "best match", "menu", "voice search", "navigate up",
+    "best match", "menu", "voice search", "navigate up", "header", "results", "map", "list", "google",
 )
 
 private fun extractMapPlaces(rawLabels: List<String>, query: String = ""): List<String> {
