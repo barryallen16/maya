@@ -379,6 +379,7 @@ internal fun MayaService.runPlan(
     var spokenAlready = false
     // The app link that put the current app on screen, so the screen agent knows where it starts.
     var linkOpened: PlanStep.AppLink? = null
+    var lastOpenedPkg: String? = null
     for ((index, step) in plan.steps.withIndex()) {
         if (stopped.get()) return PlanOutcome(LoopResult("stopped", done, "Stopped"), null)
         val question = if (index > confirmedUpTo) confirmQuestion(step) else null
@@ -390,6 +391,7 @@ internal fun MayaService.runPlan(
             confirmedUpTo = index
         }
         RawLog.log("plan_step", "tool=${step.javaClass.simpleName}")
+        if (step is PlanStep.OpenApp) lastOpenedPkg = step.packageName
         if (step is PlanStep.Global && step.action == "notifications" &&
             plan.steps.getOrNull(index + 1) is PlanStep.ReadScreen
         ) {
@@ -412,6 +414,7 @@ internal fun MayaService.runPlan(
         if (step is PlanStep.AppLink) {
             if (openAppLink(step)) {
                 linkOpened = step
+                lastOpenedPkg = step.packageName
                 done++
                 if (step.packageName == DeepLinks.MAPS && step.action == LinkAction.SEARCH) {
                     waitForPackage(DeepLinks.MAPS, 4_000L)
@@ -461,7 +464,9 @@ internal fun MayaService.runPlan(
         }
         if (step is PlanStep.UiTask) {
             verify("ui_task", "app" to step.app)
-            val needsLocation = step.app !in setOf(DeepLinks.SWIGGY, DeepLinks.BLINKIT, DeepLinks.ZOMATO) &&
+            val targetApp = step.app ?: lastOpenedPkg
+            val isDeliveryTask = targetApp in DELIVERY_APPS || DELIVERY_GOAL_REGEX.containsMatchIn(step.goal)
+            val needsLocation = !isDeliveryTask &&
                 LOCATION_TASK_REGEX.containsMatchIn(step.goal)
             if (needsLocation && !isLocationEnabled()) {
                 RawLog.log("location", "disabled_auto_open_settings")
@@ -675,6 +680,8 @@ private fun MayaService.isLocationEnabled(): Boolean {
     return runCatching { lm.isLocationEnabled }.getOrDefault(true)
 }
 
+private val DELIVERY_APPS = setOf(DeepLinks.SWIGGY, DeepLinks.BLINKIT, DeepLinks.ZOMATO)
+private val DELIVERY_GOAL_REGEX = Regex("\\b(instamart|swiggy|blinkit|zomato)\\b", RegexOption.IGNORE_CASE)
 private val LOCATION_TASK_REGEX = Regex("\\b(travel time|eta|duration|route|fare|ride)\\b", RegexOption.IGNORE_CASE)
 
 /** Only runs when a UiTask follows a direct step that already prepared the screen. */

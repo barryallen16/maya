@@ -2103,4 +2103,86 @@ class AgentLoopTest {
         assertEquals("Last sent message: voice note.", r2.summary)
         assertTrue(runtimeScroll.executed.isEmpty())
     }
+
+    @Test
+    fun blocksGoogleTasksTitleRetapAfterTypingWhenSaveIsDisabled() {
+        val emptyTitle = ScreenNode(
+            1,
+            "com.google.android.apps.tasks",
+            "New task",
+            "EditText",
+            "com.google.android.apps.tasks:id/add_task_title",
+            Bounds(40, 600, 900, 680),
+            true,
+            true,
+            false,
+        )
+        val filledTitle = emptyTitle.copy(label = "Buy Milk")
+        val saveDisabled = ScreenNode(
+            5,
+            "com.google.android.apps.tasks",
+            "Save",
+            "Button",
+            "com.google.android.apps.tasks:id/add_task_done",
+            Bounds(800, 800, 950, 880),
+            true,
+            false,
+            false,
+            enabled = false,
+        )
+        val saveEnabled = saveDisabled.copy(enabled = true)
+        val beforeType = ScreenTree("com.google.android.apps.tasks", listOf(emptyTitle, saveDisabled))
+        val afterTypeDisabled = ScreenTree("com.google.android.apps.tasks", listOf(filledTitle, saveDisabled))
+        val afterTypeEnabled = ScreenTree("com.google.android.apps.tasks", listOf(filledTitle, saveEnabled))
+
+        val events = mutableListOf<String>()
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(beforeType, afterTypeDisabled, afterTypeEnabled)),
+            modelReplies = ArrayDeque(listOf("type 1 Buy Milk", "tap 1", "tap 5", "done Saved Buy Milk")),
+            allowConfirm = false,
+        )
+        val result = AgentLoop(runtime, maxSteps = 5, settleMs = 0L, onEvent = { events.add(it) }).run("create a new task Buy Milk")
+        assertEquals("done", result.status)
+        assertEquals("Saved Buy Milk", result.summary)
+        assertEquals(0, runtime.confirmCalls)
+        assertTrue(events.any { it.contains("tasks_title_retap_blocked") })
+        assertTrue(runtime.executed.contains(Action.Type(1, "Buy Milk")))
+        assertTrue(runtime.executed.contains(Action.Tap(5)))
+        assertFalse(runtime.executed.contains(Action.Tap(1)))
+    }
+
+    @Test
+    fun rejectsPrematureYouTubeMusicDoneWhenMiniPlayerSaysPlayNotPause() {
+        val pkg = "app.morphe.android.apps.youtube.music"
+        val row = ScreenNode(15, pkg, "", "ViewGroup", null, Bounds(0, 300, 900, 420), true, false, false)
+        val miniMeta = ScreenNode(34, pkg, "Other Song", "LinearLayout", "$pkg:id/mini_player_metadata", Bounds(0, 800, 700, 900), true, false, false)
+        val playBtn = ScreenNode(37, pkg, "Play video", "ImageView", "$pkg:id/mini_player_play_pause_replay_button", Bounds(750, 800, 850, 900), true, false, false)
+        val tree = ScreenTree(pkg, listOf(row, miniMeta, playBtn))
+
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("done The mini player already shows Other Song which is playing.", "tap 15", "done Started")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 4).run("play Imagino Romancephilia")
+        assertEquals("done", result.status)
+        assertEquals("Started", result.summary)
+        assertEquals(listOf(Action.Tap(15)), runtime.executed)
+    }
+
+    @Test
+    fun allowsYouTubeMusicDoneWhenMiniPlayerSaysPause() {
+        val pkg = "app.morphe.android.apps.youtube.music"
+        val miniMeta = ScreenNode(34, pkg, "Imagino Romancephilia", "LinearLayout", "$pkg:id/mini_player_metadata", Bounds(0, 800, 700, 900), true, false, false)
+        val pauseBtn = ScreenNode(37, pkg, "Pause video", "ImageView", "$pkg:id/mini_player_play_pause_replay_button", Bounds(750, 800, 850, 900), true, false, false)
+        val tree = ScreenTree(pkg, listOf(miniMeta, pauseBtn))
+
+        val runtime = FakeRuntime(
+            trees = ArrayDeque(listOf(tree)),
+            modelReplies = ArrayDeque(listOf("done Playing Imagino Romancephilia")),
+        )
+        val result = AgentLoop(runtime, maxSteps = 3).run("play Imagino Romancephilia")
+        assertEquals("done", result.status)
+        assertEquals(1, result.steps)
+        assertTrue(runtime.executed.isEmpty())
+    }
 }

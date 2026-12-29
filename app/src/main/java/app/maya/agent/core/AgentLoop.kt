@@ -58,6 +58,7 @@ class AgentLoop(
         var lastRepeatWarning: String? = null
         var parseRetryCount = 0
         var truncateRetryCount = 0
+        var ytmDoneRetryCount = 0
         var clarifyCount = 0
         for (step in 1..maxSteps) {
             if (runtime.isStopped() || !runtime.isEpochCurrent()) {
@@ -165,6 +166,13 @@ class AgentLoop(
             truncateRetryCount = 0
             onEvent("step=$step action=${describeActionForLog(action)}")
             if (action is Action.Done) {
+                if (ytmDoneRetryCount == 0 && step < maxSteps && isPrematureYouTubeMusicDone(tree, cleanGoal, history, action)) {
+                    ytmDoneRetryCount++
+                    onEvent("step=$step ytm_done_rejected=not_playing")
+                    history.addLast("Done@${tree.packageName}(NOT_PLAYING)")
+                    if (history.size > MAX_HISTORY) history.removeFirst()
+                    continue
+                }
                 return LoopResult("done", step, action.summary.ifEmpty { "Done" })
             }
             if (action is Action.Ask) {
@@ -249,6 +257,15 @@ class AgentLoop(
                 onEvent("step=$step tasks_delete_list_blocked")
                 history.addLast("${describeAction(action)}@$GOOGLE_TASKS_PACKAGE(DELETE_LIST_BLOCKED)")
                 if (history.size > MAX_HISTORY) history.removeFirst()
+                continue
+            }
+            if (action is Action.Tap &&
+                isGoogleTasksTitleRetapBlocked(tree, snapshot, history)
+            ) {
+                onEvent("step=$step tasks_title_retap_blocked")
+                history.addLast("${describeAction(action)}@$GOOGLE_TASKS_PACKAGE(SAVE_PENDING)")
+                if (history.size > MAX_HISTORY) history.removeFirst()
+                if (settleMs > 0L && step < maxSteps) runtime.execute(Action.Wait(settleMs), null)
                 continue
             }
             if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
@@ -551,6 +568,14 @@ class AgentLoop(
             notes.add("Note: The item is already in the cart. Do NOT tap Add or Add one more again; view cart, proceed, or reply done.")
         } else if (last?.endsWith("(DELETE_LIST_BLOCKED)") == true) {
             notes.add("Note: Deleting a list was not requested. Emit back and never tap Delete list or #more_options_button.")
+        } else if (last?.endsWith("(SAVE_PENDING)") == true) {
+            val saveId = tree.nodes.firstOrNull {
+                it.viewId?.endsWith(":id/add_task_done") == true && it.clickable && it.enabled
+            }?.id
+            val how = if (saveId != null) "tap $saveId" else "wait 400ms"
+            notes.add("Note: The task title is already typed. Do NOT tap #add_task_title again - emit $how to save it.")
+        } else if (last?.endsWith("(NOT_PLAYING)") == true) {
+            notes.add("Note: Playback has NOT started - the mini player button still says Play (not Pause). Do NOT reply done for a different or paused song. Tap a song result row directly, or emit look if song rows have blank labels.")
         } else if (last?.endsWith("(WRONG_CHAT_ROW)") == true) {
             val want = expectedContact?.let { " for $it" }.orEmpty()
             notes.add("Note: That chat row does not match the target contact$want. Tap Search, scroll, or emit ask <short question> instead of opening another person's chat.")
@@ -561,7 +586,7 @@ class AgentLoop(
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(MOVED)")) {
             notes.add("Note: That element moved while tapping. Pick from the fresh list above or emit back.")
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(MUSIC_CHROME)")) {
-            notes.add("Note: Mini-player controls are blocked. If the button reads Pause or the requested song is already shown in the mini player, reply done immediately; otherwise tap a song result row.")
+            notes.add("Note: Mini-player controls are blocked. Only reply done if the button reads Pause AND the mini player shows the requested song; if it reads Play or shows a different song, tap a song result row (or emit look if rows have blank labels).")
         } else if (last?.startsWith("Tap(") == true && last.endsWith("(FAILED)")) {
             notes.add("Note: Previous tap failed because the screen changed. Pick from the current element IDs or reply done.")
         }
@@ -932,6 +957,30 @@ class AgentLoop(
         return !DELETE_LIST_GOAL.containsMatchIn(goal)
     }
 
+    private fun isGoogleTasksTitleRetapBlocked(tree: ScreenTree, snapshot: ScreenNode?, history: Collection<String>): Boolean {
+        if (tree.packageName != GOOGLE_TASKS_PACKAGE || snapshot == null) return false
+        val vid = snapshot.viewId?.lowercase().orEmpty()
+        if (!vid.endsWith(":id/add_task_title")) return false
+        return history.any { it.startsWith("Type(${snapshot.id})") }
+    }
+
+    private fun isPrematureYouTubeMusicDone(
+        tree: ScreenTree,
+        goal: String,
+        history: Collection<String>,
+        action: Action.Done,
+    ): Boolean {
+        if (tree.packageName !in YOUTUBE_MUSIC_PACKAGES) return false
+        if (!YOUTUBE_PLAY_GOAL.containsMatchIn(goal) || YOUTUBE_NON_PLAY_GOAL.containsMatchIn(goal)) return false
+        val buttonLabel = tree.nodes.firstOrNull {
+            it.viewId?.lowercase()?.endsWith(":id/mini_player_play_pause_replay_button") == true
+        }?.label?.lowercase() ?: return false
+        val showsPlayNotPause = buttonLabel.contains("play") && !buttonLabel.contains("pause")
+        if (!showsPlayNotPause) return false
+        val afterChromeBlock = history.lastOrNull()?.endsWith("(MUSIC_CHROME)") == true
+        return afterChromeBlock || YTM_CLAIMS_PLAYING.containsMatchIn(action.summary)
+    }
+
     private fun isGoogleTasksCreateGoal(tree: ScreenTree, goal: String): Boolean {
         if (tree.packageName != GOOGLE_TASKS_PACKAGE) return false
         return GOOGLE_TASKS_CREATE_GOAL.containsMatchIn(goal)
@@ -1100,6 +1149,14 @@ class AgentLoop(
         private val YOUTUBE_PACKAGES = setOf(
             "com.google.android.youtube",
             "app.morphe.android.youtube",
+        )
+        private val YOUTUBE_MUSIC_PACKAGES = setOf(
+            "com.google.android.apps.youtube.music",
+            "app.morphe.android.apps.youtube.music",
+        )
+        private val YTM_CLAIMS_PLAYING = Regex(
+            "\\b(playing|played|now playing|already shows|started)\\b",
+            RegexOption.IGNORE_CASE,
         )
 
         const val SYSTEM_PROMPT = "You are Maya, an Android screen agent. " +
