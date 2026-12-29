@@ -22,6 +22,15 @@ sealed class FlowState {
         val question: String,
         val originalUtterance: String = "",
     ) : FlowState()
+    data class ShoppingList(
+        val items: List<String>,
+        val category: String = "grocery",
+        val targetApp: String? = null,
+        val stage: Stage = Stage.COLLECTING,
+        val clarifyLeft: Int = 6,
+    ) : FlowState() {
+        enum class Stage { COLLECTING, PICK_APP, CONFIRM_FALLBACK }
+    }
 }
 
 /** What to do with the latest utterance, decided without a model call. */
@@ -29,6 +38,7 @@ sealed class FlowAction {
     data object CancelAndReset : FlowAction()
     data class Ask(val nextState: FlowState, val question: String) : FlowAction()
     data class RunMessage(val contact: String, val draft: String, val app: String = "whatsapp") : FlowAction()
+    data class StartShoppingOrder(val items: List<String>, val appPackage: String, val category: String) : FlowAction()
     data class Plan(val utterance: String) : FlowAction()
     data class NeedsInput(val question: String) : FlowAction()
 }
@@ -41,6 +51,188 @@ sealed class FlowAction {
  */
 object ConversationFlow {
     const val DEFAULT_CLARIFY_LEFT = 2
+
+    val SHOPPING_DONE_PHRASES = listOf(
+        "done", "that's all", "thats all", "nothing else", "order", "checkout", "finish", "that is it",
+        "போதும்", "அவ்வளவுதான்", "முடிஞ்சது", "ஆர்டர்",
+        "बस", "हो गया", "ऑर्डर",
+        "చాలు", "అంతే", "ఆర్డర్",
+    )
+
+    val GROCERY_WORDS = listOf(
+        "soap", "soaps", "washing powder", "detergent", "milk", "eggs", "bread", "curd",
+        "rice", "dal", "oil", "sugar", "salt", "shampoo", "toothpaste", "onion",
+        "tomato", "potato", "grocery", "groceries", "vegetables", "fruits",
+        "instamart", "blinkit",
+        "சோப்பு", "பால்", "முட்டை", "வாஷிங் பவுடர்",
+    )
+
+    val FOOD_WORDS = listOf(
+        "biryani", "dosa", "idli", "burger", "pizza", "parotta", "fried rice", "noodles",
+        "meals", "curry", "chicken", "paneer", "shawarma", "coffee", "tea", "cake",
+        "swiggy", "zomato",
+        "பிரியாணி", "தோசை", "இட்லி",
+    )
+
+    val SHOPPING_APP_PACKAGES = mapOf(
+        "instamart" to "in.swiggy.android",
+        "blinkit" to "com.grofers.customerapp",
+        "swiggy" to "in.swiggy.android",
+        "zomato" to "com.application.zomato",
+    )
+
+    private val SHOPPING_DISALLOWED_WORDS = Regex(
+        "\\b(call|dial|message|msg|whatsapp|text|reply|alarm|timer|remind|reminder|navigate|route|directions|open|launch|play|pause|stop|volume|mute|torch|settings|weather|time|date|read|check|search|find|youtube|spotify|rapido|uber|maps|chrome|gmail|telegram|instagram|tasks)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun fallbackAppFor(currentPkg: String, category: String): Pair<String, String>? = when {
+        category == "grocery" && currentPkg == "in.swiggy.android" -> "com.grofers.customerapp" to "Blinkit"
+        category == "grocery" && currentPkg == "com.grofers.customerapp" -> "in.swiggy.android" to "Instamart"
+        category == "food" && currentPkg == "in.swiggy.android" -> "com.application.zomato" to "Zomato"
+        category == "food" && currentPkg == "com.application.zomato" -> "in.swiggy.android" to "Swiggy"
+        else -> null
+    }
+
+    fun isShoppingDonePhrase(raw: String): Boolean {
+        val clean = normalize(raw)
+        if (clean.isEmpty()) return false
+        if (clean in SHOPPING_DONE_PHRASES) return true
+        val tokens = tokenize(clean)
+        val bareOrderWords = setOf("order", "checkout", "finish", "done", "ஆர்டர்", "ऑर्डर", "ఆర్డర్")
+        if (tokens.size <= 3 && tokens.any { it in bareOrderWords } &&
+            tokens.all { it in bareOrderWords || it in setOf("it", "this", "that", "now", "please", "pannu", "pannunga", "karo", "cheyi", "cheyandi", "all") }
+        ) {
+            return true
+        }
+        return SHOPPING_DONE_PHRASES.filter { it.contains(' ') }.any { clean == it || clean.contains(it) }
+    }
+
+    fun detectShoppingCategory(raw: String): String {
+        val lower = normalize(raw)
+        if (FOOD_WORDS.any { lower.contains(it) }) return "food"
+        if (GROCERY_WORDS.any { lower.contains(it) }) return "grocery"
+        return "grocery"
+    }
+
+    fun cleanShoppingItem(raw: String): String {
+        var s = raw.trim().replace(Regex("[.!?]+$"), "").trim()
+        s = s.replace(Regex("^(?:(?:please|can you|add|and|also|order|buy|get|need)\\s+)+", RegexOption.IGNORE_CASE), "").trim()
+        return s
+    }
+
+    fun parseShoppingItems(raw: String): List<String> {
+        val cleaned = cleanShoppingItem(raw)
+        if (cleaned.isEmpty()) return emptyList()
+        return cleaned.split(Regex("\\s*(?:,|\\band\\b|\\balso\\b)\\s*", RegexOption.IGNORE_CASE))
+            .map { cleanShoppingItem(it) }
+            .filter { it.isNotEmpty() }
+    }
+
+    fun looksLikeShoppingStarter(raw: String): Boolean {
+        val clean = raw.trim()
+        if (clean.isEmpty() || clean.endsWith("?")) return false
+        if (SHOPPING_DISALLOWED_WORDS.containsMatchIn(clean)) return false
+        if (isShoppingDonePhrase(clean)) return false
+        val lower = normalize(clean)
+        if (SHOPPING_APP_PACKAGES.keys.any { lower.contains(it) }) return false
+        if (Regex("\\b(how much|price|cost|eta|total|address|home|office)\\b", RegexOption.IGNORE_CASE).containsMatchIn(lower)) return false
+        val hasShoppingWord = GROCERY_WORDS.any { lower.contains(it) } || FOOD_WORDS.any { lower.contains(it) }
+        if (!hasShoppingWord) return false
+        val hasStarterCue = Regex("^(?:add|order|buy|get|\\d+)\\b", RegexOption.IGNORE_CASE).containsMatchIn(clean)
+        val tokens = tokenize(clean)
+        return hasStarterCue || tokens.size in 1..4
+    }
+
+    private fun shoppingAppPrompt(items: List<String>, category: String): String {
+        val list = items.joinToString(", ")
+        val apps = if (category == "food") "Swiggy or Zomato?" else "Instamart or Blinkit?"
+        return if (list.isBlank()) "Which app? $apps" else "Got $list. Which app? $apps"
+    }
+
+    private fun matchShoppingApp(raw: String, fallbackCategory: String): Pair<String, String>? {
+        val lower = normalize(raw)
+        return when {
+            lower.contains("instamart") -> SHOPPING_APP_PACKAGES.getValue("instamart") to "grocery"
+            lower.contains("blinkit") -> SHOPPING_APP_PACKAGES.getValue("blinkit") to "grocery"
+            lower.contains("zomato") -> SHOPPING_APP_PACKAGES.getValue("zomato") to "food"
+            lower.contains("swiggy") -> SHOPPING_APP_PACKAGES.getValue("swiggy") to if (fallbackCategory == "grocery" && !lower.contains("food")) "grocery" else "food"
+            else -> null
+        }
+    }
+
+    fun advance(state: FlowState.ShoppingList, utterance: String): FlowAction {
+        val clean = utterance.trim()
+        if (isCancelOrStop(clean)) return FlowAction.CancelAndReset
+        return when (state.stage) {
+            FlowState.ShoppingList.Stage.COLLECTING -> {
+                if (isShoppingDonePhrase(clean)) {
+                    if (state.items.isEmpty()) {
+                        return FlowAction.Ask(state, "What should I add to the list?")
+                    }
+                    return FlowAction.Ask(
+                        state.copy(stage = FlowState.ShoppingList.Stage.PICK_APP),
+                        shoppingAppPrompt(state.items, state.category),
+                    )
+                }
+                val item = cleanShoppingItem(clean)
+                if (item.isEmpty() || isStutterOrGarbage(item)) {
+                    val q = "What item should I add?"
+                    return if (state.clarifyLeft <= 0) FlowAction.NeedsInput(q)
+                    else FlowAction.Ask(state.copy(clarifyLeft = state.clarifyLeft - 1), q)
+                }
+                val updated = state.items + item
+                val nextCategory = if (state.items.isEmpty()) detectShoppingCategory(item) else {
+                    val lower = normalize(item)
+                    when {
+                        FOOD_WORDS.any { lower.contains(it) } -> "food"
+                        GROCERY_WORDS.any { lower.contains(it) } -> "grocery"
+                        else -> state.category
+                    }
+                }
+                val nextLeft = state.clarifyLeft - 1
+                if (nextLeft <= 0) {
+                    FlowAction.Ask(
+                        state.copy(items = updated, category = nextCategory, stage = FlowState.ShoppingList.Stage.PICK_APP, clarifyLeft = 0),
+                        shoppingAppPrompt(updated, nextCategory),
+                    )
+                } else {
+                    FlowAction.Ask(
+                        state.copy(items = updated, category = nextCategory, clarifyLeft = nextLeft),
+                        "Added $item. Anything else?",
+                    )
+                }
+            }
+            FlowState.ShoppingList.Stage.PICK_APP -> {
+                val picked = matchShoppingApp(clean, state.category)
+                if (picked != null) {
+                    return FlowAction.StartShoppingOrder(state.items, picked.first, picked.second)
+                }
+                val q = if (state.category == "food") "Swiggy or Zomato?" else "Instamart or Blinkit?"
+                if (state.clarifyLeft <= 0) FlowAction.NeedsInput(q)
+                else FlowAction.Ask(state.copy(clarifyLeft = state.clarifyLeft - 1), q)
+            }
+            FlowState.ShoppingList.Stage.CONFIRM_FALLBACK -> {
+                when (VoiceConfirm.parse(clean)) {
+                    VoiceReply.ALLOW -> {
+                        val fallback = fallbackAppFor(state.targetApp.orEmpty(), state.category)
+                        if (fallback != null) {
+                            FlowAction.StartShoppingOrder(state.items, fallback.first, state.category)
+                        } else {
+                            FlowAction.CancelAndReset
+                        }
+                    }
+                    VoiceReply.DENY -> FlowAction.CancelAndReset
+                    VoiceReply.UNKNOWN -> {
+                        val fallback = fallbackAppFor(state.targetApp.orEmpty(), state.category)
+                        val q = "Try ${fallback?.second ?: "the other app"} instead?"
+                        if (state.clarifyLeft <= 0) FlowAction.CancelAndReset
+                        else FlowAction.Ask(state.copy(clarifyLeft = state.clarifyLeft - 1), q)
+                    }
+                }
+            }
+        }
+    }
 
     private val CANCEL_PHRASES = listOf(
         "cancel karo", "cancel pannu", "cancel pannidu", "cancel it", "cancel this",
@@ -246,6 +438,7 @@ object ConversationFlow {
                 val lower = normalize(utterance)
                 SWITCH_CONTACT_CUES.any { lower.contains(it) }
             }
+            is FlowState.ShoppingList -> false
             FlowState.Idle, is FlowState.ClarifyingPlan -> true
         }
     }
@@ -274,6 +467,7 @@ object ConversationFlow {
             is FlowState.ClarifyingPlan -> FlowAction.Plan(clean)
             is FlowState.EditingDraft -> reduceEditingDraft(state, clean, matchedContacts)
             is FlowState.DraftingMessage -> reduceDraftingMessage(state, clean, matchedContacts)
+            is FlowState.ShoppingList -> advance(state, clean)
         }
     }
 

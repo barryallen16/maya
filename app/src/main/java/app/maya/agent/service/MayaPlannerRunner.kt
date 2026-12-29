@@ -13,6 +13,7 @@ import app.maya.agent.core.MessageStore
 import app.maya.agent.core.ContactEntry
 import app.maya.agent.core.ContactMatch
 import app.maya.agent.core.ContactResolver
+import app.maya.agent.core.ConversationFlow
 import app.maya.agent.core.DeepLinks
 import app.maya.agent.core.IntentSpec
 import app.maya.agent.core.DirectCommands
@@ -124,6 +125,21 @@ internal fun MayaService.planAndRun(
     // This command answers the question, so the question is closed now, whatever planning does next.
     if (answering) flowState = FlowState.Idle
     val previous = clarifying?.originalUtterance?.takeIf { it.isNotBlank() } ?: session.previousCommand()
+    if (!answering && ConversationFlow.looksLikeShoppingStarter(transcript)) {
+        val items = ConversationFlow.parseShoppingItems(transcript)
+        if (items.isNotEmpty()) {
+            val category = ConversationFlow.detectShoppingCategory(transcript)
+            val question = "Added ${items.joinToString(", ")}. Anything else?"
+            flowState = FlowState.ShoppingList(
+                items = items,
+                category = category,
+                stage = FlowState.ShoppingList.Stage.COLLECTING,
+            )
+            session.recordMaya(question)
+            speakBlocking(apiKey, question)
+            return PlanOutcome(LoopResult("ask", 0, question), null)
+        }
+    }
     val context = memoryContext()
     // A learned command replays without the model; an answer to a question depends on what was asked.
     if (!answering && !Planner.mentionsPayment(transcript) && !Planner.mentionsPayment(english)) {

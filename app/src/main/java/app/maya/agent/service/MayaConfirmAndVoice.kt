@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import app.maya.agent.core.ConfirmOutcome
 import app.maya.agent.core.ContactEntry
 import app.maya.agent.core.ContactMatch
+import app.maya.agent.core.ConversationFlow
 import app.maya.agent.core.FlowAction
 import app.maya.agent.core.FlowState
 import app.maya.agent.core.Phrases
@@ -63,6 +64,76 @@ internal fun MayaService.runFlowMessage(action: FlowAction.RunMessage, ctx: Turn
     // Sent, cancelled or failed, this message is finished.
     resetFlow()
     return Turn(result, "flow", spoken = true, followUp = true)
+}
+
+internal fun MayaService.runStartShoppingOrder(action: FlowAction.StartShoppingOrder, ctx: TurnContext): Turn {
+    flowState = FlowState.Idle
+    if (!ensureUnlocked()) {
+        resetFlow()
+        return lockedTurn()
+    }
+    val itemsText = action.items.joinToString(", ")
+    val appLabel = when {
+        action.appPackage == "in.swiggy.android" && action.category == "grocery" -> "Instamart"
+        action.appPackage == "com.grofers.customerapp" -> "Blinkit"
+        action.appPackage == "com.application.zomato" -> "Zomato"
+        else -> "Swiggy"
+    }
+    val launch = packageManager.getLaunchIntentForPackage(action.appPackage)
+    if (launch == null) {
+        val fallback = ConversationFlow.fallbackAppFor(action.appPackage, action.category)
+        if (fallback != null) {
+            val q = "$appLabel is not installed. Try ${fallback.second} instead?"
+            flowState = FlowState.ShoppingList(
+                items = action.items,
+                category = action.category,
+                targetApp = action.appPackage,
+                stage = FlowState.ShoppingList.Stage.CONFIRM_FALLBACK,
+            )
+            session.recordMaya(q)
+            speakBlocking(ctx.apiKey, q)
+            return Turn(LoopResult("ask", 0, q), "flow", spoken = true)
+        }
+        resetFlow()
+        speakBlocking(ctx.apiKey, "$appLabel is not installed.", fallbackTone = AudioIO.Tone.ERROR)
+        return Turn(LoopResult("not_found", 0, "$appLabel not installed"), "flow", spoken = true)
+    }
+    startActivity(launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    waitForPackage(action.appPackage, LINK_FOREGROUND_MS)
+    Thread.sleep(PLAN_SETTLE_MS)
+    val instamartPrefix = if (action.appPackage == "in.swiggy.android" && action.category == "grocery") {
+        "Tap the Instamart tab first, never search in Swiggy Food. "
+    } else {
+        ""
+    }
+    val goal = "${instamartPrefix}Check delivery address label, search and add these items: $itemsText. " +
+        "If any item is unavailable, finish with 'MISSING: <item name>'. " +
+        "Otherwise open cart, apply the best coupon, select Cash on Delivery if available, and read back address, ETA, discount, and final total without placing the order."
+    val epoch = session.bumpEpoch()
+    val turn = runScreenAgent(itemsText, goal, plannerPreparedScreen = true, epoch = epoch, ctx = ctx, appTask = null)
+    val summary = turn.result.summary
+    val missingMatch = Regex("MISSING:\\s*(.+)", RegexOption.IGNORE_CASE).find(summary)
+    if (missingMatch != null) {
+        val missingItems = missingMatch.groupValues[1]
+            .split(Regex("\\s*,\\s*"))
+            .map { it.trim().trimEnd('.') }
+            .filter { it.isNotEmpty() }
+        val fallback = ConversationFlow.fallbackAppFor(action.appPackage, action.category)
+        if (missingItems.isNotEmpty() && fallback != null) {
+            val q = "Couldn't find ${missingItems.joinToString(", ")} on $appLabel. Try ${fallback.second} instead?"
+            flowState = FlowState.ShoppingList(
+                items = missingItems,
+                category = action.category,
+                targetApp = action.appPackage,
+                stage = FlowState.ShoppingList.Stage.CONFIRM_FALLBACK,
+            )
+            session.recordMaya(q)
+            speakBlocking(ctx.apiKey, q)
+            return Turn(LoopResult("ask", turn.result.steps, q), "flow", spoken = true)
+        }
+    }
+    resetFlow()
+    return turn
 }
 
 /**

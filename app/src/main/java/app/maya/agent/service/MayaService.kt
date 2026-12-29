@@ -653,7 +653,7 @@ class MayaService : AccessibilityService() {
         // A message being drafted or edited: the answer is the person or the text, no model needed.
         // If the user switched to a fresh command instead, escape the stale draft flow.
         val pending = flowState
-        if (pending is FlowState.DraftingMessage || pending is FlowState.EditingDraft) {
+        if (pending is FlowState.DraftingMessage || pending is FlowState.EditingDraft || pending is FlowState.ShoppingList) {
             if (ConversationFlow.looksLikeFreshCommand(utterance)) {
                 RawLog.log("flow", "escaped state=${pending.javaClass.simpleName} utterance=\"$utterance\"")
                 resetFlow()
@@ -671,6 +671,7 @@ class MayaService : AccessibilityService() {
                         return Turn(LoopResult("needs_input", 0, action.question), "flow", spoken = false)
                     }
                     is FlowAction.RunMessage -> return runFlowMessage(action, ctx)
+                    is FlowAction.StartShoppingOrder -> return runStartShoppingOrder(action, ctx)
                     is FlowAction.Plan -> Unit
                 }
             }
