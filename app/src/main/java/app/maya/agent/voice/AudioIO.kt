@@ -899,7 +899,6 @@ class AudioIO {
         private const val TARGET_BT_AGC_RMS = 3_500.0
         private const val BT_AGC_ATTACK = 0.5
         private const val BT_AGC_RELEASE = 0.85
-        private const val BASE_NORMALIZE_GAIN = 8.0
         private const val MAX_NORMALIZE_GAIN = 16.0
         private const val MAX_NORMALIZE_PEAK = 28_000.0
         private const val MAX_PLAYBACK_WAIT_MS = 15_000L
@@ -988,9 +987,9 @@ class AudioIO {
             val rms = kotlin.math.sqrt(sumSq / samples)
             val gain = if (rms >= MIN_NORMALIZE_RMS && rms < TARGET_NORMALIZE_RMS) {
                 val rawGain = (TARGET_NORMALIZE_RMS / rms).coerceAtMost(MAX_NORMALIZE_GAIN)
-                if (rawGain > BASE_NORMALIZE_GAIN && peak > 0) {
-                    val peakCap = MAX_NORMALIZE_PEAK / peak.toDouble()
-                    rawGain.coerceAtMost(maxOf(BASE_NORMALIZE_GAIN, peakCap))
+                if (peak > 0) {
+                    val peakCap = (MAX_NORMALIZE_PEAK / peak.toDouble()).coerceAtLeast(1.0)
+                    rawGain.coerceAtMost(peakCap)
                 } else {
                     rawGain
                 }

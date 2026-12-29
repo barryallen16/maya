@@ -18,6 +18,7 @@ import app.maya.agent.core.Phrases
 import app.maya.agent.core.ReplyLanguage
 import app.maya.agent.core.ReplyLanguages
 import app.maya.agent.core.Spoken
+import app.maya.agent.core.SpokenPart
 import app.maya.agent.core.VoiceConfirm
 import app.maya.agent.sarvam.SarvamClient
 import app.maya.agent.sarvam.SarvamException
@@ -113,9 +114,35 @@ internal fun MayaService.renderCached(line: Spoken, lang: ReplyLanguage): String
  * [line] in [lang], translating Maya's own parts with Mayura when they are not cached yet. A
  * part that cannot be translated is spoken as written, so a network error never silences Maya.
  */
+internal fun shouldSkipTranslation(part: SpokenPart.Translate, lang: ReplyLanguage): Boolean {
+    if (part.source.equals(lang.code, ignoreCase = true)) return true
+    if (part.source == ReplyLanguages.TAMIL.code && part.text.none { it in '\u0B80'..'\u0BFF' }) return true
+    if (part.fixed) return false
+    val isTamilSource = part.source == ReplyLanguages.TAMIL.code
+    return PROPER_NOUN_WORD.findAll(part.text).any { match ->
+        if (match.value in COMMON_CAPITALIZED_WORDS) return@any false
+        if (isTamilSource) return@any true
+        val before = part.text.substring(0, match.range.first).trimEnd()
+        before.isNotEmpty() && !before.endsWith('.') && !before.endsWith('?') && !before.endsWith('!')
+    }
+}
+
+private val PROPER_NOUN_WORD = Regex("""\b[A-Z][a-z]{2,}\b""")
+
+private val COMMON_CAPITALIZED_WORDS = setOf(
+    "Access", "Alarm", "Allow", "Android", "Answer", "Bluetooth", "Call", "Camera",
+    "Cancel", "Chrome", "Decline", "End", "Error", "Full", "Google", "Internet",
+    "Location", "Maps", "Maya", "Message", "Messages", "Mute", "Notification",
+    "Okay", "Open", "Opened", "Password", "Pause", "Phone", "Play", "Please",
+    "Reminder", "Reply", "Screen", "Send", "Sensitive", "Settings", "Showing",
+    "Sorry", "Spotify", "Timer", "Today", "Torch", "Unmute", "Volume", "What",
+    "Which", "Who", "Wifi", "Yes",
+)
+
 internal fun MayaService.renderLine(line: Spoken, lang: ReplyLanguage, client: SarvamClient): String {
     if (!line.needsTranslation) return line.plain()
     return line.render { part ->
+        if (shouldSkipTranslation(part, lang)) return@render part.text
         phraseTranslations.get(part, lang) ?: run {
             val start = System.currentTimeMillis()
             runCatching {
@@ -231,7 +258,15 @@ internal fun MayaService.startListening() {
         activeStreamStt = stream
         var stopCued = false
         var handedOff = false
+        var btHeld = false
+        fun releaseBtIfHeld() {
+            if (btHeld) {
+                btHeld = false
+                audioIO.releaseBtMic(this)
+            }
+        }
         try {
+            btHeld = audioIO.holdBtMic(this) { stopped.get() }
             stream.start()
             val pauseThread = Thread({
                 wakeDetector?.pauseAndWait(timeoutMs = 1_500L, isCancelled = { stopped.get() })
@@ -274,6 +309,7 @@ internal fun MayaService.startListening() {
                 },
             )
             val audio = result as? AudioIO.RecordResult.Audio
+            releaseBtIfHeld()
             val savedWav = audio?.wav?.let { RawLog.saveVoiceAudio("cmd", it) }
             val micMs = System.currentTimeMillis() - micStartMs
             RawLog.log("mic", "end ms=$micMs bytes=${audio?.wav?.size ?: 0} result=${result.javaClass.simpleName} stopped=${stopped.get()} wav=$savedWav")
@@ -399,6 +435,7 @@ internal fun MayaService.startListening() {
             }
             handedOff = true
         } finally {
+            releaseBtIfHeld()
             if (!handedOff) releaseListenFocus()
             stream.close()
             if (activeStreamStt === stream) activeStreamStt = null
