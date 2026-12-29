@@ -22,8 +22,7 @@ internal enum class HazardVerdict {
  * FR-10/11 hazard gate. Hazards are evaluated on the node the tap chain actually resolves to
  * plus its subtree, and on every node whose fresh bounds contain a gesture point in any window.
  */
-internal class FlowHazards(private val snapshot: ScreenSnapshot, private val model: AppModel) {
-    private val screen = FlowScreen(snapshot, model)
+internal class FlowHazards(private val snapshot: ScreenSnapshot, private val model: AppModel, private val screen: FlowScreen) {
 
     /** Verdict for [target], using the resolved node plus its subtree (and its ancestors' rows). */
     fun verdictFor(target: Node): HazardVerdict {

@@ -68,7 +68,7 @@ object DialogueSupport {
     )
 
     fun contactArg(name: String): Arg = Arg(
-        Value.Contact(ContactRef(1L, name, PhoneNumber("+910000000001"), true)),
+        Value.Contact(ContactRef(1L, name, PhoneNumber("+919000000001"), true)),
         app.maya.contracts.Provenance.FromSpan(Span(0, 4)),
     )
 

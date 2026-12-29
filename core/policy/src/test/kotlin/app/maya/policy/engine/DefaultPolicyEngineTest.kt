@@ -269,11 +269,11 @@ class DefaultPolicyEngineTest {
         val onlyNumber = S.resolved(
             IntentId.CALL,
             args = mapOf(
-                Slot.NUMBER to Arg(Value.Number(PhoneNumber("+919000000000")), Provenance.FromSpan(Span(5, 15))),
+                Slot.NUMBER to Arg(Value.Number(PhoneNumber("+919000000000")), Provenance.FromSpan(Span(5, 17))),
             ),
-            label = S.labelled(IntentId.CALL, spans = mapOf(Slot.NUMBER to Span(5, 15))),
+            label = S.labelled(IntentId.CALL, spans = mapOf(Slot.NUMBER to Span(5, 17))),
         )
-        val dec = shipped(onlyNumber, u = S.utterance("call 9000000000")) as Decision.Proceed
+        val dec = shipped(onlyNumber, u = S.utterance("call 919000000000")) as Decision.Proceed
         assertEquals(IntentId.CALL, dec.ri.intent)
         assertTrue(registry.capability(IntentId.CALL).requiredSlots.single().any { it in onlyNumber.args.keys })
     }

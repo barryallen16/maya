@@ -38,7 +38,7 @@ class SpanTest {
         assertFalse(reversed.inRange(10))
         assertFalse(5 in reversed)
         try {
-            reversed.substringOf("0123456789")
+            reversed.substringOf("919000000004")
             fail("reversed span must not slice text")
         } catch (expected: IllegalArgumentException) {
             assertTrue(expected.message.orEmpty().contains("out of range"))
@@ -47,7 +47,7 @@ class SpanTest {
         val negative = Span(-1, 2)
         assertFalse(negative.inRange(10))
         try {
-            negative.substringOf("0123456789")
+            negative.substringOf("919000000004")
             fail("negative span must not slice text")
         } catch (expected: IllegalArgumentException) {
             assertTrue(expected.message.orEmpty().contains("out of range"))

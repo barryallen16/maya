@@ -179,7 +179,7 @@ internal class FlowRun(
         val target = spec.target ?: return
         val screen = FlowScreen(basis, model, variantEnv)
         val node = screen.findFirst(target) ?: return
-        val hazards = FlowHazards(basis, model)
+        val hazards = FlowHazards(basis, model, screen)
         if (hazards.verdictFor(node) != HazardVerdict.SAFE) return
         val action = tapAction(node, screen, "auto", hazards) ?: return
         rt.screen.act(action, basis, ctx)
@@ -234,14 +234,14 @@ internal class FlowRun(
         val raw = render(step.target ?: return StepOutcome.Fail(FailReasons.TARGET))
         val node = screen.findFirst(raw) ?: return StepOutcome.Fail(FailReasons.TARGET)
         gate(step, node, snap, screen)?.let { return it }
-        val action = tapAction(node, screen, step.tapMode, FlowHazards(snap, model))
+        val action = tapAction(node, screen, step.tapMode, FlowHazards(snap, model, screen))
             ?: return StepOutcome.Fail(FailReasons.TARGET)
         return actAndAwait(step, snap, action, screen)
     }
 
     /** FR-10/11 gate on the resolved node plus its subtree; null when safe. */
     private fun gate(step: FlowStepDef, node: Node, snap: ScreenSnapshot, screen: FlowScreen): StepOutcome? {
-        val verdict = FlowHazards(snap, model).verdictFor(node)
+        val verdict = FlowHazards(snap, model, screen).verdictFor(node)
         if (verdict == HazardVerdict.BLOCKED) return StepOutcome.Stop(denied(DenyReasons.BLOCKED_TARGET, snap))
         val irreversible = screen.matchesAny(node, model.hazards.irreversible)
         if (verdict == HazardVerdict.CONFIRM || verdict == HazardVerdict.CONFIRM_YES || irreversible) {
@@ -252,7 +252,7 @@ internal class FlowRun(
 
     private fun confirmGate(step: FlowStepDef, target: Node, snap: ScreenSnapshot, screen: FlowScreen): StepOutcome? {
         val needsConfirm = screen.matchesAny(target, model.hazards.irreversible) ||
-            FlowHazards(snap, model).verdictFor(target) in setOf(HazardVerdict.CONFIRM, HazardVerdict.CONFIRM_YES)
+            FlowHazards(snap, model, screen).verdictFor(target) in setOf(HazardVerdict.CONFIRM, HazardVerdict.CONFIRM_YES)
         if (!needsConfirm) return null
         val spec = ConfirmSpec(
             line = LineSpec(PhraseId(CONFIRM_FLOW), mapOf("Step" to LineArg.Name(step.id))),
@@ -359,7 +359,7 @@ internal class FlowRun(
             else -> return StepOutcome.Fail(FailReasons.TARGET)
         }
         gate(step, node, snap, screen)?.let { return it }
-        val action = tapAction(node, screen, step.tapMode, FlowHazards(snap, model))
+        val action = tapAction(node, screen, step.tapMode, FlowHazards(snap, model, screen))
             ?: return StepOutcome.Fail(FailReasons.TARGET)
         return actAndAwait(step, snap, action, screen)
     }

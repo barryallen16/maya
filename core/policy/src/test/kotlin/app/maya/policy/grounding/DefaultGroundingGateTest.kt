@@ -71,11 +71,11 @@ class DefaultGroundingGateTest {
 
     @Test
     fun gr3NumberMustMatchSpanDigitsOrContact() {
-        // "9000000000" starts at index 5 and ends at 15.
-        val u = S.utterance("call 9000000000")
-        val label = S.labelled(spans = mapOf(Slot.NUMBER to Span(5, 15)))
+        // "919000000000" starts at index 5 and ends at 17.
+        val u = S.utterance("call 919000000000")
+        val label = S.labelled(spans = mapOf(Slot.NUMBER to Span(5, 17)))
         val bad = S.resolved(
-            args = mapOf(Slot.NUMBER to Arg(Value.Number(app.maya.contracts.PhoneNumber("+919000000001")), Provenance.FromSpan(Span(5, 15)))),
+            args = mapOf(Slot.NUMBER to Arg(Value.Number(app.maya.contracts.PhoneNumber("+919000000001")), Provenance.FromSpan(Span(5, 17)))),
             label = label,
         )
         assertEquals(Grounding.Violation(GroundingRule.GR_3, Slot.NUMBER), gate.check(bad, u, S.dialogueState()))

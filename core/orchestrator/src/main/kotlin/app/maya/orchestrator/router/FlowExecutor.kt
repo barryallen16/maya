@@ -28,6 +28,7 @@ import app.maya.contracts.TurnCtx
 import app.maya.flow.DefaultFlowRunner
 import app.maya.flow.DenyReasons
 import app.maya.flow.FailReasons
+import app.maya.screen.state.VariantEnvironment
 import app.maya.flow.FlowOutcome
 import app.maya.flow.FlowRuntime
 import app.maya.flow.FlowRunner
@@ -60,7 +61,8 @@ object FlowPhraseIds : FlowLines {
 
 /**
  * Default [FlowExecutor]: splits its rule id `flow.<modelId>.<flowId>`, resolves the [AppModel]
- * and runs the flow with [DefaultFlowRunner] and [DefaultMilestoneAgent]. Base design §5.3, §5.6.
+ * and runs the flow with [DefaultFlowRunner] and [DefaultMilestoneAgent]. [variantEnv] is the
+ * device's OEM/app version, shared by the runner and the agent built when no agent is injected.
  */
 class DefaultFlowExecutor(
     override val id: ExecutorId,
@@ -71,9 +73,12 @@ class DefaultFlowExecutor(
     private val prefs: AccountPrefsPort,
     private val lines: FlowLines = FlowPhraseIds,
     private val runner: FlowRunner,
-    private val agent: MilestoneAgent? = DefaultMilestoneAgent(),
+    private val variantEnv: VariantEnvironment,
+    private val agent: MilestoneAgent? = null,
     private val lang: Lang = Lang.EN,
 ) : FlowExecutor {
+    private val agentOrDefault: MilestoneAgent = agent ?: DefaultMilestoneAgent(variantEnv = variantEnv)
+
     override fun preflight(ri: ResolvedIntent, env: DeviceEnv): Preflight = Preflight.Ok
 
     override fun run(ri: ResolvedIntent, ctx: TurnCtx): Outcome {
@@ -85,7 +90,7 @@ class DefaultFlowExecutor(
         if (model.flows.none { it.id == flowId.v }) {
             return Outcome.Failed(FailReason.TARGET_NOT_FOUND, lines.failed(FailReason.TARGET_NOT_FOUND), true)
         }
-        val rt = FlowRuntimeImpl(screen, confirm, agent, telemetry, prefs, lang)
+        val rt = FlowRuntimeImpl(screen, confirm, agentOrDefault, telemetry, prefs, lang)
         val slots = ri.args.mapValues { it.value.value }
         return runner.run(model, flowId, slots, null, rt, ctx).toOutcome(model, flowId, lines)
     }

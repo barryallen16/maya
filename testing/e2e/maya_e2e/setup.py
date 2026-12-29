@@ -193,38 +193,111 @@ def enable_service(dev, timeout=40):
     return False
 
 
+def _parse_phone_rows(out):
+    """Maps (display_name, data1) -> raw_contact_id from a `data/phones` content query."""
+    rows = {}
+    for line in out.splitlines():
+        if "display_name=" not in line or "data1=" not in line:
+            continue
+        name = line.split("display_name=", 1)[1].split(", data1=")[0].strip()
+        tail = line.split(", data1=", 1)[1].strip()
+        number = tail.split(",", 1)[0].strip()
+        m = re.search(r"raw_contact_id=(\d+)", tail)
+        rows[(name, number)] = int(m.group(1)) if m else None
+    return rows
+
+
+def _data_rows_for(dev, rid):
+    """Returns (account_type, nickname set, relation set) already present on raw_contact [rid]."""
+    out = dev.sh(f"content query --uri content://com.android.contacts/data --projection mimetype:data1 "
+                 f"--where \"raw_contact_id={rid}\"")
+    account = dev.sh(f"content query --uri content://com.android.contacts/raw_contacts "
+                     f"--projection account_type --where \"_id={rid}\"")
+    nicks, rels = set(), set()
+    for line in out.splitlines():
+        if "mimetype=" not in line or "data1=" not in line:
+            continue
+        mime = line.split("mimetype=", 1)[1].split(", data1=")[0].strip()
+        value = line.split("data1=", 1)[1].strip()
+        if "nickname" in mime:
+            nicks.add(value)
+        elif "relation" in mime:
+            rels.add(value)
+    atype = None
+    for line in account.splitlines():
+        if "account_type=" in line:
+            atype = line.split("account_type=", 1)[1].split(",")[0].strip()
+    return atype, nicks, rels
+
+
+def _insert_raw_contact(dev, name, number, has_whatsapp):
+    esc = name.replace("'", "'\\''")
+    num_q = number.replace("'", "''")
+    # Remove only the (name, number) twin: a name-only delete wipes same-name contacts (e.g. two
+    # "Synthetic Twin" rows), while this subquery hits just the raw_contact owning that phone row.
+    name_q = name.replace("'", "''")
+    where = (f"_id IN (SELECT raw_contact_id FROM data WHERE display_name='{name_q}' AND "
+             f"mimetype='vnd.android.cursor.item/phone_v2' AND data1='{num_q}')")
+    dev.sh("content delete --uri 'content://com.android.contacts/raw_contacts?caller_is_syncadapter=true' "
+           f"--where \"{where}\"")
+    account_type = "com.whatsapp" if has_whatsapp else ""
+    account_name = "WhatsApp" if has_whatsapp else ""
+    dev.sh("content insert --uri content://com.android.contacts/raw_contacts "
+           f"--bind account_type:n:{account_type} --bind account_name:n:{account_name}")
+    ids = [int(x) for x in re.findall(r"_id=(\d+)", dev.sh(
+        "content query --uri content://com.android.contacts/raw_contacts --projection _id"))]
+    rid = max(ids) if ids else -1
+    if rid < 0:
+        raise DeviceError("contact insert did not yield a raw_contact _id")
+    dev.sh("content insert --uri content://com.android.contacts/data "
+           f"--bind raw_contact_id:i:{rid} --bind mimetype:s:vnd.android.cursor.item/name "
+           f"--bind data1:s:'{esc}'")
+    dev.sh("content insert --uri content://com.android.contacts/data "
+           f"--bind raw_contact_id:i:{rid} --bind mimetype:s:vnd.android.cursor.item/phone_v2 "
+           f"--bind data1:s:'{number}' --bind data2:i:2")
+    return rid
+
+
+def _add_missing_rows(dev, rid, contact, account_type, nicks, rels):
+    """Adds the nickname/relation rows (and WhatsApp account) the existing contact lacks."""
+    aliases = contact.get("aliases", [])
+    relation = contact.get("relation")
+    if bool(contact.get("hasWhatsApp", False)) and account_type != "com.whatsapp":
+        dev.sh(f"content update --uri content://com.android.contacts/raw_contacts --where \"_id={rid}\" "
+               f"--bind account_type:n:com.whatsapp --bind account_name:n:WhatsApp")
+    for alias in aliases:
+        if alias in nicks:
+            continue
+        alias_esc = alias.replace("'", "'\\''")
+        dev.sh("content insert --uri content://com.android.contacts/data "
+               f"--bind raw_contact_id:i:{rid} --bind mimetype:s:vnd.android.cursor.item/nickname "
+               f"--bind data2:i:1 --bind data1:s:'{alias_esc}'")
+    if relation and relation not in rels:
+        rel_esc = relation.replace("'", "'\\''")
+        dev.sh("content insert --uri content://com.android.contacts/data "
+               f"--bind raw_contact_id:i:{rid} --bind mimetype:s:vnd.android.cursor.item/relation "
+               f"--bind data2:i:1 --bind data1:s:'{rel_esc}'")
+
+
 def seed_contacts(dev, fixture_path):
     with open(fixture_path, encoding="utf-8") as f:
         wanted = json.load(f)["contacts"]
-    present = dev.sh("content query --uri content://com.android.contacts/data/phones --projection display_name:data1")
-    have = set()
-    for line in present.splitlines():
-        if "display_name=" in line and "data1=" in line:
-            name = line.split("display_name=", 1)[1].split(", data1=")[0].strip()
-            number = line.split("data1=", 1)[1].strip()
-            have.add((name, number))
-    missing = [c for c in wanted if (c["name"], c["number"]) not in have]
-    if not missing:
-        log(f"contacts already seeded ({len(wanted)})")
-        return
-    for c in missing:
-        # Remove any partial copy first (deleted as a sync adapter so the row really goes away).
-        name_q = c["name"].replace("'", "''")
-        dev.sh("content delete --uri 'content://com.android.contacts/raw_contacts?caller_is_syncadapter=true' "
-               f"--where \"display_name='{name_q}'\"")
-        dev.sh("content insert --uri content://com.android.contacts/raw_contacts "
-               "--bind account_type:n: --bind account_name:n:")
-        ids = [int(x) for x in re.findall(r"_id=(\d+)", dev.sh(
-            "content query --uri content://com.android.contacts/raw_contacts --projection _id"))]
-        rid = max(ids)
-        esc = c["name"].replace("'", "'\\''")
-        dev.sh("content insert --uri content://com.android.contacts/data "
-               f"--bind raw_contact_id:i:{rid} --bind mimetype:s:vnd.android.cursor.item/name "
-               f"--bind data1:s:'{esc}'")
-        dev.sh("content insert --uri content://com.android.contacts/data "
-               f"--bind raw_contact_id:i:{rid} --bind mimetype:s:vnd.android.cursor.item/phone_v2 "
-               f"--bind data1:s:'{c['number']}' --bind data2:i:2")
-    log(f"seeded {len(missing)} contact(s); {len(wanted)} in fixture")
+    present = dev.sh("content query --uri content://com.android.contacts/data/phones "
+                     "--projection display_name:data1:raw_contact_id:_id")
+    have = _parse_phone_rows(present)
+    seeded = 0
+    for c in wanted:
+        key = (c["name"], c["number"])
+        rid = have.get(key)
+        if rid is None:
+            seeded += 1
+            rid = _insert_raw_contact(dev, c["name"], c["number"], bool(c.get("hasWhatsApp", False)))
+            # Fresh insert: all aliases/relations still need adding; account set by the insert itself.
+            _add_missing_rows(dev, rid, c, "com.whatsapp" if c.get("hasWhatsApp") else "", set(), set())
+            continue
+        account_type, nicks, rels = _data_rows_for(dev, rid)
+        _add_missing_rows(dev, rid, c, account_type, nicks, rels)
+    log(f"seeded {seeded} new contact(s), converged {len(wanted) - seeded}; {len(wanted)} in fixture")
 
 
 def capabilities(dev):

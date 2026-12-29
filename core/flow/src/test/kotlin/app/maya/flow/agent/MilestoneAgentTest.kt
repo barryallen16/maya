@@ -32,6 +32,7 @@ import app.maya.contracts.IntentId
 import app.maya.flow.FakePrefs
 import app.maya.flow.Snapshots
 import app.maya.flow.turnCtx
+import app.maya.screen.state.VariantEnvironment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -189,13 +190,16 @@ class MilestoneAgentTest {
 
     private fun goal(m: MilestoneDef): AgentGoal = AgentGoal(IntentId.OPEN_APP, m.id, emptyMap())
 
+    private fun variantEnv(oem: String? = null, appVersion: String? = null): VariantEnvironment =
+        VariantEnvironment(oem = oem, appVersion = appVersion)
+
     // ---- 1. milestone without agentAllowed is refused -----------------------------------------
 
     @Test
     fun milestoneWithoutAgentAllowedIsRefused() {
         val m = model(agentAllowed = false, budget = 4)
         val tools = FakeTools(mutableListOf(snap(node(0, "home_bar", "Home"), node(1, "target", "Done", clickable), seq = 2L)))
-        val result = DefaultMilestoneAgent(tools).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
+        val result = DefaultMilestoneAgent(tools, variantEnv()).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
         assertEquals(AgentResult.GaveUp("agent_not_allowed"), result)
         assertTrue(tools.calls.isEmpty())
     }
@@ -208,7 +212,7 @@ class MilestoneAgentTest {
             steps = """[{"id": "t1", "op": "tap", "target": "@target"}, {"id": "t2", "op": "tap", "target": "@field"}]""")
         val stale = snap(node(0, "home_bar", "Home"), node(1, "target", "", clickable), node(2, "field", "", clickable), seq = 1L)
         val tools = FakeTools(mutableListOf(stale, stale.copy(seq = 2L), stale.copy(seq = 3L), stale.copy(seq = 4L)))
-        val result = DefaultMilestoneAgent(tools).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
+        val result = DefaultMilestoneAgent(tools, variantEnv()).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
         assertEquals(AgentResult.GaveUp("budget"), result)
         assertEquals(2, tools.calls.size)
     }
@@ -224,7 +228,7 @@ class MilestoneAgentTest {
             reached = """[{"selector": "@target", "visible": true}]""",
         )
         val tools = FakeTools(mutableListOf(snap(node(0, "home_bar", "Home"), node(1, "target", "Done", clickable), seq = 2L)))
-        val result = DefaultMilestoneAgent(tools).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
+        val result = DefaultMilestoneAgent(tools, variantEnv()).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
         assertTrue(result is AgentResult.GaveUp)
         assertTrue(tools.calls.isEmpty())
     }
@@ -236,7 +240,7 @@ class MilestoneAgentTest {
         val m = model(agentAllowed = true, budget = 1)
         val noText = snap(node(0, "home_bar", "Home"), node(1, "target", "", clickable), seq = 2L)
         val tools = FakeTools(mutableListOf(noText, noText.copy(seq = 3L)))
-        val result = DefaultMilestoneAgent(tools).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
+        val result = DefaultMilestoneAgent(tools, variantEnv()).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
         assertEquals(AgentResult.GaveUp("budget"), result)
     }
 
@@ -247,7 +251,7 @@ class MilestoneAgentTest {
         // The snapshot after the tap shows the text but repeats seq 1, so it is not newer than the basis.
         val shown = empty.copy(seq = 1L, nodes = listOf(node(0, "home_bar", "Home"), node(1, "target", "Done", clickable)))
         val tools = FakeTools(mutableListOf(empty, shown))
-        val result = DefaultMilestoneAgent(tools).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
+        val result = DefaultMilestoneAgent(tools, variantEnv()).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
         assertTrue(result is AgentResult.GaveUp)
     }
     @Test
@@ -257,7 +261,7 @@ class MilestoneAgentTest {
         val after = before.copy(seq = 2L, nodes = listOf(node(0, "home_bar", "Home"), node(1, "target", "Done", clickable)))
         val tools = FakeTools(mutableListOf(before, after))
         val telemetry = FakeTelemetry2()
-        val result = DefaultMilestoneAgent(tools)
+        val result = DefaultMilestoneAgent(tools, variantEnv())
             .reach(milestone(m), m, goal(milestone(m)), AgentRuntime(telemetry = telemetry), turnCtx())
         assertEquals(AgentResult.Reached, result)
         assertEquals(listOf("tap:1"), tools.calls)
@@ -279,7 +283,7 @@ class MilestoneAgentTest {
             seq = 2L,
         )
         val tools = FakeTools(mutableListOf(s, s.copy(seq = 3L)))
-        val result = DefaultMilestoneAgent(tools).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
+        val result = DefaultMilestoneAgent(tools, variantEnv()).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
         assertTrue(result is AgentResult.GaveUp)
         assertTrue(tools.calls.isEmpty())
     }
@@ -291,7 +295,7 @@ class MilestoneAgentTest {
         val s = snap(node(0, "home_bar", "Home"), node(1, "danger_button", "", clickable), seq = 2L)
         val tools = FakeTools(mutableListOf(s, s.copy(seq = 3L, nodes = listOf(node(0, "home_bar", "Home"), node(1, "danger_button", "Pay", clickable)))))
         val confirm = FakeConfirmPort(ConfirmResult.No)
-        val result = DefaultMilestoneAgent(tools)
+        val result = DefaultMilestoneAgent(tools, variantEnv())
             .reach(milestone(m), m, goal(milestone(m)), AgentRuntime(confirm = confirm), turnCtx())
         assertEquals(AgentResult.GaveUp("hazard"), result)
         assertTrue(tools.calls.isEmpty())
@@ -308,7 +312,7 @@ class MilestoneAgentTest {
         val before = snap(node(0, "home_bar", "Home"), node(1, "field", "", editable), seq = 1L)
         val after = before.copy(seq = 2L, nodes = listOf(node(0, "home_bar", "Home"), node(1, "field", "hello", editable)))
         val tools = FakeTools(mutableListOf(before, after))
-        val result = DefaultMilestoneAgent(tools).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
+        val result = DefaultMilestoneAgent(tools, variantEnv()).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
         assertEquals(AgentResult.Reached, result)
         assertEquals(listOf("type:1"), tools.calls)
     }
@@ -321,7 +325,7 @@ class MilestoneAgentTest {
         val before = snap(node(0, "home_bar", "Home"), node(1, "field", "", editable), seq = 1L)
         val after = before.copy(seq = 2L, nodes = listOf(node(0, "home_bar", "Home"), node(1, "field", "", editable)))
         val tools = FakeTools(mutableListOf(before, after)).also { it.typeOk = false }
-        val result = DefaultMilestoneAgent(tools).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
+        val result = DefaultMilestoneAgent(tools, variantEnv()).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
         assertEquals(AgentResult.GaveUp("budget"), result)
     }
 
@@ -334,7 +338,7 @@ class MilestoneAgentTest {
             reached = """[{"selector": "@target", "visible": true}]""")
         val s = snap(node(0, "home_bar", "Home"), node(1, "target", "", clickable), seq = 2L)
         val tools = FakeTools(mutableListOf(s, s.copy(seq = 3L), s.copy(seq = 4L)))
-        val result = DefaultMilestoneAgent(tools).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
+        val result = DefaultMilestoneAgent(tools, variantEnv()).reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
         assertTrue(result is AgentResult.GaveUp)
     }
 
@@ -346,7 +350,7 @@ class MilestoneAgentTest {
         val before = snap(node(0, "home_bar", "Home"), node(1, "target", "", clickable), seq = 1L)
         val after = before.copy(seq = 2L, nodes = listOf(node(0, "home_bar", "Home"), node(1, "target", "Done", clickable)))
         val telemetry = FakeTelemetry2()
-        DefaultMilestoneAgent(FakeTools(mutableListOf(before, after)))
+        DefaultMilestoneAgent(FakeTools(mutableListOf(before, after)), variantEnv())
             .reach(milestone(m), m, goal(milestone(m)), AgentRuntime(telemetry = telemetry), turnCtx())
         val names = telemetry.names()
         assertEquals(listOf("AGENT_CALL", "AGENT_SUCCESS"), names)
@@ -390,10 +394,86 @@ class MilestoneAgentTest {
         val m = model(agentAllowed = false, budget = 4)
         val telemetry = FakeTelemetry2()
         val tools = FakeTools(mutableListOf(snap(node(0, "home_bar", "Home"), node(1, "target", "Done", clickable))))
-        val result = DefaultMilestoneAgent(tools)
+        val result = DefaultMilestoneAgent(tools, variantEnv())
             .reach(milestone(m), m, goal(milestone(m)), AgentRuntime(telemetry = telemetry), turnCtx())
         assertEquals(AgentResult.GaveUp("agent_not_allowed"), result)
         assertTrue(!telemetry.names().contains("AGENT_CALL"))
         assertTrue(!telemetry.names().contains("AGENT_SUCCESS"))
+    }
+
+    // ---- 11. OEM variant drives the agent plan and its evidence --------------------------------
+
+    /** Model whose only matching home bar is the `oneplus` variant's `@home_bar` override. */
+    private fun oemVariantModel(): AppModel = AppModelLoader.parse(
+        """
+        {
+          "id": "demo_app",
+          "displayName": "Demo App",
+          "packages": ["com.demo.app"],
+          "selectors": {
+            "home_bar": "id:home_bar",
+            "target": "id:target",
+            "blocked_button": "id:blocked_button"
+          },
+          "variants": [{
+            "key": "oneplus",
+            "oem": "OnePlus",
+            "selectorsOverride": { "home_bar": "id:oneplus_home_bar", "target": "id:oneplus_target" }
+          }],
+          "states": [{ "id": "home", "allOf": [{ "selector": "@home_bar" }] }],
+          "traps": [],
+          "gestureOnly": [],
+          "hazards": {
+            "blocked": ["@blocked_button"], "confirmBefore": [],
+            "irreversible": [], "neverDismiss": [], "requireYesFor": []
+          },
+          "fixtures": ["home"],
+          "flows": [{
+            "id": "do_it",
+            "description": "Do the thing",
+            "slots": [],
+            "steps": [{"id": "tap_target", "op": "tap", "target": "@target"}],
+            "milestones": [{
+              "id": "m_reach", "reached": [{"selector": "@target", "visible": true}],
+              "steps": [], "agentAllowed": true, "agentBudget": 4
+            }],
+            "postconditions": [{ "id": "p", "allOf": [{ "selector": "@target" }], "evidence": "screen" }]
+          }]
+        }
+        """.trimIndent(),
+        "demo_app",
+    )
+
+    @Test
+    fun agentPlanFindsVariantSpecificSelectorWhenEnvMatchesOem() {
+        val m = oemVariantModel()
+        val snap = snap(node(0, "oneplus_home_bar", "Home"), node(1, "oneplus_target", "Done", clickable), seq = 2L)
+        val variant = goal(milestone(m))
+        assertEquals(
+            AgentAction.Tap(snap.nodes.first { it.viewId == "oneplus_target" }, "@target"),
+            AgentPlan(m, milestone(m), variant, variantEnv(oem = "OnePlus")).next(snap),
+        )
+        // A non-matching device keeps the base selectors, which match nothing here.
+        assertTrue(AgentPlan(m, milestone(m), variant, variantEnv(oem = "Pixel")).next(snap) == null)
+    }
+
+    @Test
+    fun agentReachesMilestoneOnlyWithMatchingOemEnv() {
+        val m = oemVariantModel()
+        val before = snap(node(0, "oneplus_home_bar", "Home"), node(1, "oneplus_target", "", clickable), seq = 1L)
+        val after = before.copy(seq = 2L, nodes = listOf(
+            node(0, "oneplus_home_bar", "Home"), node(1, "oneplus_target", "Done", clickable),
+        ))
+        val matched = FakeTools(mutableListOf(before, after))
+        val result = DefaultMilestoneAgent(matched, variantEnv(oem = "OnePlus"))
+            .reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
+        assertEquals(AgentResult.Reached, result)
+        assertEquals(listOf("tap:1"), matched.calls)
+        // Without the matching env the variant override is inert: no target, no action, no evidence.
+        val base = FakeTools(mutableListOf(before, after))
+        val unmatched = DefaultMilestoneAgent(base, variantEnv(oem = "Pixel"))
+            .reach(milestone(m), m, goal(milestone(m)), AgentRuntime(), turnCtx())
+        assertTrue(unmatched is AgentResult.GaveUp)
+        assertTrue(base.calls.isEmpty())
     }
 }

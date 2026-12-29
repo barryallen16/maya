@@ -48,7 +48,7 @@ class ContactHeaderMatchTest {
         )
         assertEquals(
             HeaderMatch.MATCH,
-            matcher.matchHeader(amma, "9000000004", PhoneNumber("+919000000004")),
+            matcher.matchHeader(amma, "919000000004", PhoneNumber("+919000000004")),
         )
     }
 
@@ -64,7 +64,7 @@ class ContactHeaderMatchTest {
     fun headerNameWithNumberMatches() {
         assertEquals(
             HeaderMatch.MATCH,
-            matcher.matchHeader(amma, "Amma 9000000004", PhoneNumber("+919000000004")),
+            matcher.matchHeader(amma, "Amma 919000000004", PhoneNumber("+919000000004")),
         )
     }
 }

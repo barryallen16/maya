@@ -20,7 +20,7 @@ import app.maya.screen.state.VariantEnvironment
 internal class FlowScreen(
     private val snapshot: ScreenSnapshot,
     private val model: AppModel,
-    env: VariantEnvironment = VariantEnvironment(),
+    env: VariantEnvironment,
 ) {
     private val variant: MarkerVariant? = MarkerVariants.choose(snapshot, model.variants.map { it.toMarker() }, env)
     private val selectors: Map<String, String> = MarkerVariants.applySelectors(model.selectors, variant)

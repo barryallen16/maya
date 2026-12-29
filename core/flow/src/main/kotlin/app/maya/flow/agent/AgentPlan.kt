@@ -10,6 +10,7 @@ import app.maya.flow.FlowScreen
 import app.maya.flow.FlowHazards
 import app.maya.flow.HazardVerdict
 import app.maya.screen.snapshot.SnapshotNormaliser
+import app.maya.screen.state.VariantEnvironment
 
 /** One allowed action from the agent's closed set: tap, type, read or launch. */
 internal sealed interface AgentAction {
@@ -29,6 +30,7 @@ internal class AgentPlan(
     private val model: AppModel,
     private val milestone: MilestoneDef,
     private val goal: AgentGoal,
+    private val variantEnv: VariantEnvironment,
 ) {
     private val history: MutableList<String> = mutableListOf()
     private var exhausted: Boolean = false
@@ -38,8 +40,8 @@ internal class AgentPlan(
 
     /** Next allowed action against [snapshot], or null when the plan is exhausted. */
     fun next(snapshot: ScreenSnapshot): AgentAction? {
-        val screen = FlowScreen(snapshot, model)
-        val hazards = FlowHazards(snapshot, model)
+        val screen = FlowScreen(snapshot, model, variantEnv)
+        val hazards = FlowHazards(snapshot, model, screen)
         for (step in steps()) {
             val raw = render(step.target ?: step.row ?: "")
             if (raw.isBlank()) continue

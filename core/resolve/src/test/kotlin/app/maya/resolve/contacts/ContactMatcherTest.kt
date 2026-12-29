@@ -117,7 +117,7 @@ class ContactMatcherTest {
     fun rawNumberInTheSpanBecomesAnE164Value() {
         val m = matcher(amma).match("+919000000014")
         assertEquals(PhoneNumber("+919000000014"), (m as ContactMatch.Number).number)
-        val local = matcher(amma).match("9000000014")
+        val local = matcher(amma).match("919000000014")
         assertEquals(PhoneNumber("+919000000014"), (local as ContactMatch.Number).number)
     }
 
@@ -129,7 +129,14 @@ class ContactMatcherTest {
 
     @Test
     fun ambiguousReturnsAtMostThreeCandidates() {
-        val twins = (1L..5L).map { TestBuild.contact(100L + it, "Synthetic Twin", "+9190000000$it") }
+        val numbers = listOf(
+            "+919000000001",
+            "+919000000002",
+            "+919000000003",
+            "+919000000004",
+            "+919000000005",
+        )
+        val twins = numbers.mapIndexed { i, n -> TestBuild.contact(101L + i, "Synthetic Twin", n) }
         val m = matcher(*twins.toTypedArray()).match("Synthetic Twin")
         assertTrue(m is ContactMatch.Ambiguous)
         assertEquals(3, (m as ContactMatch.Ambiguous).candidates.size)

@@ -24,6 +24,7 @@ import app.maya.flow.FlowScreen
 import app.maya.flow.HazardVerdict
 import app.maya.flow.MilestoneAgent
 import app.maya.flow.stateSpecs
+import app.maya.screen.state.VariantEnvironment
 import app.maya.telemetry.FlowTelemetryEvent
 
 /** Result of one gated action: performed, refused by the hazard gate, or refused by the device. */
@@ -33,9 +34,13 @@ private enum class StepResult { DONE, HAZARD, DEVICE }
  * SCR6 milestone agent. Base design §5.3: callable only inside a declared `agentAllowed` milestone,
  * for at most [MilestoneDef.agentBudget] tool calls from the closed set tap/type/read/launch. The
  * FR-10/11 hazard gate applies exactly as in FlowRunner. The milestone is accepted only when its
- * `reached` predicate holds on a fresh snapshot captured after the last action.
+ * `reached` predicate holds on a fresh snapshot captured after the last action. [variantEnv] selects
+ * the OEM/version variant for every screen this agent evaluates.
  */
-class DefaultMilestoneAgent(private val tools: AgentTools? = null) : MilestoneAgent {
+class DefaultMilestoneAgent(
+    private val tools: AgentTools? = null,
+    private val variantEnv: VariantEnvironment,
+) : MilestoneAgent {
     override fun reach(
         m: MilestoneDef,
         model: AppModel,
@@ -48,11 +53,11 @@ class DefaultMilestoneAgent(private val tools: AgentTools? = null) : MilestoneAg
         emit(rt, model, m, flowId, ctx, KIND_CALL)
 
         val port = tools ?: RuntimeAgentTools(rt)
-        val plan = AgentPlan(model, m, goal)
+        val plan = AgentPlan(model, m, goal, variantEnv)
         val budget = m.agentBudget.coerceIn(MIN_BUDGET, MAX_BUDGET)
         var fresh = port.snapshot(ctx)
         var baseline = fresh.seq - 1L
-        if (AgentEvidence.reachedForMilestone(m, fresh, model, baseline)) {
+        if (AgentEvidence.reachedForMilestone(m, fresh, model, baseline, variantEnv)) {
             return succeed(rt, model, m, flowId, ctx)
         }
         var remaining = budget
@@ -65,7 +70,7 @@ class DefaultMilestoneAgent(private val tools: AgentTools? = null) : MilestoneAg
             if (outcome == StepResult.DEVICE) continue
             baseline = fresh.seq
             fresh = port.snapshot(ctx)
-            if (AgentEvidence.reachedForMilestone(m, fresh, model, baseline)) {
+            if (AgentEvidence.reachedForMilestone(m, fresh, model, baseline, variantEnv)) {
                 return succeed(rt, model, m, flowId, ctx)
             }
         }
@@ -113,14 +118,14 @@ class DefaultMilestoneAgent(private val tools: AgentTools? = null) : MilestoneAg
         model: AppModel,
         rt: FlowRuntime,
         ctx: TurnCtx,
-    ): Node? = when (FlowHazards(basis, model).verdictFor(node)) {
+    ): Node? = when (FlowHazards(basis, model, FlowScreen(basis, model, variantEnv)).verdictFor(node)) {
         HazardVerdict.BLOCKED -> null
         HazardVerdict.CONFIRM, HazardVerdict.CONFIRM_YES -> if (confirm(basis, model, rt, ctx)) node else null
         HazardVerdict.SAFE -> node
     }
 
     private fun confirm(basis: ScreenSnapshot, model: AppModel, rt: FlowRuntime, ctx: TurnCtx): Boolean {
-        val state = FlowScreen(basis, model).stateId()
+        val state = FlowScreen(basis, model, variantEnv).stateId()
         val spec = ConfirmSpec(
             line = LineSpec(PhraseId(CONFIRM_AGENT), mapOf("State" to app.maya.contracts.LineArg.Name(state ?: UNKNOWN_STATE))),
             card = ConfirmCard(model.displayName, null, null, null, emptyList(), null, null),
@@ -149,7 +154,7 @@ class DefaultMilestoneAgent(private val tools: AgentTools? = null) : MilestoneAg
     }
 
     private fun emit(rt: FlowRuntime, model: AppModel, m: MilestoneDef, flowId: FlowId, ctx: TurnCtx, kind: String) {
-        val state = FlowScreen(rt.screen.snapshot(ctx), model).stateId() ?: UNKNOWN_STATE
+        val state = FlowScreen(rt.screen.snapshot(ctx), model, variantEnv).stateId() ?: UNKNOWN_STATE
         rt.telemetry.emit(
             FlowTelemetryEvent.forName(
                 kind,

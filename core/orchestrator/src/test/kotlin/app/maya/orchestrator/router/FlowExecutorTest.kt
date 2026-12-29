@@ -40,6 +40,7 @@ import app.maya.orchestrator.FakeClock
 import app.maya.orchestrator.RecordingTelemetry
 import app.maya.orchestrator.TestPrefs
 import app.maya.screen.state.FingerprintHasher
+import app.maya.screen.state.VariantEnvironment
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -105,6 +106,7 @@ class FlowExecutorTest {
         },
         telemetry = RecordingTelemetry(),
         prefs = TestPrefs(),
+        variantEnv = VariantEnvironment(),
         runner = app.maya.flow.DefaultFlowRunner(
             currentEpoch = { it.epoch },
             variantEnv = app.maya.screen.state.VariantEnvironment(),
