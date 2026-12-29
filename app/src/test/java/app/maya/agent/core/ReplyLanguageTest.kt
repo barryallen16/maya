@@ -108,12 +108,15 @@ class ReplyLanguageTest {
     }
 
     @Test
-    fun rejectsUnexpectedOdiaInAutoModeButAllowsWhenPinned() {
+    fun allowsAllSupportedLanguagesInAutoMode() {
         val odiaText = "ଆଣିଦେବି ନା notification"
-        assertTrue(ReplyLanguages.isUnexpectedAutoLanguage(odiaText, "or-IN"))
-        assertEquals(ReplyLanguages.TAMIL, ReplyLanguages.resolve(ReplyLanguages.AUTO, odiaText, "or-IN", ReplyLanguages.TAMIL, ReplyLanguages.DEFAULT_AUTO_LANGUAGES))
-        assertEquals(ReplyLanguages.ODIA, ReplyLanguages.resolve("od-IN", odiaText, "or-IN", ReplyLanguages.TAMIL, ReplyLanguages.DEFAULT_AUTO_LANGUAGES))
+        assertFalse(ReplyLanguages.isUnexpectedAutoLanguage(odiaText, "or-IN"))
+        assertEquals(ReplyLanguages.ODIA, ReplyLanguages.resolve(ReplyLanguages.AUTO, odiaText, "or-IN", ReplyLanguages.TAMIL, ReplyLanguages.DEFAULT_AUTO_LANGUAGES))
+        assertFalse(ReplyLanguages.isUnexpectedAutoLanguage("ನಾನು ಡ್ರಾಪ್ ಮಾಡ್ತೀನಿ", "kn-IN"))
+        assertFalse(ReplyLanguages.isUnexpectedAutoLanguage("మెట్రో టికెట్ బుక్ చేయి", "te-IN"))
         assertFalse(ReplyLanguages.isUnexpectedAutoLanguage("YouTube music open pannu", "en-IN"))
         assertFalse(ReplyLanguages.isUnexpectedAutoLanguage("வணக்கம்", "ta-IN"))
+        val subset = setOf(ReplyLanguages.TAMIL, ReplyLanguages.ENGLISH, ReplyLanguages.HINDI)
+        assertTrue(ReplyLanguages.isUnexpectedAutoLanguage(odiaText, "or-IN", subset))
     }
 }
