@@ -625,7 +625,17 @@ class AgentLoop(
         if (resolved is Action.Tap) {
             val snap = tree.findById(resolved.elementId)
             if (snap?.editable == true) {
-                resolved = promoteTapOnEditable(raw, resolved, snap)
+                val promoted = promoteTapOnEditable(raw, resolved, snap)
+                resolved = if (promoted === resolved && tree.packageName == GOOGLE_TASKS_PACKAGE &&
+                    snap.viewId?.endsWith(":id/add_task_title") == true &&
+                    history.any { it.startsWith("Type(${resolved.elementId})") }
+                ) {
+                    tree.nodes.firstOrNull {
+                        it.viewId?.endsWith(":id/add_task_done") == true && it.clickable && it.enabled
+                    }?.let { Action.Tap(it.id) } ?: promoted
+                } else {
+                    promoted
+                }
             } else if (snap?.viewId?.endsWith(":id/search_query") == true &&
                 tree.nodes.size >= 10 &&
                 history.isNotEmpty()

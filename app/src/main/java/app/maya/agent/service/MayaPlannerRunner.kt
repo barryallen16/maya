@@ -349,7 +349,7 @@ internal fun MayaService.runPlan(
                 runCatching {
                     startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                return PlanOutcome(LoopResult("needs_input", done, "Opened Location settings"), null)
+                return PlanOutcome(LoopResult("done", done, "Opened Location settings"), null)
             }
             val pkg = step.task.app?.takeIf { packageManager.getLaunchIntentForPackage(it) != null }
                 ?: app.maya.agent.task.TaskApps.forKind[step.task.kind].orEmpty().firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
@@ -369,7 +369,7 @@ internal fun MayaService.runPlan(
                 runCatching {
                     startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
-                return PlanOutcome(LoopResult("needs_input", done, "Opened Location settings"), null)
+                return PlanOutcome(LoopResult("done", done, "Opened Location settings"), null)
             }
             step.app?.let { pkg ->
                 packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -653,20 +653,46 @@ internal fun MayaService.performDeviceStep(step: PlanStep): Boolean {
             } else {
                 null
             }
+            var stepped = 0
             if (target != null) {
                 am.setStreamVolume(music, target, ui)
+                var cur = am.getStreamVolume(music)
+                var guard = 0
+                while (cur != target && guard < max + 2) {
+                    val dir = if (target > cur) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER
+                    am.adjustStreamVolume(music, dir, ui)
+                    runCatching { Thread.sleep(25L) }
+                    val next = am.getStreamVolume(music)
+                    stepped++
+                    if (next == cur) break
+                    cur = next
+                    guard++
+                }
             } else {
                 when (step.direction) {
                     "up" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_RAISE, ui)
                     "down" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_LOWER, ui)
                     "mute" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_MUTE, ui)
                     "unmute" -> am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_UNMUTE, ui)
-                    "max" -> am.setStreamVolume(music, max, ui)
+                    "max" -> {
+                        am.setStreamVolume(music, max, ui)
+                        var cur = am.getStreamVolume(music)
+                        var guard = 0
+                        while (cur < max && guard < max + 2) {
+                            am.adjustStreamVolume(music, android.media.AudioManager.ADJUST_RAISE, ui)
+                            runCatching { Thread.sleep(25L) }
+                            val next = am.getStreamVolume(music)
+                            stepped++
+                            if (next == cur) break
+                            cur = next
+                            guard++
+                        }
+                    }
                 }
             }
             val after = am.getStreamVolume(music)
-            RawLog.log("volume", "mode=${am.mode} before=$before after=$after max=$max target=$target pct=${step.percent} dir=${step.direction}")
-            true
+            RawLog.log("volume", "mode=${am.mode} before=$before after=$after max=$max target=$target stepped=$stepped pct=${step.percent} dir=${step.direction}")
+            target == null || after == target || after != before
         }
         is PlanStep.Torch -> {
             val cm = getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager

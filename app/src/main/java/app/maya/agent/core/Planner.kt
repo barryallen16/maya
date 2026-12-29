@@ -539,6 +539,30 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                     (s is PlanStep.UiTask && s.goal.contains("volume", ignoreCase = true))
             }
         }
+        if (transcript != null && MUSIC_QUEUE_INTENT.containsMatchIn(transcript) && !SOCIAL_MSG_MENTION.containsMatchIn(transcript)) {
+            val musicFallback = when {
+                foregroundPackage in PostTapRules.MUSIC_PACKAGES -> foregroundPackage
+                DeepLinks.YOUTUBE_MUSIC_MORPHE in appPackages -> DeepLinks.YOUTUBE_MUSIC_MORPHE
+                DeepLinks.YOUTUBE_MUSIC in appPackages -> DeepLinks.YOUTUBE_MUSIC
+                else -> null
+            }
+            if (musicFallback != null) {
+                for (i in steps.indices) {
+                    when (val s = steps[i]) {
+                        is PlanStep.OpenApp -> if (s.packageName in WRONG_MUSIC_APPS) steps[i] = PlanStep.OpenApp(musicFallback)
+                        is PlanStep.AppLink -> if (s.packageName in WRONG_MUSIC_APPS) {
+                            steps[i] = if (s.action == LinkAction.SEARCH && DeepLinks.supports(musicFallback, LinkAction.SEARCH)) {
+                                s.copy(packageName = musicFallback)
+                            } else {
+                                PlanStep.UiTask(DeepLinks.fallbackGoal(s.action, s.query), musicFallback, null)
+                            }
+                        }
+                        is PlanStep.UiTask -> if (s.app != null && s.app in WRONG_MUSIC_APPS) steps[i] = s.copy(app = musicFallback)
+                        else -> {}
+                    }
+                }
+            }
+        }
         if (foregroundPackage in PostTapRules.MUSIC_PACKAGES) {
             val combined = listOfNotNull(transcript, english).joinToString(" ")
             for (i in steps.indices) {
@@ -708,6 +732,9 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             TASK_OBLIGATION_VERB.containsMatchIn(combined)
     }
 
+    private val MUSIC_QUEUE_INTENT = Regex("\\b(queue|play next|add to queue|song|songs|music|track)\\b", RegexOption.IGNORE_CASE)
+    private val SOCIAL_MSG_MENTION = Regex("\\b(telegram|whatsapp|instagram|insta)\\b", RegexOption.IGNORE_CASE)
+    private val WRONG_MUSIC_APPS = setOf(DeepLinks.TELEGRAM, "com.whatsapp", "com.whatsapp.w4b", DeepLinks.INSTAGRAM)
     private val SPOTIFY_MENTION = Regex("\\bspotify\\b", RegexOption.IGNORE_CASE)
     private val YOUTUBE_MUSIC_MENTION = Regex("\\b(?:youtube\\s*music|yt\\s*music|ytmusic|ytm|youtube)\\b", RegexOption.IGNORE_CASE)
 
@@ -742,7 +769,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
     )
     private val PREMATURE_PAST_SAY = Regex(
         "\\b(?:done|opened|sent|added|created|booked|played|turned\\s+(?:on|off)|switched\\s+(?:on|off)|enabled|disabled|saved|ordered|replied|liked|subscribed|placed|completed|finished)\\b" +
-            "|(?:பண்ணிட்டேன்|வச்சிட்டேன்|அனுப்பிட்டேன்|சேத்துட்டேன்|முடிஞ்சது|முடிச்சிட்டேன்)",
+            "|(?:பண்ணிட்டேன்|வச்சிட்டேன்|அனுப்பிட்டேன்|சேத்துட்டேன்|சேர்த்துட்டேன்|முடிஞ்சது|முடிச்சிட்டேன்)",
         RegexOption.IGNORE_CASE,
     )
 

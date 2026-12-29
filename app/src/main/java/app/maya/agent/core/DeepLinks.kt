@@ -110,6 +110,7 @@ object DeepLinks {
     private val EQUIVALENT_PACKAGES: Map<String, List<String>> = mapOf(
         YOUTUBE_MUSIC to listOf(YOUTUBE_MUSIC_MORPHE),
         YOUTUBE_MUSIC_MORPHE to listOf(YOUTUBE_MUSIC),
+        "org.youtube.music" to listOf(YOUTUBE_MUSIC_MORPHE, YOUTUBE_MUSIC),
         YOUTUBE to listOf(YOUTUBE_MORPHE),
         YOUTUBE_MORPHE to listOf(YOUTUBE),
     )
