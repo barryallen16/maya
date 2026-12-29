@@ -515,6 +515,30 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 }
             }
         }
+        if (transcript != null && RECURRING_REMINDER_CUE.containsMatchIn(transcript) && DeepLinks.GOOGLE_TASKS in appPackages) {
+            val clean = transcript.trim().take(160)
+            return Plan(
+                say = say.ifBlank { "" },
+                steps = listOf(
+                    PlanStep.OpenApp(DeepLinks.GOOGLE_TASKS),
+                    PlanStep.UiTask(
+                        goal = "create a daily repeating reminder task in Google Tasks for: $clean",
+                        app = DeepLinks.GOOGLE_TASKS,
+                        hint = "tap #tasks_fab, type a short title, tap Add date/time, set Repeat to Daily, then tap Save",
+                    ),
+                ),
+            )
+        }
+        val declineText = listOfNotNull(transcript, say.takeIf { it.isNotBlank() }).joinToString(" ")
+        if (RIDE_DECLINE_CUE.containsMatchIn(declineText)) {
+            steps.removeAll { it is PlanStep.AppTask && it.task.kind == app.maya.agent.task.TaskKind.RIDE }
+            if (steps.all { it is PlanStep.Ask } && say.isNotBlank()) {
+                return Plan(say = say, steps = listOf(PlanStep.Say(say)))
+            }
+            if (steps.isEmpty() && say.isNotBlank()) {
+                return Plan(say = say, steps = listOf(PlanStep.Say(say)))
+            }
+        }
         if (transcript != null && MESSAGE_VERB.containsMatchIn(transcript) && !isCheckMessageQuery(transcript) &&
             !isPollCreateRequest(transcript) &&
             steps.none { it is PlanStep.WhatsAppMessage || it is PlanStep.ReplyMessage || it is PlanStep.Ask } &&
@@ -823,6 +847,15 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         RegexOption.IGNORE_CASE,
     )
     private val REEL_WORD = Regex("\\breels?\\b|ரீல்ஸ்?", RegexOption.IGNORE_CASE)
+    private val RECURRING_REMINDER_CUE = Regex(
+        "\\b(repeating\\s+reminder|daily\\s+reminder|repeat\\s+daily|every\\s+day\\s+reminder|remind\\s+me\\s+daily)\\b|रोज़.*रिमाइंडर|हर\\s+रोज़.*रिमाइंडर|தினமும்.*reminder|தினமும்.*நினைவூட்டு|ಪ್ರತಿದಿನ.*ರಿಮೈಂಡರ್",
+        RegexOption.IGNORE_CASE,
+    )
+    private val RIDE_DECLINE_CUE = Regex(
+        "\\b(why\\s+book|don'?t\\s+book|no\\s+need\\s+to\\s+book|i'?ll\\s+drop|i\\s+will\\s+drop|won'?t\\s+book|not\\s+booking)\\b|book\\s*ಮಾಡಲ್ಲ|ಡ್ರಾಪ್\\s*ಮಾಡ್ತೀನಿ|ಬಿಟ್ಬಿಡ್ತೀನಿ|book\\s*பண்ண\\s*வேண்டாம்|நானே\\s*விடுறேன்",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val GROCERY_ITEM_WORD = Regex(
         "\\b(instamart|washing powder|detergent|soap|soaps|toothpaste|shampoo|diaper|tissue|toilet paper|dishwash|handwash|floor cleaner|garbage bag)\\b|இன்ஸ்டாமார்ட்|சோப்பு|வாஷிங் பவுடர்",
         RegexOption.IGNORE_CASE,

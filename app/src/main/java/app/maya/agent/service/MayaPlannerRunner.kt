@@ -543,6 +543,10 @@ internal fun MayaService.runPlan(
         }
         // Give the screen a moment when a later step depends on what this one opened.
         if (step is PlanStep.YouTubeSearch || step is PlanStep.OpenApp || step is PlanStep.WebSearch) Thread.sleep(PLAN_SETTLE_MS)
+        if (step is PlanStep.WebSearch && !spokenAlready && plan.say.isBlank()) {
+            speakBlocking(apiKey, "Searching for ${step.query}.")
+            spokenAlready = true
+        }
         // A settings screen followed by a screen task: the agent must start on that screen, not
         // on whatever was in front a moment before.
         if (step is PlanStep.SettingsPanel && index < plan.steps.lastIndex) waitForPackage(SETTINGS_PKG, LINK_FOREGROUND_MS)

@@ -58,7 +58,12 @@ internal class RideFlow(private val r: TaskRunner, private val pkg: String) {
             if (setPickupIfNeeded(tree)) tree = r.waitFor(SUGGEST_MS) { searchField(it) != null || readChoices(it).isNotEmpty() } ?: r.capture()
             if (readChoices(tree).isNotEmpty()) return null
         }
-        val field = searchField(tree) ?: return null
+        val field = searchField(tree) ?: run {
+            val nonEditableDrop = ScreenQuery.byId(tree, *DROP_IDS) ?: return null
+            r.tap(nonEditableDrop)
+            val focused = r.waitFor(SUGGEST_MS) { t -> searchField(t) != null || ScreenQuery.firstEditable(t) != null } ?: return null
+            searchField(focused) ?: ScreenQuery.firstEditable(focused) ?: return null
+        }
         if (!dropTyped || ScreenQuery.matchScore(field.label, place) < 0.5) {
             r.type(field, place)
             dropTyped = true

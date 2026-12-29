@@ -43,6 +43,30 @@ class PlannerTest {
     }
 
     @Test
+    fun routesRecurringReminderToGoogleTasksAndStripsDeclinedRide() {
+        val withTasks = apps + DeepLinks.GOOGLE_TASKS + DeepLinks.RAPIDO
+        val remRaw = """{"say":"ठीक है","steps":[{"tool":"set_alarm","hour":8,"minute":0},{"tool":"call_number","number":"2"}]}"""
+        val remPlan = Planner.parse(
+            remRaw,
+            contactNames = listOf("Amma", "Appa"),
+            appPackages = withTasks,
+            transcript = "रोज़ सुबह मुझे कॉल करने का रिमाइंडर लगा दो",
+        )!!
+        assertTrue(remPlan.steps.any { it is PlanStep.UiTask && it.app == DeepLinks.GOOGLE_TASKS })
+        assertTrue(remPlan.steps.none { it is PlanStep.SetAlarm || it is PlanStep.CallNumber })
+
+        val declineRaw = """{"say":"ಸರಿ, Rapido book ಮಾಡಲ್ಲ.","steps":[{"tool":"book_ride","app":"com.rapido.passenger","to":null}]}"""
+        val declinePlan = Planner.parse(
+            declineRaw,
+            contactNames = emptyList(),
+            appPackages = withTasks,
+            transcript = "ಯಾಕೆ Rapido ಬುಕ್ ಮಾಡ್ತೀಯಾ, ನಾನೇ ಕಾರ್‌ನಲ್ಲಿ ಡ್ರಾಪ್ ಮಾಡ್ತೀನಿ",
+        )!!
+        assertTrue(declinePlan.steps.none { it is PlanStep.AppTask })
+        assertEquals(listOf(PlanStep.Say("ಸರಿ, Rapido book ಮಾಡಲ್ಲ.")), declinePlan.steps)
+    }
+
+    @Test
     fun returnsNullWhenNothingUsable() {
         assertNull(Planner.parse("I cannot help with that", 0, apps))
         assertNull(Planner.parse("""{"say":"x","steps":[{"tool":"fly"}]}""", 0, apps))
