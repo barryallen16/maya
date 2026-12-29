@@ -8,6 +8,8 @@ It is built first for people who cannot use their hands: every step, including c
 `v0.3.5` · `Android 11+ (API 30) arm64-v8a` · `MIT`
 
 Built for the Sarvam Year-End Hackathon (Resolution 05: Stop Procrastinating).
+Live page and interactive sandbox: [barryallen16.github.io/maya](https://barryallen16.github.io/maya/) (no login or test account needed; the Android APK uses your own Sarvam API key from `indus.sarvam.ai`).
+Latest APK: [v0.3.5](https://github.com/barryallen16/maya/releases/tag/v0.3.5).
 Watch the [30-second unedited demo](https://drive.google.com/file/d/1B5bzqSXABnp9QdhZg3M-VFNQxoq3UFRv/view?usp=sharing) or the [launch post on X](https://x.com/jayadithyx16/status/2136883494475468970).
 See [VISION.md](VISION.md) for scope and safety boundaries.
 
