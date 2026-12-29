@@ -345,16 +345,22 @@ class MainActivity : Activity() {
         val middleScroll = ScrollView(this).apply {
             isFillViewport = true
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            clipChildren = false
+            clipToPadding = false
             layoutParams = LinearLayout.LayoutParams(maxW, 0, 1f)
         }
         val middle = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(MayaTokens.SPACE_4), 0, dp(MayaTokens.SPACE_4))
+            clipChildren = false
+            clipToPadding = false
+            setPadding(0, dp(MayaTokens.SPACE_6), 0, dp(MayaTokens.SPACE_4))
         }
 
         val borderless = prefs.getBoolean(KEY_MASCOT_BORDERLESS, false)
         mascotWrap = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(colorSurface)
@@ -1090,10 +1096,10 @@ class MainActivity : Activity() {
         val targetMascot = dp(if (showTimeline) 96 else 164)
         if (mascotWrap.layoutParams.width != targetMascot) {
             mascotWrap.layoutParams = LinearLayout.LayoutParams(targetMascot, targetMascot).apply {
-                topMargin = dp(MayaTokens.SPACE_2)
+                topMargin = dp(MayaTokens.SPACE_4)
                 bottomMargin = dp(MayaTokens.SPACE_4)
             }
-            mascotImg.layoutParams = FrameLayout.LayoutParams(targetMascot - dp(20), targetMascot - dp(20), Gravity.CENTER)
+            mascotImg.layoutParams = FrameLayout.LayoutParams(targetMascot - dp(12), targetMascot - dp(12), Gravity.CENTER)
         }
         if (showTimeline) {
             renderSetupTimeline(hasKey, hasA11y, hasMic, contactsStatus, hasMessages, hasNotif, hasExact, hasBattery)
