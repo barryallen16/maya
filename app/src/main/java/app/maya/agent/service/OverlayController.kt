@@ -81,6 +81,7 @@ class OverlayController(private val service: AccessibilityService) {
 
     @Volatile
     private var mascotView: ImageView? = null
+    private var mascotHost: android.widget.FrameLayout? = null
     private var mascotAnimator: MascotAnimator? = null
 
     @Volatile
@@ -140,7 +141,7 @@ class OverlayController(private val service: AccessibilityService) {
         if (!hidden && gestureHideCount.get() > 0) return
         val apply = {
             val vis = if (gestureHideCount.get() > 0) View.INVISIBLE else View.VISIBLE
-            mascotView?.visibility = vis
+            (mascotHost ?: mascotView)?.visibility = vis
             confirmView?.visibility = vis
             traceView?.visibility = vis
         }
@@ -398,26 +399,33 @@ class OverlayController(private val service: AccessibilityService) {
                 return@post
             }
             val sizePx = dp(MayaTokens.MASCOT_SIZE)
+            val padPx = dp(12)
+            val host = android.widget.FrameLayout(service).apply {
+                clipChildren = false
+                clipToPadding = false
+            }
             val view = ImageView(service).apply {
                 setImageResource(currentMood.res(borderless))
                 scaleType = ImageView.ScaleType.FIT_CENTER
                 contentDescription = "Maya assistant"
+                layoutParams = android.widget.FrameLayout.LayoutParams(sizePx, sizePx, Gravity.CENTER)
             }
+            host.addView(view)
             val metrics = windowManager.currentWindowMetrics
             val safeInsets = metrics.windowInsets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout(),
             )
             val params = WindowManager.LayoutParams(
-                sizePx,
-                sizePx,
+                sizePx + padPx * 2,
+                sizePx + padPx * 2,
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.TOP or Gravity.END
-                x = dp(MayaTokens.SPACE_4)
-                y = safeInsets.top + dp(160)
+                x = (dp(MayaTokens.SPACE_4) - padPx).coerceAtLeast(0)
+                y = (safeInsets.top + dp(160) - padPx).coerceAtLeast(safeInsets.top)
             }
             val touchSlop = ViewConfiguration.get(service).scaledTouchSlop
             var downX = 0f
@@ -448,7 +456,7 @@ class OverlayController(private val service: AccessibilityService) {
                         if (dragged) {
                             params.x = (startX - dx.toInt()).coerceAtLeast(0)
                             params.y = (startY + dy.toInt()).coerceAtLeast(safeInsets.top)
-                            runCatching { windowManager.updateViewLayout(view, params) }
+                            runCatching { windowManager.updateViewLayout(host, params) }
                         }
                         true
                     }
@@ -466,7 +474,8 @@ class OverlayController(private val service: AccessibilityService) {
                 }
             }
             runCatching {
-                windowManager.addView(view, params)
+                windowManager.addView(host, params)
+                mascotHost = host
                 mascotView = view
                 mascotAnimator = MascotAnimator(service, view) { reducedMotion() }.apply {
                     this.borderless = this@OverlayController.borderless
@@ -719,8 +728,9 @@ class OverlayController(private val service: AccessibilityService) {
             removeTraceView()
             mascotAnimator?.stop()
             mascotAnimator = null
-            mascotView?.let { view ->
+            (mascotHost ?: mascotView)?.let { view ->
                 runCatching { windowManager.removeView(view) }
+                mascotHost = null
                 mascotView = null
             }
         }
