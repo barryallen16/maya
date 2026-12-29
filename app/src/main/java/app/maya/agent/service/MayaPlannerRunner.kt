@@ -340,10 +340,20 @@ internal fun MayaService.runPlan(
         }
         if (step is PlanStep.AppTask) {
             verify("app_task", "kind" to step.task.kind.wire, "app" to step.task.app)
+            if (step.task.kind == app.maya.agent.task.TaskKind.RIDE && !isLocationEnabled()) {
+                RawLog.log("location", "disabled_auto_open_settings")
+                speakBlocking(apiKey, "Location off-ல இருக்கு. Settings open பண்றேன்.", localize = false)
+                runCatching {
+                    startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                return PlanOutcome(LoopResult("needs_input", done, "Opened Location settings"), null)
+            }
             val pkg = step.task.app?.takeIf { packageManager.getLaunchIntentForPackage(it) != null }
                 ?: app.maya.agent.task.TaskApps.forKind[step.task.kind].orEmpty().firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
-            pkg?.let { p -> packageManager.getLaunchIntentForPackage(p)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-            if (pkg != null) Thread.sleep(PLAN_SETTLE_MS)
+            if (pkg != null && exec.currentPackageName() != pkg) {
+                packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                Thread.sleep(PLAN_SETTLE_MS)
+            }
             return PlanOutcome(null, "app task", appTask = step.task)
         }
         if (step is PlanStep.UiTask) {
@@ -382,6 +392,17 @@ internal fun MayaService.runPlan(
                 Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://api.whatsapp.com/send?phone=$number"))
                     .setPackage(WHATSAPP_PKG).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
+            val callDeadline = System.currentTimeMillis() + LINK_FOREGROUND_MS
+            while (System.currentTimeMillis() < callDeadline && !stopped.get()) {
+                Thread.sleep(150L)
+                val root = rootInActiveWindow ?: continue
+                val pkg = root.packageName?.toString().orEmpty()
+                if (pkg == "android") {
+                    if (pickExactWhatsAppFromChooser(root)) Thread.sleep(300L)
+                    continue
+                }
+                if (pkg == WHATSAPP_PKG) break
+            }
             Thread.sleep(PLAN_SETTLE_MS)
             rememberPerson(c.name)
             callPreApproved = true

@@ -153,4 +153,84 @@ class RideFlowTest {
         assertEquals("failed", result.status)
         assertTrue(result.summary, result.summary.contains("isn't installed"))
     }
+
+    @Test fun gmsLocationDialogIsDismissedBeforeReopeningRideApp() {
+        val tapped = mutableListOf<Int>()
+        var opened = 0
+        var stage = 0
+        val runtime = object : AgentRuntime {
+            override fun captureTree(): ScreenTree = when (stage) {
+                0 -> ScreenTree(
+                    "com.google.android.gms",
+                    listOf(
+                        ScreenNode(1, "com.google.android.gms", "To continue, turn on device location accuracy", "TextView", null, Bounds(0, 100, 1000, 200), false, false, false),
+                        ScreenNode(2, "com.google.android.gms", "Turn on", "Button", null, Bounds(500, 300, 900, 380), true, false, false),
+                    ),
+                )
+                else -> ScreenTree(
+                    TaskApps.RAPIDO,
+                    listOf(
+                        ScreenNode(10, TaskApps.RAPIDO, "Bike · ₹45 · 3 mins", "View", null, Bounds(0, 500, 1000, 600), true, false, false),
+                    ),
+                )
+            }
+
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                when (action) {
+                    is Action.Tap -> {
+                        tapped += action.elementId
+                        if (action.elementId == 2) stage = 1
+                    }
+                    is Action.Open -> opened++
+                    else -> Unit
+                }
+                return true
+            }
+
+            override fun askModel(systemPrompt: String, userPrompt: String) = "0"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = null
+            override fun confirm(prompt: String): Boolean = false
+            override fun isStopped(): Boolean = false
+        }
+        val result = TaskRunner(runtime, AppTask(TaskKind.RIDE, TaskApps.RAPIDO, mapOf("to" to "CMBT", "only_fares" to "true")), "en", installed = { it == TaskApps.RAPIDO }).run()
+        assertEquals("done", result.status)
+        assertEquals(listOf(2), tapped)
+        assertEquals(0, opened)
+    }
+
+    @Test fun dismissBlockersNeverTapsCancelOrPaymentSheet() {
+        val tapped = mutableListOf<Int>()
+        val runtime = object : AgentRuntime {
+            override fun captureTree() = ScreenTree(TaskApps.RAPIDO, emptyList())
+            override fun execute(action: Action, snapshot: ScreenNode?): Boolean {
+                if (action is Action.Tap) tapped += action.elementId
+                return true
+            }
+            override fun askModel(systemPrompt: String, userPrompt: String) = "0"
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = null
+            override fun confirm(prompt: String): Boolean = false
+            override fun isStopped(): Boolean = false
+        }
+        val runner = TaskRunner(runtime, AppTask(TaskKind.RIDE, TaskApps.RAPIDO, mapOf("to" to "CMBT")), "en", installed = { true })
+        val cancelTree = ScreenTree(
+            "com.android.permissioncontroller",
+            listOf(
+                ScreenNode(1, "com.android.permissioncontroller", "Cancel", "Button", "com.android.permissioncontroller:id/dismissButton", Bounds(0, 500, 500, 600), true, false, false),
+            ),
+        )
+        assertFalse(runner.dismissBlockers(cancelTree, listOf("dismissButton")))
+        val paymentTree = ScreenTree(
+            TaskApps.RAPIDO,
+            listOf(
+                ScreenNode(1, TaskApps.RAPIDO, "Pay ₹120", "TextView", null, Bounds(0, 100, 1000, 200), false, false, false),
+                ScreenNode(2, TaskApps.RAPIDO, "Google Pay", "TextView", null, Bounds(0, 300, 1000, 400), true, false, false),
+                ScreenNode(3, TaskApps.RAPIDO, "PhonePe", "TextView", null, Bounds(0, 400, 1000, 500), true, false, false),
+                ScreenNode(4, TaskApps.RAPIDO, "Close", "Button", null, Bounds(900, 50, 990, 120), true, false, false),
+            ),
+        )
+        assertFalse(runner.dismissBlockers(paymentTree, listOf("dismissButton")))
+        assertTrue(tapped.isEmpty())
+    }
 }

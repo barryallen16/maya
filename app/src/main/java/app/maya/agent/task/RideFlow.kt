@@ -26,6 +26,7 @@ internal class RideFlow(private val r: TaskRunner, private val pkg: String) {
             if (r.stopped()) return LoopResult("stopped", r.steps, "Stopped")
             val tree = r.capture()
             if (tree.packageName != pkg) {
+                if (tree.packageName in SYSTEM_DIALOG_PKGS && r.dismissBlockers(tree, DISMISS_IDS)) return@repeat
                 if (!r.open(pkg) || r.waitFor(OPEN_MS) { it.packageName == pkg } == null) return stuck("open")
                 return@repeat
             }
@@ -272,6 +273,10 @@ internal class RideFlow(private val r: TaskRunner, private val pkg: String) {
         private val BOOK_IDS = arrayOf("fe_book_now_btn", "book_button")
         private val PAYMENT_IDS = arrayOf("payment_mode", "payment_method")
         private val DISMISS_IDS = listOf("dismissButton")
+        private val SYSTEM_DIALOG_PKGS = setOf(
+            "com.google.android.gms",
+            "com.android.permissioncontroller",
+        )
 
         private val ENTRY = Regex("(?i)where (are you going|do you want to go|to)\\??|enter destination|search destination")
         private val DROP_HINT = Regex("(?i)destination|drop|where to|search")

@@ -110,6 +110,7 @@ class TaskRunner(
             ?: tree.nodes.firstOrNull { it.clickable && it.enabled && DISMISS.matches(it.label.trim()) }
             ?: if (ScreenQuery.has(tree, LOCATION_PROMPT)) ScreenQuery.byLabel(tree, TURN_ON, clickable = true) else null
         node ?: return false
+        if (CANCEL.matches(node.label.trim())) return false
         log("blocker=${if (TURN_ON.matches(node.label.trim())) "location" else "dismiss"}")
         tap(node)
         runtime.execute(Action.Wait(POLL_MS), null)
@@ -158,6 +159,7 @@ class TaskRunner(
         private const val CAPTURE_POLLS = 6
         private const val SPARSE_NODES = 2
         private val DISMISS = Regex("(?i)close|skip|not now|later|maybe later|no thanks|no, thanks|dismiss|got it|×|✕")
+        private val CANCEL = Regex("(?i)cancel")
         private val TURN_ON = Regex("(?i)turn on")
         private val LOCATION_PROMPT = Regex("(?i)location accuracy|turn on location|improve location|location is off")
         private val PAY_TITLE = Regex("(?i)^pay ₹\\s?\\d")
