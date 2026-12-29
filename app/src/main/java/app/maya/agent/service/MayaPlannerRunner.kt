@@ -150,10 +150,12 @@ internal fun MayaService.planAndRun(
     val allApps = exec.listLaunchableApps().distinctBy { it.packageName }
     val fgPkg = exec.currentPackageName()
     val apps = plannerApps(allApps, listOfNotNull(transcript, english, previous).joinToString(" "), fgPkg)
+    val isFollowUp = !previous.isNullOrBlank() || FOLLOW_UP_CUE.containsMatchIn(transcript)
     val memBlock = app.maya.agent.memory.MemoryPromptBuilder.buildFromStore(
         store = memoryStore,
         query = transcript,
         appPkg = fgPkg,
+        includeSummary = isFollowUp,
     )
     val aboutBlock = listOfNotNull(facts.second?.takeIf { it.isNotBlank() }, memBlock).joinToString("\n\n").ifBlank { null }
     val nowLabel = java.text.SimpleDateFormat("EEEE, d MMM yyyy, h:mm a", java.util.Locale.US).format(java.util.Date())
@@ -225,9 +227,76 @@ internal fun MayaService.planAndRun(
             outcome = outcome.result.status,
             appPkg = fgPkg,
         )
+        recordStructuredPreferences(transcript, plan, fgPkg)
+        recordSkill(plan, transcript, fgPkg)
     }
     if (ask == null) settleSession(plan, outcome)
     return outcome
+}
+
+internal val FOLLOW_UP_CUE = Regex(
+    "\\b(it|that|same|again|also|next|add|queue|there|them|more|instead)\\b|அதே|மறுபடியும்|அதையும்|फिर|वही|మళ్ళీ|అదే",
+    RegexOption.IGNORE_CASE,
+)
+
+private val HOME_LABEL_CUE = Regex("\\b(?:my\\s+)?home(?:\\s+address|\\s+label)?\\s+(?:is|=|:)\\s+(.+)", RegexOption.IGNORE_CASE)
+private val OFFICE_LABEL_CUE = Regex("\\b(?:my\\s+)?office(?:\\s+address|\\s+label)?\\s+(?:is|=|:)\\s+(.+)", RegexOption.IGNORE_CASE)
+private val DEFAULT_WA_CLONE_CUE = Regex("\\bwhatsapp\\s*(?:\\(\\s*clone\\s*\\)|clone|dual)\\b", RegexOption.IGNORE_CASE)
+private val DEFAULT_WA_MAIN_CUE = Regex("\\b(?:use|prefer|default)\\s+(?:main\\s+)?whatsapp\\b", RegexOption.IGNORE_CASE)
+private val FAVORITE_ORDER_CUE = Regex("\\bremember\\s+(?:my\\s+)?favou?rite(?:\\s+order)?\\s+(?:is\\s+|as\\s+)?(.+)", RegexOption.IGNORE_CASE)
+private val RIDE_VEHICLE_CUE = Regex("\\b(auto|bike|cab)\\b", RegexOption.IGNORE_CASE)
+private val SENSITIVE_SKILL_CUE = Regex("\\b(otp|pin|password|cvv|code|message|send|reply|call)\\b", RegexOption.IGNORE_CASE)
+
+internal fun MayaService.recordStructuredPreferences(transcript: String, plan: Plan, fgPkg: String) {
+    val clean = transcript.trim()
+    HOME_LABEL_CUE.find(clean)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        memoryStore.putFact("home_label", it, "preference")
+    }
+    OFFICE_LABEL_CUE.find(clean)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        memoryStore.putFact("office_label", it, "preference")
+    }
+    when {
+        DEFAULT_WA_CLONE_CUE.containsMatchIn(clean) ->
+            memoryStore.putFact("default_whatsapp", "WhatsApp (Clone)", "preference")
+        DEFAULT_WA_MAIN_CUE.containsMatchIn(clean) ->
+            memoryStore.putFact("default_whatsapp", "WhatsApp", "preference")
+    }
+    FAVORITE_ORDER_CUE.find(clean)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { item ->
+        val existing = memoryStore.getFact("favorite_orders")?.value.orEmpty()
+        val updated = (existing.split(",").map { it.trim() }.filter { it.isNotEmpty() } + item)
+            .distinctBy { it.lowercase() }
+            .joinToString(", ")
+        memoryStore.putFact("favorite_orders", updated, "preference")
+    }
+    val rideTask = plan.steps.filterIsInstance<PlanStep.AppTask>().firstOrNull { it.task.kind == app.maya.agent.task.TaskKind.RIDE }
+    if (rideTask != null) {
+        val rideApp = rideTask.task.app?.takeIf { it.isNotBlank() } ?: fgPkg.takeIf { it.isNotBlank() }
+        if (rideApp != null) memoryStore.putFact("preferred_ride_app", rideApp, "preference")
+        val vehicleSlot = rideTask.task.slot("vehicle")?.lowercase()
+            ?: RIDE_VEHICLE_CUE.find(clean)?.groupValues?.getOrNull(1)?.lowercase()
+        if (vehicleSlot in setOf("auto", "bike", "cab")) {
+            memoryStore.putFact("preferred_vehicle", vehicleSlot!!, "preference")
+        }
+    }
+}
+
+internal fun MayaService.recordSkill(plan: Plan, transcript: String, fgPkg: String) {
+    if (SENSITIVE_SKILL_CUE.containsMatchIn(transcript)) return
+    val repeatable = plan.steps.any { it is PlanStep.AppTask || it is PlanStep.UiTask }
+    if (!repeatable) return
+    val appPkg = plan.steps.firstNotNullOfOrNull { step ->
+        when (step) {
+            is PlanStep.AppTask -> step.task.app
+            is PlanStep.UiTask -> step.app
+            is PlanStep.AppLink -> step.packageName
+            is PlanStep.OpenApp -> step.packageName
+            else -> null
+        }
+    } ?: fgPkg
+    if (appPkg.isBlank()) return
+    val stepNames = plan.steps.joinToString(",") { "\"${it.javaClass.simpleName}\"" }
+    val planJson = """{"steps":[$stepNames]}"""
+    memoryStore.recordSkillSuccess(appPkg, transcript, planJson)
 }
 
 /** After a plan: a sent message ends the conversation; anything else becomes its context. */

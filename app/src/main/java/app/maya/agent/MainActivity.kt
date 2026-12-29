@@ -127,6 +127,7 @@ class MainActivity : Activity() {
     private var wakeToggleBtn: Button? = null
     private var borderToggleBtn: Button? = null
     private var mascotSideToggleBtn: Button? = null
+    private var savedMemoryText: TextView? = null
     private var localMemoryStore: app.maya.agent.memory.MayaMemoryStore? = null
 
     private fun memoryStoreForUi(): app.maya.agent.memory.MayaMemoryStore {
@@ -903,14 +904,46 @@ class MainActivity : Activity() {
                 store.setTripCompanions(friends)
             }
             Toast.makeText(this@MainActivity, "Memory saved", Toast.LENGTH_SHORT).show()
+            refreshSavedMemoryCard()
         })
         memoryCard.addView(styledPillButton("Clear memory", colorSurfaceHi, colorPink, colorPink, MayaTokens.SPACE_1) {
-            memoryStoreForUi().clearAll()
-            homeInput.setText("")
-            companionsInput.setText("")
-            Toast.makeText(this@MainActivity, "Memory cleared", Toast.LENGTH_SHORT).show()
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Clear saved memory?")
+                .setMessage("This removes all saved preferences, facts, and learned shortcuts.")
+                .setPositiveButton("Clear") { _, _ ->
+                    memoryStoreForUi().clearAll()
+                    homeInput.setText("")
+                    companionsInput.setText("")
+                    refreshSavedMemoryCard()
+                    Toast.makeText(this@MainActivity, "Memory cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
         })
         col.addView(memoryCard)
+
+        val savedMemoryCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
+        savedMemoryCard.addView(sectionHeading("Saved memory", colorCream))
+        savedMemoryText = captionText("No saved facts or skills yet.", colorMuted).apply {
+            setPadding(0, dp(MayaTokens.SPACE_1), 0, dp(MayaTokens.SPACE_2))
+        }
+        savedMemoryCard.addView(savedMemoryText)
+        savedMemoryCard.addView(styledPillButton("Clear memory", colorSurfaceHi, colorPink, colorPink, MayaTokens.SPACE_1) {
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Clear saved memory?")
+                .setMessage("This removes all saved preferences, facts, and learned shortcuts.")
+                .setPositiveButton("Clear") { _, _ ->
+                    memoryStoreForUi().clearAll()
+                    homeInput.setText("")
+                    companionsInput.setText("")
+                    refreshSavedMemoryCard()
+                    Toast.makeText(this@MainActivity, "Memory cleared", Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        })
+        col.addView(savedMemoryCard)
+        refreshSavedMemoryCard()
 
         val logsCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
         logsCard.addView(sectionHeading("Troubleshooting", colorCream))
@@ -928,6 +961,22 @@ class MainActivity : Activity() {
         frame.addView(col)
         scroll.addView(frame)
         return scroll
+    }
+
+    private fun refreshSavedMemoryCard() {
+        val target = savedMemoryText ?: return
+        val store = runCatching { memoryStoreForUi() }.getOrNull() ?: return
+        val facts = runCatching { store.listFacts(limit = 10) }.getOrDefault(emptyList())
+        val skills = runCatching { store.listSkills() }.getOrDefault(emptyList())
+        if (facts.isEmpty() && skills.isEmpty()) {
+            target.text = "Facts: 0  ·  Skills: 0\nNo saved preferences or shortcuts yet."
+            return
+        }
+        val lines = ArrayList<String>()
+        lines.add("Facts: ${facts.size}  ·  Skills: ${skills.size}")
+        facts.take(6).forEach { lines.add("- ${it.key}: ${it.value}") }
+        skills.take(4).forEach { lines.add("- skill (${it.appPkg}): ${it.goalPattern}") }
+        target.text = lines.joinToString("\n")
     }
 
     private fun setSettingsVisible(show: Boolean) {
@@ -1107,6 +1156,7 @@ class MainActivity : Activity() {
         }
         settingsLangButton.text = "Reply language: " + languageLabel(langPref)
         stylePermButton(settingsAssistantBtn, hasAssistantDefault, "Maya is default assistant", "Make Maya my assistant")
+        refreshSavedMemoryCard()
 
         wakePillText.text = if (wakeOn) "Wake on" else "Wake off"
         langPillText.text = ReplyLanguages.pinned(langPref)?.englishName ?: "Auto lang"

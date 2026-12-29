@@ -236,4 +236,56 @@ class MayaMemoryTest {
         store.markCompanionMessaged("Vikram")
         assertEquals(listOf("Akash"), store.getUnmessagedCompanions())
     }
+
+    @Test
+    fun omitsSessionSummaryWhenIncludeSummaryIsFalse() {
+        val store = MayaMemoryStore.inMemory()
+        store.addSessionSummary("Previous route shown", sessionId = "s1", outcome = "done", appPkg = "com.google.android.apps.maps")
+
+        val prompt = MemoryPromptBuilder.buildFromStore(store, "what time is it")
+        assertNull(prompt)
+
+        store.putFact("home_label", "Anna Nagar", "preference")
+        val withFact = MemoryPromptBuilder.buildFromStore(store, "what time is it", includeSummary = false)
+        assertNotNull(withFact)
+        assertTrue(withFact!!.contains("home_label: Anna Nagar"))
+        assertFalse(withFact.contains("Last session"))
+        assertFalse(withFact.contains("Previous route shown"))
+    }
+
+    @Test
+    fun includesSessionSummaryOnFollowUpQueriesOnly() {
+        val store = MayaMemoryStore.inMemory()
+        store.addSessionSummary("Playing Believer on YT Music", sessionId = "s1", outcome = "done", appPkg = "com.google.android.apps.youtube.music")
+
+        val standalone = "volume 50 percent"
+        val isStandaloneFollowUp = app.maya.agent.service.FOLLOW_UP_CUE.containsMatchIn(standalone)
+        assertFalse(isStandaloneFollowUp)
+        assertNull(MemoryPromptBuilder.buildFromStore(store, standalone, includeSummary = isStandaloneFollowUp))
+
+        val followUp = "add that to queue next"
+        val isFollowUp = app.maya.agent.service.FOLLOW_UP_CUE.containsMatchIn(followUp)
+        assertTrue(isFollowUp)
+        val prompt = MemoryPromptBuilder.buildFromStore(store, followUp, includeSummary = isFollowUp)
+        assertNotNull(prompt)
+        assertTrue(prompt!!.contains("Last session (done): Playing Believer on YT Music"))
+    }
+
+    @Test
+    fun storesAndRetrievesStructuredPreferenceFacts() {
+        val store = MayaMemoryStore.inMemory()
+        store.putFact("home_label", "Anna Nagar", "preference")
+        store.putFact("office_label", "OMR Thoraipakkam", "preference")
+        store.putFact("default_whatsapp", "WhatsApp", "preference")
+        store.putFact("preferred_ride_app", "com.rapido.passenger", "preference")
+        store.putFact("preferred_vehicle", "auto", "preference")
+        store.putFact("favorite_orders", "filter coffee, idli", "preference")
+
+        assertEquals("Anna Nagar", store.getFact("home_label")?.value)
+        assertEquals("OMR Thoraipakkam", store.getFact("office_label")?.value)
+        assertEquals("WhatsApp", store.getFact("default_whatsapp")?.value)
+        assertEquals("com.rapido.passenger", store.getFact("preferred_ride_app")?.value)
+        assertEquals("auto", store.getFact("preferred_vehicle")?.value)
+        assertEquals("filter coffee, idli", store.getFact("favorite_orders")?.value)
+    }
 }
