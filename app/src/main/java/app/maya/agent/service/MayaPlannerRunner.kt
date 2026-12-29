@@ -287,7 +287,9 @@ internal fun MayaService.recordStructuredPreferences(transcript: String, plan: P
     }
     val rideTask = plan.steps.filterIsInstance<PlanStep.AppTask>().firstOrNull { it.task.kind == app.maya.agent.task.TaskKind.RIDE }
     if (rideTask != null) {
-        val rideApp = rideTask.task.app?.takeIf { it.isNotBlank() } ?: fgPkg.takeIf { it.isNotBlank() }
+        val rideApp = (rideTask.task.app ?: fgPkg).takeIf {
+            it in app.maya.agent.task.TaskApps.forKind[app.maya.agent.task.TaskKind.RIDE].orEmpty()
+        }
         if (rideApp != null) memoryStore.putFact("preferred_ride_app", rideApp, "preference")
         val vehicleSlot = rideTask.task.slot("vehicle")?.lowercase()
             ?: RIDE_VEHICLE_CUE.find(clean)?.groupValues?.getOrNull(1)?.lowercase()
@@ -448,7 +450,7 @@ internal fun MayaService.runPlan(
             val hasExplicitFrom = !step.task.slot("from").isNullOrBlank()
             if (step.task.kind == app.maya.agent.task.TaskKind.RIDE && !hasExplicitFrom && !isLocationEnabled()) {
                 RawLog.log("location", "disabled_auto_open_settings")
-                speakBlocking(apiKey, "Location off-ல இருக்கு. Settings open பண்றேன்.", localize = false)
+                speakBlocking(apiKey, "Location off-ல இருக்கு. Settings open பண்றேன்.")
                 runCatching {
                     startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
@@ -470,7 +472,7 @@ internal fun MayaService.runPlan(
                 LOCATION_TASK_REGEX.containsMatchIn(step.goal)
             if (needsLocation && !isLocationEnabled()) {
                 RawLog.log("location", "disabled_auto_open_settings")
-                speakBlocking(apiKey, "Location off-ல இருக்கு. Settings open பண்றேன்.", localize = false)
+                speakBlocking(apiKey, "Location off-ல இருக்கு. Settings open பண்றேன்.")
                 runCatching {
                     startActivity(Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
