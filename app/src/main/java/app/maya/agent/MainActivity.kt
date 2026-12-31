@@ -8,6 +8,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -696,7 +697,7 @@ class MainActivity : Activity() {
         settingsA11yChip = stateChip(colorMuted, colorSurfaceHi)
         setupCard.addView(labeledStateRow("Accessibility service", settingsA11yChip, colorCream, MayaTokens.SPACE_4))
         settingsA11yBtn = styledPillButton("Open Accessibility settings", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            openAccessibilitySettings()
         }
         setupCard.addView(settingsA11yBtn)
         setupCard.addView(captionText("Toggle grayed out? Android 13+ needs Allow restricted settings first. The photos show each tap.", colorMuted).apply {
@@ -1009,6 +1010,11 @@ class MainActivity : Activity() {
         debugLogRow.addView(debugLogCol)
         debugLogRow.addView(debugLogToggleBtn)
         logsCard.addView(debugLogRow)
+        if (RawLog.isUploadConfigured()) {
+            logsCard.addView(styledPillButton("Upload logs now", colorSurfaceHi, colorCream, colorAccent, MayaTokens.SPACE_1) {
+                uploadLogsNow()
+            })
+        }
         logsCard.addView(styledPillButton("Export & share logs (.zip)", colorSurfaceHi, colorCream, colorAccent, MayaTokens.SPACE_1) {
             exportAndShareLogs()
         })
@@ -1026,6 +1032,23 @@ class MainActivity : Activity() {
         frame.addView(col)
         scroll.addView(frame)
         return scroll
+    }
+
+    private fun uploadLogsNow() {
+        Toast.makeText(this, "Uploading logs...", Toast.LENGTH_SHORT).show()
+        Thread {
+            val res = RawLog.uploadPending(this@MainActivity)
+            mainHandler.post {
+                val msg = when (res) {
+                    is RawLog.UploadResult.Uploaded -> "Uploaded ${res.entries} items (${res.bytes / 1024} KB)"
+                    RawLog.UploadResult.NothingNew -> "No new logs to upload"
+                    RawLog.UploadResult.Busy -> "Upload already running"
+                    RawLog.UploadResult.Disabled -> "Upload not configured"
+                    is RawLog.UploadResult.Failed -> "Upload failed: ${res.reason}"
+                }
+                Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
+            }
+        }.start()
     }
 
     private fun exportAndShareLogs() {
@@ -1340,6 +1363,19 @@ class MainActivity : Activity() {
                 Toast.LENGTH_LONG,
             ).show()
         }
+    }
+
+    private fun openAccessibilitySettings() {
+        val component = ComponentName(this, MayaService::class.java).flattenToString()
+        val deep = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+            val args = Bundle().apply {
+                putString(":settings:fragment_args_key", component)
+            }
+            putExtra(":settings:fragment_args_key", component)
+            putExtra(":settings:show_fragment_args", args)
+        }
+        runCatching { startActivity(deep) }
+            .onFailure { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
     }
 
     private fun openAppInfo() {
@@ -1658,13 +1694,13 @@ class MainActivity : Activity() {
                 ),
             )
             addView(styledPillButton("Open Accessibility settings", colorAccent, colorInk, colorBg, MayaTokens.SPACE_2) {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                openAccessibilitySettings()
             })
             addPhotoStrip(
                 this,
                 SetupGuide.RESTRICTED_START,
                 3,
-                "Switch grayed out? Android 13 and newer locks it until you allow restricted settings. Follow these photos:",
+                "Switch grayed out? Android 13+ locks sideloaded APKs. Open App info -> 3 dots -> Allow restricted settings:",
             )
             addView(styledPillButton("Open Maya App info", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_3) {
                 openAppInfo()

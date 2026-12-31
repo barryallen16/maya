@@ -907,8 +907,9 @@ internal fun MayaService.speakPhrase(
             }
             val ttsMs = System.currentTimeMillis() - ttsStart
             val label = if (isCustomVoice && !usedFallbackSpeaker) "clone" else "bulbul:v4"
+            val savedTts = bytes?.takeIf { it.isNotEmpty() }?.let { RawLog.saveTtsAudio(label.replace(':', '_'), it) }
             if (bytes != null && bytes.isNotEmpty()) pushModelTrace("$label ${ttsMs}ms")
-            RawLog.log("tts_synth", "ms=$ttsMs bytes=${bytes?.size ?: 0} chars=${clean.length} mode=$label")
+            RawLog.log("tts_synth", "ms=$ttsMs bytes=${bytes?.size ?: 0} chars=${clean.length} mode=$label saved=${savedTts ?: "none"}")
             if (bytes != null && bytes.isNotEmpty() && cacheFile != null && !usedFallbackSpeaker) {
                 runCatching { cacheFile.writeBytes(bytes) }
             }

@@ -767,6 +767,7 @@ class MayaService : AccessibilityService() {
         if (turn.logResult) {
             RawLog.log(turn.path, "finished status=${result.status} steps=${result.steps}")
             RawLog.log("result", "status=${result.status} steps=${result.steps} path=${turn.path}")
+            RawLog.scheduleUpload(this)
         }
         if (result.status == "masked") pushModelTrace("masked")
         val askedQuestion = result.status == "ask" ||

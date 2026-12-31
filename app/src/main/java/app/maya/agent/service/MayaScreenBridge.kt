@@ -128,8 +128,9 @@ internal fun MayaService.runScreenAgent(
                 return null
             }
             val imageBytes = captureScreenshotJpeg() ?: return null
+            val savedShot = RawLog.saveScreenshot("vision", imageBytes)
             val vStart = System.currentTimeMillis()
-            RawLog.log("vision_req", "bytes=${imageBytes.size} chars=${userPrompt.length} prompt=$userPrompt")
+            RawLog.log("vision_req", "bytes=${imageBytes.size} shot=${savedShot ?: "none"} chars=${userPrompt.length} prompt=$userPrompt")
             val reply = client.chatWithScreenshot(systemPrompt, userPrompt, imageBytes)
             val vMs = System.currentTimeMillis() - vStart
             pushModelTrace("qwen38-27b ${vMs}ms")

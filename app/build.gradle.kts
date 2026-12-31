@@ -34,13 +34,35 @@ android {
     }
 
     buildTypes {
+        val dotEnv = mutableMapOf<String, String>()
+        val envFile = rootProject.file(".env")
+        if (envFile.isFile) {
+            envFile.readLines(Charsets.UTF_8).forEach { rawLine ->
+                val line = rawLine.removePrefix("\uFEFF").trim()
+                if (line.isEmpty() || line.startsWith("#")) return@forEach
+                val idx = line.indexOf('=')
+                if (idx > 0) {
+                    val k = line.substring(0, idx).trim()
+                    val v = line.substring(idx + 1).trim().trim('"').trim('\'')
+                    dotEnv[k] = v
+                }
+            }
+        }
+        fun esc(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
+
         getByName("debug") {
             val mockUrl = providers.gradleProperty("maya.sarvamBaseUrl").orNull.orEmpty()
                 .filter { it.isLetterOrDigit() || it in ":/._-" }
             buildConfigField("String", "DEBUG_SARVAM_BASE_URL", "\"$mockUrl\"")
+            buildConfigField("String", "DEBUG_SARVAM_API_KEY", "\"${esc(dotEnv["SARVAM_API_KEY"].orEmpty())}\"")
+            buildConfigField("String", "DEBUG_LOGS_UPLOAD_URL", "\"${esc(dotEnv["LOGS_UPLOAD_URL"].orEmpty())}\"")
+            buildConfigField("String", "DEBUG_LOGS_UPLOAD_TOKEN", "\"${esc(dotEnv["LOGS_UPLOAD_TOKEN"].orEmpty())}\"")
         }
         release {
             isMinifyEnabled = false
+            buildConfigField("String", "DEBUG_SARVAM_API_KEY", "\"\"")
+            buildConfigField("String", "DEBUG_LOGS_UPLOAD_URL", "\"\"")
+            buildConfigField("String", "DEBUG_LOGS_UPLOAD_TOKEN", "\"\"")
             val shared = rootProject.file("maya-debug.keystore")
             if (shared.exists()) {
                 signingConfig = signingConfigs.getByName("debug")

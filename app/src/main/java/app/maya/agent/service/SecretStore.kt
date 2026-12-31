@@ -3,6 +3,7 @@ package app.maya.agent.service
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import app.maya.agent.BuildConfig
 import app.maya.agent.MainActivity
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
@@ -29,7 +30,8 @@ object SecretStore {
 
     fun saveApiKey(context: Context, rawKey: String): Boolean = saveSecret(context, KEY_API_ENC, rawKey, MainActivity.KEY_API)
 
-    fun readApiKey(context: Context): String = readSecret(context, KEY_API_ENC, MainActivity.KEY_API)
+    fun readApiKey(context: Context): String =
+        readSecret(context, KEY_API_ENC, MainActivity.KEY_API).ifEmpty { BuildConfig.DEBUG_SARVAM_API_KEY }
 
     fun hasApiKey(context: Context): Boolean = readApiKey(context).isNotEmpty()
 
