@@ -35,26 +35,26 @@ For how each solved issue was fixed, see [FIXES.md](FIXES.md).
   Root cause: `MayaSpeech.kt:869` returned early after `StreamingTts` succeeded before reaching `RawLog.saveTtsAudio` on line 910.
   Commit: `d384077`.
   Verified live on OnePlus 7T: saved 3 streamed WAV files (`63K`, `76K`, `628K`) into `files/tts_logs/`.
+- [x] I-009: Instagram `"who sent reels"` mixed feed posts and non-reel chats into the summary.
+  Device: `HD1901_04cdd0e1`, clip `20261231_133528_807_cmd.wav`.
+  Root cause: `app/src/main/assets/playbooks/instagram.txt` did not restrict answers to `"Sent a reel to you"` rows inside Messages.
+  Commit: `1e1b526`.
+  Verified live on OnePlus 7T: returned only `Sanjai`, `Dinesh`, and `mr__official__444`, cleanly dropping `barry.alen16`, `Karthikeyan`, `Trip atti`, `Hashhhhhhh`, and `madesh_._`, and spoke natural Tamil `"ரீலை"` (`status=done steps=5`).
+- [x] I-010: Common app feature words were missing from base `STT_KEYTERMS`.
+  Device: `HD1901_04cdd0e1`, clips `20261231_132940_786_cmd.wav`, `20261231_133528_807_cmd.wav`.
+  Commit: `1e1b526` added universal feature terms (`Reminder`, `Poll`, `Reel`, `Reels`, `Unread`, `WhatsApp`, `Instagram`) with no personal words.
+  Verified live on OnePlus 7T: WhatsApp poll clip opened `Munnar porom` and Instagram reels clip transcribed cleanly.
 
 ## Fixed in code, pending live re-test
 
-- [ ] I-007: Rapido ride fallback guessed blind `point 500 500` and spoke `"புரியல"` on `needs_input`.
+- [ ] I-007: Rapido `#drop_text` input ignores `Tap`, `Point`, and `Type` (`edit=false`) on the `"Pickup and Drop Screen"`.
   Device: `HD1901_04cdd0e1`, clip `20261231_133238_375_cmd.wav`.
-  Symptom: `#drop_text` had `edit=false`, so fallback ran, tapped `"Manoj Bhavan Veg Restaurant"` for both pickup and drop, hit the fare popup, ended in `needs_input` after 21 steps, and spoke the generic not-understood line.
-  Root cause: `RideFlow.kt:327` suggested blind `point` coordinates after `NO_CHANGE`, and `MayaService.kt:847` ignored `result.summary` for `needs_input`.
-  Commit: `d384077` (installed, needs fresh Rapido live replay).
+  Live replay confirmed blind `point 500 500` and wrong restaurant selection are gone; it now exits cleanly with `ride stuck=drop_input` and speaks `"Rapido-ல இதை முடிக்க முடியல."` instead of `"புரியல"`.
+  Still open: opening `#drop_text` reliably when `click=false` and `edit=false`.
 - [ ] I-008: Failure messages spoke with a trailing `", முடிஞ்சிடுச்சு."` suffix.
-  Device: `HD1901_04cdd0e1`, observed in Test 4 replay (`2026-12-31 13:58:34`).
-  Symptom: `"Only admins can send messages in this WhatsApp group., முடிஞ்சிடுச்சு."`.
+  Device: `HD1901_04cdd0e1`, observed in earlier Test 4 replay (`2026-12-31 13:58:34`).
   Root cause: `Phrases.kt:58` appended `", முடிஞ்சிடுச்சு."` regardless of `result.status`.
-  Commit: `1e1b526` (installed, needs live replay).
-- [ ] I-009: Instagram `"who sent reels"` mixed feed posts and non-reel chats into the summary.
-  Device: `HD1901_04cdd0e1`, observed in Test 3 replay (`2026-12-31 13:57:29`).
-  Root cause: `app/src/main/assets/playbooks/instagram.txt` did not restrict answers to `"Sent a reel to you"` rows inside Messages.
-  Commit: `1e1b526` (installed, needs live replay).
-- [ ] I-010: Common app feature words were missing from base `STT_KEYTERMS`.
-  Device: `HD1901_04cdd0e1`, clips `20261231_132940_786_cmd.wav`, `20261231_133528_807_cmd.wav`.
-  Commit: `1e1b526` added universal feature terms (`Reminder`, `Poll`, `Reel`, `Reels`, `Unread`, `WhatsApp`, `Instagram`) with no personal words.
+  Commit: `1e1b526` (needs a fresh read-only group replay to verify live; latest replay opened writable `Munnar porom`).
 
 ## Open issues
 
