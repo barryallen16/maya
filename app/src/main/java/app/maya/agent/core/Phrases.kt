@@ -28,7 +28,7 @@ data class Spoken(val parts: List<SpokenPart>) {
 object Phrases {
     private class Line(val ta: String, val en: String, val hi: String)
 
-    fun tamilOutcome(summary: String): String {
+    fun tamilOutcome(summary: String, appendDone: Boolean = true): String {
         val s = summary.trim()
         return when {
             s.equals("Message sent", ignoreCase = true) -> "Message அனுப்பியாச்சு."
@@ -55,7 +55,7 @@ object Phrases {
             s.equals("Done", ignoreCase = true) -> "முடிஞ்சிடுச்சு."
             s.equals("Playback did not start", ignoreCase = true) -> "Play ஆகல, திரும்ப சொல்லுங்க."
             ReplyLanguages.scriptLanguage(s) != null -> s
-            else -> "$s, முடிஞ்சிடுச்சு."
+            else -> if (appendDone) "$s, முடிஞ்சிடுச்சு." else s
         }
     }
 

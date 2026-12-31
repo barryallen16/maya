@@ -165,6 +165,7 @@ internal val FIXED_PHRASES_BY_TEXT: Map<String, String> = FIXED_PHRASES.associat
 internal val STT_KEYTERMS = listOf(
     "Maya", "Settings", "Wi-Fi", "Bluetooth", "Notifications",
     "Messages", "Camera", "Gallery", "Torch", "Alarm", "Timer",
+    "Reminder", "Poll", "Reel", "Reels", "Unread", "WhatsApp", "Instagram",
 )
 internal val CONFIRM_KEYTERMS = listOf("allow", "yes", "ok", "send", "cancel", "no", "stop", "wrong", "wait")
 
@@ -877,7 +878,7 @@ class MayaService : AccessibilityService() {
                 }
                 speakBlocking(
                     apiKey = if (online) apiKey else "",
-                    text = Phrases.tamilOutcome(result.summary),
+                    text = Phrases.tamilOutcome(result.summary, appendDone = result.status == "done"),
                     cacheKey = cacheKey,
                     fallbackTone = tone,
                     pace = if (cacheKey == null) CONFIRM_TTS_PACE else 1.0,

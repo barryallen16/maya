@@ -2,4 +2,5 @@ title: Instagram
 names: instagram
 packages: com.instagram.android
 - Reply done once Messages, Requests, or the DM list is open for a read-messages request.
+- For "who sent reels" requests, open Messages (#direct_tab) and list ONLY DM rows that explicitly say "Sent a reel to you". Ignore feed posts ("posted a video"), "Sent a post to you", and chats that did not send a reel.
 - Emit back if switching tabs loops.
