@@ -188,5 +188,11 @@
             </intent-filter>
         </receiver>
 
+        <provider
+            android:name=".service.LogExportProvider"
+            android:authorities="${applicationId}.logs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
     </application>
 </manifest>

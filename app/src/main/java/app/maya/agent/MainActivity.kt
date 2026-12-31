@@ -7,6 +7,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -48,6 +49,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import app.maya.agent.core.ReplyLanguages
+import app.maya.agent.service.LogExportProvider
 import app.maya.agent.service.MascotMood
 import app.maya.agent.service.MayaService
 import app.maya.agent.service.MessageListener
@@ -181,7 +183,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        RawLog.init(this)
+        RawLog.init(this, RawLog.isEnabled(this))
         RawLog.log("ui", "main_create action=${intent?.action} flags=${intent?.flags} pkg=$callingPackage ref=$referrer")
         loadTheme()
         applySystemBars(colorBg)
@@ -984,6 +986,32 @@ class MainActivity : Activity() {
 
         val logsCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
         logsCard.addView(sectionHeading("Troubleshooting", colorCream))
+        val debugLogRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(MayaTokens.SPACE_1), 0, dp(MayaTokens.SPACE_2))
+        }
+        val debugLogCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(MayaTokens.SPACE_2)
+            }
+        }
+        debugLogCol.addView(bodyText("Debug logging", colorCream, true))
+        debugLogCol.addView(captionText("Saves raw logs, prompts, and voice clips on device.", colorMuted))
+        var debugLogToggleBtn: Button? = null
+        debugLogToggleBtn = styledPillButton("Off", colorSurfaceHi, colorMuted, colorAccent, 0, fullWidth = false, minWidthDp = 80) {
+            val next = !RawLog.isEnabled(this@MainActivity)
+            RawLog.setEnabled(this@MainActivity, next)
+            applyToggleAppearance(debugLogToggleBtn!!, "Debug logging", next)
+        }
+        applyToggleAppearance(debugLogToggleBtn, "Debug logging", RawLog.isEnabled(this@MainActivity))
+        debugLogRow.addView(debugLogCol)
+        debugLogRow.addView(debugLogToggleBtn)
+        logsCard.addView(debugLogRow)
+        logsCard.addView(styledPillButton("Export & share logs (.zip)", colorSurfaceHi, colorCream, colorAccent, MayaTokens.SPACE_1) {
+            exportAndShareLogs()
+        })
         logsCard.addView(styledPillButton("Clear diagnostic logs", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
             RawLog.clear(this@MainActivity)
             Toast.makeText(this@MainActivity, "Logs cleared", Toast.LENGTH_SHORT).show()
@@ -998,6 +1026,32 @@ class MainActivity : Activity() {
         frame.addView(col)
         scroll.addView(frame)
         return scroll
+    }
+
+    private fun exportAndShareLogs() {
+        Toast.makeText(this, "Preparing logs...", Toast.LENGTH_SHORT).show()
+        Thread {
+            val zipFile = RawLog.exportZip(this@MainActivity)
+            mainHandler.post {
+                if (zipFile == null) {
+                    Toast.makeText(this@MainActivity, "No logs to export yet", Toast.LENGTH_SHORT).show()
+                    return@post
+                }
+                val uri = LogExportProvider.uriFor(packageName, zipFile)
+                val share = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    putExtra(Intent.EXTRA_SUBJECT, "Maya logs")
+                    clipData = ClipData.newRawUri("Maya logs", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching {
+                    startActivity(Intent.createChooser(share, "Share Maya logs"))
+                }.onFailure {
+                    Toast.makeText(this@MainActivity, "No app found to share zip", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }.start()
     }
 
     private fun refreshSavedMemoryCard() {

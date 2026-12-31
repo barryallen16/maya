@@ -345,7 +345,7 @@ class MayaService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        RawLog.init(this, BuildConfig.DEBUG)
+        RawLog.init(this, RawLog.isEnabled(this))
         RawLog.log("service", "connected")
         executor = ActionExecutor(
             service = this,

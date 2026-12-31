@@ -472,7 +472,6 @@ internal fun MayaService.startListening() {
                 resumeWakeWordIfIdle()
                 return@Thread
             }
-            Log.d(TAG, "stt_ok chars=${transcript.length} text=\"$transcript\"")
             mainHandler.post {
                 if (stopped.get()) {
                     transcribing.set(false)

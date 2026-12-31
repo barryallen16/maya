@@ -40,7 +40,7 @@ private fun invokeServiceListen(service: MayaService, source: String) {
 
 internal fun triggerMayaFromAssistant(context: Context, source: String, detail: String = "") {
     val appCtx = context.applicationContext ?: context
-    RawLog.init(appCtx, app.maya.agent.BuildConfig.DEBUG)
+    RawLog.init(appCtx, RawLog.isEnabled(appCtx))
     val service = MayaService.instance
     val a11yEnabled = isMayaAccessibilityEnabled(appCtx)
     RawLog.log("assist", "source=$source active=${service != null} a11yEnabled=$a11yEnabled detail=$detail")
