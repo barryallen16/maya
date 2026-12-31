@@ -55,12 +55,14 @@ android {
                 .filter { it.isLetterOrDigit() || it in ":/._-" }
             buildConfigField("String", "DEBUG_SARVAM_BASE_URL", "\"$mockUrl\"")
             buildConfigField("String", "DEBUG_SARVAM_API_KEY", "\"${esc(dotEnv["SARVAM_API_KEY"].orEmpty())}\"")
+            buildConfigField("String", "DEBUG_SARVAM_VOICE_ID", "\"${esc(dotEnv["SARVAM_VOICE_ID"].orEmpty())}\"")
             buildConfigField("String", "DEBUG_LOGS_UPLOAD_URL", "\"${esc(dotEnv["LOGS_UPLOAD_URL"].orEmpty())}\"")
             buildConfigField("String", "DEBUG_LOGS_UPLOAD_TOKEN", "\"${esc(dotEnv["LOGS_UPLOAD_TOKEN"].orEmpty())}\"")
         }
         release {
             isMinifyEnabled = false
             buildConfigField("String", "DEBUG_SARVAM_API_KEY", "\"\"")
+            buildConfigField("String", "DEBUG_SARVAM_VOICE_ID", "\"\"")
             buildConfigField("String", "DEBUG_LOGS_UPLOAD_URL", "\"\"")
             buildConfigField("String", "DEBUG_LOGS_UPLOAD_TOKEN", "\"\"")
             val shared = rootProject.file("maya-debug.keystore")

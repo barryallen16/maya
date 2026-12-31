@@ -47,7 +47,8 @@ object SecretStore {
         return saved
     }
 
-    fun readVoiceId(context: Context): String = readSecret(context, KEY_VOICE_ID_ENC)
+    fun readVoiceId(context: Context): String =
+        readSecret(context, KEY_VOICE_ID_ENC).ifEmpty { BuildConfig.DEBUG_SARVAM_VOICE_ID }
 
     fun hasVoiceId(context: Context): Boolean = readVoiceId(context).isNotEmpty()
 
