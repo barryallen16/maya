@@ -182,7 +182,8 @@ internal fun MayaService.resetFlow() {
 }
 
 internal fun MayaService.flowPending(): Boolean =
-    flowState !is FlowState.Idle && System.currentTimeMillis() - flowSinceMs <= FLOW_PENDING_MS
+    (flowState !is FlowState.Idle && System.currentTimeMillis() - flowSinceMs <= FLOW_PENDING_MS) ||
+        (app.maya.agent.BuildConfig.DEBUG && rebuildBridge.hasPending())
 
 internal fun MayaService.expireStaleFlow() {
     if (flowState is FlowState.Idle || flowPending()) return

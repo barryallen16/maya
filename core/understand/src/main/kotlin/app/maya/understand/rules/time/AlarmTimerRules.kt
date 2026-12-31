@@ -37,13 +37,16 @@ internal object AlarmTimerRules : RuleFamily {
     )
     private val NUMBER_WORDS: Set<String> = setOf(
         "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+        "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+        "twenty", "thirty", "forty", "fifty", "sixty",
         "onnu", "rendu", "moonu", "naalu", "anju", "aaru", "ezhu", "ettu", "onbadhu",
-        "pattu", "pathu", "paththu", "aimbadhu", "noortu",
+        "pattu", "pathu", "paththu", "padhinanju", "pathinanju", "irubadhu", "muppadhu", "aimbadhu", "noortu",
         "ek", "do", "teen", "char", "paanch", "chhe", "saat", "aath", "nau", "das",
         "ara", "aadha", "paathi", "paadhi", "half", "sawa", "quarter",
     )
     private val UNIT_WORDS: Set<String> = setOf(
-        "mani", "minute", "minutes", "nimisham", "nimitam", "nimidam", "minat", "min", "hour", "hours",
+        "mani", "minute", "minutes", "mins", "nimisham", "nimishathukku", "nimishatthukku", "nimishangal",
+        "nimitam", "nimidam", "minat", "min", "hour", "hours",
         "ghanta", "ghante", "second", "seconds", "nodi", "sec", "day", "days", "naal", "din", "neram",
     )
 

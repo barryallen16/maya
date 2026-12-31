@@ -101,6 +101,8 @@ internal class AndroidRebuildBridge(
 
     fun hasPending(): Boolean = engine.hasPending()
 
+    fun clearPending() = engine.clearPending()
+
     companion object {
         private val MULTI_STEP_MARKER = Regex(
             "போயிட்டு|பிறகு|அப்புறம்|முடிச்சிட்டு|\\band\\s+then\\b|\\bafter\\s+that\\b|\\bthen\\b",

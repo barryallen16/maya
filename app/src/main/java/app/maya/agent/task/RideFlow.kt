@@ -324,7 +324,7 @@ internal class RideFlow(private val r: TaskRunner, private val pkg: String) {
 
     private fun dropFallback(place: String): LoopResult? {
         if (++fallbacks > MAX_FALLBACKS) return stuck("drop_input")
-        r.agentStep("In ${r.appName}, open the drop location input (use point if tap gives NO_CHANGE on a non-editable field), type $place, and pick the best matching suggestion, then stop.", 4)
+        r.agentStep("In ${r.appName}, open the drop location input field by its exact element id, type $place, and pick the best matching suggestion, then stop. Do not guess blind point 500 500 coordinates.", 4)
         return null
     }
 

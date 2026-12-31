@@ -72,6 +72,10 @@ class RebuildTurnEngine(
 
     fun hasPending(): Boolean = orchestrator?.state?.pending != null
 
+    fun clearPending() {
+        orchestrator = null
+    }
+
     fun handle(req: RebuildRequest): RebuildTurnResult? {
         if (!debug) return null
         val u = RebuildUtterance.build(req.text, req.lang, req.source)
@@ -93,9 +97,20 @@ class RebuildTurnEngine(
                 resetState(req.lang, req.epoch)
                 return null
             }
-            return runTurn(active, u, ctx, req)
+            val result = active.run(u, ctx)
+            if (result is TurnResult.Answered && active.state.pending?.slot == app.maya.contracts.Slot.DURATION) {
+                clearPending()
+                return null
+            }
+            return finishResult(active, result, u, req)
         }
-        return runTurn(orch!!, u, ctx, req)
+        val active = orch!!
+        val result = active.run(u, ctx)
+        if (result is TurnResult.Answered && result.line.id == PhraseId("POLICY_ASK_HEARD_NOT_FOUND")) {
+            clearPending()
+            return null
+        }
+        return finishResult(active, result, u, req)
     }
 
     private fun resetState(lang: Lang, epoch: Long) {
@@ -137,8 +152,7 @@ class RebuildTurnEngine(
 
     private val renderer = LineRenderer { line, lang -> stripReviewMarker(phraseTable.render(line, lang).tts) }
 
-    private fun runTurn(orch: TurnOrchestrator, u: Utterance, ctx: TurnCtx, req: RebuildRequest): RebuildTurnResult {
-        val result = orch.run(u, ctx)
+    private fun finishResult(orch: TurnOrchestrator, result: TurnResult, u: Utterance, req: RebuildRequest): RebuildTurnResult {
         val intent = intentOf(orch.state, result)
         val trace = "rebuild: RULE → " + executorIdFor(intent)
         onTrace(trace)

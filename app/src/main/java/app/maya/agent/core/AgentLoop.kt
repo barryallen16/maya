@@ -325,6 +325,13 @@ class AgentLoop(
                 continue
             }
             val openChatContact = currentWhatsAppOpenContact(tree, snapshot)
+            if (tree.packageName in WHATSAPP_PACKAGES &&
+                tree.nodes.any { it.viewId?.endsWith(":id/read_only_chat_info") == true } &&
+                tree.nodes.none { it.viewId?.endsWith(":id/entry") == true }
+            ) {
+                onEvent("step=$step readonly_group_abort")
+                return LoopResult("failed", step, "Only admins can send messages in this WhatsApp group.")
+            }
             if ((action is Action.Tap || action is Action.LongPress || action is Action.Point) &&
                 isChatHeaderMisfire(tree, snapshot, cleanGoal)
             ) {

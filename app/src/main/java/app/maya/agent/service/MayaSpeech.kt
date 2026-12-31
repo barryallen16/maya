@@ -864,9 +864,11 @@ internal fun MayaService.speakPhrase(
             val pcm = streamed?.pcm
             if (pcm != null && pcm.isNotEmpty()) {
                 val label = if (isCustomVoice && !usedFallbackSpeaker) "clone" else "bulbul:v4"
+                val wavBytes = AudioIO.wrapWav(pcm, streamed.sampleRate, 1, 16)
+                val savedTts = RawLog.saveTtsAudio(label.replace(':', '_'), wavBytes)
                 pushModelTrace("$label stream ${streamed.firstAudioMs}ms")
-                if (cacheFile != null && !usedFallbackSpeaker) runCatching { cacheFile.writeBytes(AudioIO.wrapWav(pcm, streamed.sampleRate, 1, 16)) }
-                RawLog.log("tts_play", "ok=true stream=true firstMs=${streamed.firstAudioMs} bytes=${pcm.size} chars=${clean.length} btOut=$btOut focus=${focusReq != null} mode=$label")
+                if (cacheFile != null && !usedFallbackSpeaker) runCatching { cacheFile.writeBytes(wavBytes) }
+                RawLog.log("tts_play", "ok=true stream=true firstMs=${streamed.firstAudioMs} bytes=${pcm.size} chars=${clean.length} btOut=$btOut focus=${focusReq != null} mode=$label saved=${savedTts ?: "none"}")
                 return true
             }
             if (isSpeechAborted(expectedSeq, stopIf)) {

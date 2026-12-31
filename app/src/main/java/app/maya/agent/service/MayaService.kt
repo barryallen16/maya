@@ -602,20 +602,25 @@ class MayaService : AccessibilityService() {
 
     internal fun runTurn(utterance: String, epoch: Long, ctx: TurnContext): Turn {
         RawLog.log("turn_in", "utterance=\"$utterance\"")
-        if (BuildConfig.DEBUG && rebuildBridge.hasPending()) {
-            rebuildBridge.handle(utterance, epoch, ctx)?.let { return it }
-        }
         val client = ctx.client
         val apiKey = ctx.apiKey
         val wantsSpeech = ctx.wantsSpeech
         val currentOverlay = ctx.overlay
         val currentExecutor = ctx.exec
         val savedContacts = ctx.savedContacts
-
         if (ConversationFlow.isCancelOrStop(utterance) &&
             (flowPending() || (ConversationFlow.isBareCancel(utterance) && QuickIntents.match(utterance) == null))
         ) {
+            if (BuildConfig.DEBUG) rebuildBridge.clearPending()
             return cancelTurn(apiKey)
+        }
+        if (BuildConfig.DEBUG && rebuildBridge.hasPending()) {
+            if (ConversationFlow.looksLikeFreshCommand(utterance)) {
+                RawLog.log("rebuild", "escaped_pending utterance=\"$utterance\"")
+                rebuildBridge.clearPending()
+            } else {
+                rebuildBridge.handle(utterance, epoch, ctx)?.let { return it }
+            }
         }
 
         val pending = flowState
@@ -844,8 +849,14 @@ class MayaService : AccessibilityService() {
 
     internal fun speakOutcome(result: LoopResult, path: String, apiKey: String) {
         when {
-            result.status == "needs_input" ->
-                speakBlocking(apiKey, "புரியல, திரும்ப சொல்லுங்க.", cacheKey = "no_hear", fallbackTone = AudioIO.Tone.ERROR)
+            result.status == "needs_input" -> {
+                val prompt = result.summary.trim()
+                if (prompt.isNotEmpty()) {
+                    speakBlocking(apiKey, prompt, fallbackTone = AudioIO.Tone.ERROR)
+                } else {
+                    speakBlocking(apiKey, "புரியல, திரும்ப சொல்லுங்க.", cacheKey = "no_hear", fallbackTone = AudioIO.Tone.ERROR)
+                }
+            }
             path == "quick" -> if (apiKey.isNotEmpty()) speakBlocking(apiKey, Phrases.tamilOutcome(result.summary))
             else -> {
                 val online = result.status != "offline" && result.status != "api_error"
