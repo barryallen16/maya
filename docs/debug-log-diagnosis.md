@@ -56,15 +56,15 @@ Separate each failure by stage:
 
 ## 3. Record issues and fix approaches
 
-Keep a running checklist of open and solved issues.
+Record open and solved issues in [ISSUES.md](ISSUES.md).
 For each issue, record:
 - Timestamp, device ID, and linked `.wav` or `.jpg` filename
 - Symptom observed by the user
 - Root cause tied to a file and line number
 - Fix approach and whether it is verified on device
 
-Mark an item complete only after tests pass and the replay succeeds on the phone.
-Keep a companion record of the approach taken for each solved issue so future agents do not repeat rejected workarounds.
+Mark an item `[x]` in [ISSUES.md](ISSUES.md) only after tests pass and the replay succeeds on the phone.
+Record the chosen approach and rejected workarounds in [FIXES.md](FIXES.md) so future agents do not repeat them.
 
 ## 4. Fix root causes generally
 
