@@ -4,12 +4,32 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.widget.Toast
 import app.maya.agent.MainActivity
+
+private const val ASSIST_BT_WARM_WAIT_MS = 1_200L
+private const val ASSIST_DISABLED_VIBRATE_MS = 120L
+
+@Suppress("DEPRECATION")
+private fun vibrateAssistDisabled(context: Context) {
+    runCatching {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        } ?: return
+        if (!vibrator.hasVibrator()) return
+        vibrator.vibrate(VibrationEffect.createOneShot(ASSIST_DISABLED_VIBRATE_MS, VibrationEffect.DEFAULT_AMPLITUDE))
+    }
+}
 
 internal fun isMayaAccessibilityEnabled(context: Context): Boolean {
     val raw = runCatching {
@@ -22,20 +42,41 @@ internal fun isMayaAccessibilityEnabled(context: Context): Boolean {
 }
 
 private fun invokeServiceListen(service: MayaService, source: String) {
-    if ((source == "voice_command" || source == "assist") &&
+    val isAssistTrigger = source == "voice_command" || source == "assist"
+    if (isAssistTrigger &&
         (service.running.get() || service.transcribing.get() || service.audioIO.isPlaying() || service.activeStreamTts != null || service.overlay?.isConfirmPending() == true)
     ) {
         RawLog.log("interrupt", "source=assist_toggle")
         service.stopTask()
         return
     }
-    val started = service.listenIfIdle()
-    if (started && (source == "voice_command" || source == "assist") && service.recording.get()) {
-        service.audioIO.warmBtMic(
-            context = service.applicationContext,
-            isCancelled = { service.stopped.get() || !service.recording.get() },
-        )
+    if (!isAssistTrigger || service.running.get() || service.recording.get() || service.transcribing.get()) {
+        service.listenIfIdle()
+        return
     }
+    val appCtx = service.applicationContext
+    if (!service.audioIO.canWarmBtMic(appCtx)) {
+        service.listenIfIdle()
+        return
+    }
+    val stopsBefore = service.stopCount.get()
+    val warmCancelled = { service.stopCount.get() != stopsBefore }
+    service.audioIO.warmBtMic(context = appCtx, isCancelled = warmCancelled)
+    Thread({
+        val startMs = System.currentTimeMillis()
+        val ready = service.audioIO.awaitBtReady(
+            timeoutMs = ASSIST_BT_WARM_WAIT_MS,
+            isCancelled = warmCancelled,
+        )
+        val waitedMs = System.currentTimeMillis() - startMs
+        RawLog.log("assist_bt", "ready=$ready waitedMs=$waitedMs cancelled=${warmCancelled()}")
+        if (warmCancelled()) return@Thread
+        Handler(Looper.getMainLooper()).post {
+            if (!warmCancelled() && MayaService.instance === service) {
+                service.listenIfIdle()
+            }
+        }
+    }, "maya-assist-bt-wait").apply { isDaemon = true }.start()
 }
 
 internal fun triggerMayaFromAssistant(context: Context, source: String, detail: String = "") {
@@ -73,10 +114,13 @@ internal fun triggerMayaFromAssistant(context: Context, source: String, detail: 
             return@Thread
         }
         RawLog.log("assist", "source=$source rebound=false reason=a11y_disabled")
+        vibrateAssistDisabled(appCtx)
         Handler(Looper.getMainLooper()).post {
             Toast.makeText(appCtx, "Enable Maya in Accessibility settings", Toast.LENGTH_SHORT).show()
             appCtx.startActivity(
-                Intent(appCtx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                Intent(appCtx, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(AssistTriggerActivity.EXTRA_FROM_ASSIST_DISABLED, true),
             )
         }
     }, "maya-assist-wait").apply { isDaemon = true }.start()
@@ -95,5 +139,9 @@ class AssistTriggerActivity : Activity() {
         val extraKeys = intent?.extras?.keySet()?.joinToString(",").orEmpty()
         triggerMayaFromAssistant(this, source, "action=${intent?.action} extras=$extraKeys")
         finish()
+    }
+
+    companion object {
+        const val EXTRA_FROM_ASSIST_DISABLED = "from_assist_disabled"
     }
 }

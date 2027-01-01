@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class WakeWordDetector(
     private val context: Context,
+    private val isCallActive: () -> Boolean = { false },
     private val onDetected: () -> Unit,
 ) {
     private val running = AtomicBoolean(false)
@@ -117,6 +118,13 @@ class WakeWordDetector(
         melSession = null
     }
 
+    internal fun isCallNow(): Boolean =
+        runCatching { isCallActive() }.getOrDefault(false) ||
+            runCatching { AudioIO.isCallActive(context) }.getOrDefault(false)
+
+    internal fun shouldPauseNow(callActive: Boolean = isCallNow()): Boolean =
+        shouldPause(paused.get(), callActive)
+
     private fun powerState(): String {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return "pm=null"
         return "interactive=${pm.isInteractive} doze=${pm.isDeviceIdleMode} whitelisted=${pm.isIgnoringBatteryOptimizations(context.packageName)}"
@@ -144,9 +152,15 @@ class WakeWordDetector(
             var hitStreak = 0
             var hangoverRemaining = 0
             var cooldownUntilMs = 0L
+            var pausedForCall = false
 
             while (running.get()) {
-                if (paused.get()) {
+                val callActive = isCallNow()
+                if (callActive != pausedForCall) {
+                    pausedForCall = callActive
+                    RawLog.log("wake_call_pause", "paused=$callActive")
+                }
+                if (shouldPause(paused.get(), callActive)) {
                     runCatching { if (wakeLock?.isHeld == true) wakeLock.release() }
                     ringFilled = 0
                     hitStreak = 0
@@ -190,7 +204,7 @@ class WakeWordDetector(
                     }
                     recorder.startRecording()
                     Log.d(TAG, "wake_listen_start")
-                    while (running.get() && !paused.get()) {
+                    while (running.get() && !shouldPauseNow()) {
                         val read = recorder.read(chunk, 0, chunk.size)
                         if (read <= 0) {
                             if (read < 0) {
@@ -224,7 +238,7 @@ class WakeWordDetector(
                             hitStreak = 0
                             continue
                         }
-                        if (paused.get()) break
+                        if (shouldPauseNow()) break
                         val score = scoreWindow(ring)
                         if (score >= 0.25f) {
                             val vadLabel = vadProb?.let { "%.2f".format(it) } ?: "na"
@@ -235,6 +249,7 @@ class WakeWordDetector(
                             if (hitStreak >= REQUIRED_STREAK) {
                                 hitStreak = 0
                                 hangoverRemaining = 0
+                                if (isCallNow()) break
                                 cooldownUntilMs = now + COOLDOWN_MS
                                 paused.set(true)
                                 triggered = true
@@ -259,7 +274,7 @@ class WakeWordDetector(
                     }
                 }
 
-                if (triggered && running.get()) {
+                if (triggered && running.get() && !isCallNow()) {
                     RawLog.log("wake", "detected ${powerState()} wakeLock=${wakeLock != null}")
                     Log.d(TAG, "wake_triggered")
                     onDetected()
@@ -383,5 +398,7 @@ class WakeWordDetector(
         private const val MIN_SPEECH_RMS = 120.0
         private const val VAD_THRESHOLD = 0.40f
         private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
+
+        internal fun shouldPause(paused: Boolean, callActive: Boolean): Boolean = paused || callActive
     }
 }

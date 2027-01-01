@@ -103,6 +103,32 @@ class AudioIO {
         }
     }
 
+    fun canWarmBtMic(context: Context): Boolean {
+        val appCtx = context.applicationContext ?: context
+        val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        return hasBtInputDevice(am) && !isCallActive(am)
+    }
+
+    fun awaitBtReady(
+        timeoutMs: Long = SCO_CONNECT_TIMEOUT_MS,
+        isCancelled: () -> Boolean = { false },
+    ): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        synchronized(btLock) {
+            if (btActive) return true
+            while (btConnecting && !isCancelled()) {
+                val remaining = deadline - System.currentTimeMillis()
+                if (remaining <= 0L) break
+                try {
+                    btLock.wait(minOf(remaining, 40L))
+                } catch (_: InterruptedException) {
+                    return btActive
+                }
+            }
+            return btActive
+        }
+    }
+
     fun warmBtMic(
         context: Context,
         ttlMs: Long = BT_WARM_TTL_MS,
@@ -116,7 +142,6 @@ class AudioIO {
             if (btActive) {
                 if (btHoldCount == 0 && !btClaimedByRecord) {
                     btWarmUntilMs = System.currentTimeMillis() + ttlMs
-                    btWarmReleaseGen++
                     btLock.notifyAll()
                 }
                 return
@@ -158,7 +183,7 @@ class AudioIO {
                         }
                         if (btHoldCount == 0 && !btClaimedByRecord && isCancelled()) break
                     }
-                    if (btActive && btHoldCount == 0 && !btClaimedByRecord && btWarmReleaseGen == gen) {
+                    if (btActive && btHoldCount == 0 && !btClaimedByRecord) {
                         btActive = false
                         btDevice = null
                         toTeardown = btAudioManager
@@ -683,7 +708,7 @@ class AudioIO {
                     true
                 }
             }.getOrElse {
-                ownCommunicationMode = false
+                disableBtMic(am)
                 false
             }
             if (!routeRequested) return BtRouteResult(false, 0L)
@@ -723,20 +748,17 @@ class AudioIO {
             ) {
                 return
             }
+            if (!wasOwn) return
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (wasOwn || mode == AudioManager.MODE_IN_COMMUNICATION) {
-                    runCatching { am.mode = AudioManager.MODE_NORMAL }
-                }
                 runCatching { am.clearCommunicationDevice() }
+                runCatching { am.mode = AudioManager.MODE_NORMAL }
             } else {
                 runCatching { am.isBluetoothScoOn = false }
                 runCatching { am.stopBluetoothSco() }
-                if (wasOwn || mode == AudioManager.MODE_IN_COMMUNICATION) {
-                    runCatching { am.mode = AudioManager.MODE_NORMAL }
-                }
+                runCatching { am.mode = AudioManager.MODE_NORMAL }
             }
         } finally {
-            ownCommunicationMode = false
+            if (wasOwn) ownCommunicationMode = false
         }
     }
 
