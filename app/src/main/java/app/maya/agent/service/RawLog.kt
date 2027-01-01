@@ -19,6 +19,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -37,11 +38,13 @@ object RawLog {
     private const val KEY_UPLOADED_FILES = "raw_log_uploaded_files"
     private const val LOGCAT_CHUNK = 3500
     private const val IO_CHUNK = 65536
+    internal const val MAX_LOG_BYTES = 5L * 1024L * 1024L
 
     data class DeltaZipResult(
         val entries: Int,
         val newTextOffset: Long,
         val newUploadedFiles: Set<String>,
+        val sentMediaFiles: List<File> = emptyList(),
     )
 
     sealed class UploadResult {
@@ -55,6 +58,7 @@ object RawLog {
     private val lock = Any()
     private val uploading = AtomicBoolean(false)
     private val uploadScheduled = AtomicBoolean(false)
+    private val clearGen = AtomicLong(0L)
     private val uploadExec = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "maya-log-upload").apply { isDaemon = true }
     }
@@ -106,6 +110,7 @@ object RawLog {
 
     fun clear(context: Context) {
         synchronized(lock) {
+            clearGen.incrementAndGet()
             File(context.filesDir, FILE_NAME).delete()
             File(context.filesDir, PREV_FILE_NAME).delete()
             File(context.filesDir, VOICE_DIR_NAME).listFiles()?.forEach { it.delete() }
@@ -218,6 +223,13 @@ object RawLog {
         return count
     }
 
+    internal fun rotateIfNeeded(target: File, maxBytes: Long = MAX_LOG_BYTES): Boolean {
+        if (!target.isFile || target.length() < maxBytes) return false
+        val prev = File(target.parentFile, PREV_FILE_NAME)
+        prev.delete()
+        return target.renameTo(prev)
+    }
+
     internal fun writeDeltaZip(
         filesDir: File,
         outFile: File,
@@ -228,14 +240,17 @@ object RawLog {
         var count = 0
         var newOffset = lastTextOffset
         val newUploaded = HashSet(uploadedFiles)
+        val sentMedia = mutableListOf<File>()
         outFile.parentFile?.mkdirs()
         ZipOutputStream(FileOutputStream(outFile)).use { zip ->
             val prevFile = File(filesDir, PREV_FILE_NAME)
-            if (prevFile.isFile && PREV_FILE_NAME !in newUploaded) {
+            val prevKey = if (prevFile.isFile) "$PREV_FILE_NAME@${prevFile.lastModified()}" else null
+            if (prevKey != null && prevKey !in newUploaded && PREV_FILE_NAME !in newUploaded) {
                 zip.putNextEntry(ZipEntry(PREV_FILE_NAME))
                 prevFile.inputStream().use { it.copyTo(zip, IO_CHUNK) }
                 zip.closeEntry()
-                newUploaded += PREV_FILE_NAME
+                newUploaded.removeAll { it.startsWith("$PREV_FILE_NAME@") }
+                newUploaded += prevKey
                 count++
             }
             val mainFile = File(filesDir, FILE_NAME)
@@ -270,7 +285,7 @@ object RawLog {
                 zip.putNextEntry(ZipEntry(entryName))
                 file.inputStream().use { it.copyTo(zip, IO_CHUNK) }
                 zip.closeEntry()
-                newUploaded += entryName
+                sentMedia += file
                 count++
             }
             if (count > 0 && !metaJson.isNullOrBlank()) {
@@ -280,7 +295,7 @@ object RawLog {
             }
         }
         if (count == 0) outFile.delete()
-        return DeltaZipResult(count, newOffset, newUploaded)
+        return DeltaZipResult(count, newOffset, newUploaded, sentMedia)
     }
 
     fun exportZip(context: Context): File? {
@@ -313,6 +328,7 @@ object RawLog {
         var tempZip: File? = null
         try {
             val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            val startGen = clearGen.get()
             val delta = synchronized(lock) {
                 val exportDir = File(context.cacheDir, EXPORT_DIR_NAME).apply { mkdirs() }
                 val outFile = File(exportDir, "upload_${fileFmt.format(Date())}.zip")
@@ -343,10 +359,15 @@ object RawLog {
                 conn.disconnect()
             }
             if (code !in 200..299) return UploadResult.Failed("http_$code")
-            prefs.edit()
-                .putLong(KEY_UPLOADED_OFFSET, delta.newTextOffset)
-                .putStringSet(KEY_UPLOADED_FILES, delta.newUploadedFiles)
-                .apply()
+            synchronized(lock) {
+                if (clearGen.get() == startGen) {
+                    delta.sentMediaFiles.forEach { runCatching { it.delete() } }
+                    prefs.edit()
+                        .putLong(KEY_UPLOADED_OFFSET, delta.newTextOffset)
+                        .putStringSet(KEY_UPLOADED_FILES, delta.newUploadedFiles)
+                        .apply()
+                }
+            }
             return UploadResult.Uploaded(size, delta.entries)
         } catch (e: Exception) {
             return UploadResult.Failed(e.javaClass.simpleName)
@@ -372,6 +393,7 @@ object RawLog {
         val entry = "$stamp [$stage] $compact\n"
         synchronized(lock) {
             runCatching {
+                rotateIfNeeded(target)
                 target.appendText(entry)
             }
         }
