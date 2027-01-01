@@ -89,6 +89,37 @@ For how each solved issue was fixed, see [FIXES.md](FIXES.md).
 - [ ] I-051: Google Tasks accessibility dumps inside `maya_raw.log` included the tester's Gmail address in `#selected_account_disc`.
   Device: `HD1901_04cdd0e1`.
   Commit: `d558751` (`RawLog.log` now redacts emails to `[email]` before logcat chunking and disk write; pending live check).
+- [ ] I-026: Direct call ignores dictated digits and asks identical disambiguation prompts; wrong-chat summary ignores target mismatch.
+  Device: `23128PC33I_94198452`.
+  At `22:34:17` (`20270101_223417_707_cmd.wav`), `DirectCommands.kt:193-196,230-241` captured `"Shrikha on <phone-number>"` as the name, ignored the spoken digits, matched three `Shrikha` contacts (`ambiguous:0.95,0.95,0.95`), and `MayaContactsAndMemory.kt:211-218,229-239` asked the identical prompt before dialing a saved contact.
+  At `22:41:35` (`20270101_224135_055_followup.wav`), planner picked `Selvi Sister Coll`, `AgentLoop.kt:907-912` blocked tapping the open `Shrikha` chat header, and `AgentLoop.kt:174-182` accepted `Done` summarizing `Shrikha`'s outgoing message as if it were `Selvi Sister Coll`'s reply.
+  Commits: `2fcf0cf`, `f0a1aca`, `3affaec` (fixed in code with digit parsing, multi-match disambiguation, and wrong-chat `Done` guard; pending live re-test on phone).
+- [ ] I-034: `SafetyGate` false-positives on `"Post"` in street addresses and truncates confirmation labels mid-word.
+  Device: `A059_5ac08797` (`2026-12-31 15:24:47`, `15:25:42`, clip `20261231_152529_401_cmd.wav`).
+  Root cause: `SafetyGate.kt:55` matches `"Post"` in `Wonderla Chennai Quarters · Post, Illalur...`, and `SafetyGate.kt:339` uses `.take(48)` which cuts words off (`"Contain?"`, `"Post, ?"`).
+  Also `TaskRunner.kt:115-124` omits `onEvent` on `AgentLoop`, and `15:25:48.191` aborted confirm TTS without logging `[confirm] end`.
+  Commits: `2fcf0cf`, `3affaec` (fixed in code with tightened postal regexes, word-boundary truncation, and `TaskRunner` `onEvent`; `[confirm] end` TTS abort logging remains separate in `MayaConfirmAndVoice.kt`; pending live re-test).
+- [ ] I-036: `contactCandidates` matches English verbs and common words (`"called"`, `"sent"`, `"year"`, `"off"`), injecting wrong contacts into prompts.
+  Device: `HD1901_04cdd0e1` (`2027-01-01 05:07:01`, `05:07:17`, `05:07:59`, `07:12:42`, `09:52:28`, clips `20270101_050716_897_cmd.wav`, `20270101_095228_380_cmd.wav`).
+  Root cause: `MayaPlannerRunner.kt:155` and `Planner.kt:1130-1179` (`STOP_WORDS` misses common English verbs/words).
+  Commit: `b9b64a5` (fixed in code; pending live re-test on phone).
+- [ ] I-037: Timer cancel-and-replace mistranslated `"off"` away, set both timers, falsely said `"timer-a maathitten"`, and got cached in `PlanCache`.
+  Device: `HD1901_04cdd0e1` (`2027-01-01 07:12:41`, clip `20270101_071241_030_cmd.wav`, TTS `20270101_071246_090_clone.wav`).
+  Root cause: translate dropped `"off"` and reversed order; `PlanCache.kt:28-29` cached the wrong plan.
+  Commits: `b9b64a5`, `3affaec` (fixed in code with clause-scoped timer cancel matching, unit boundary fix, and `PlanCache` guard; pending live re-test on phone).
+- [ ] I-038: `isChatHeaderMisfire` misses group/poll goals, opening Group Info and Rename dialog on WhatsApp.
+  Device: `HD1901_04cdd0e1` (`2026-12-31 14:12:27`, clip `20261231_141220_947_cmd.wav`).
+  Root cause: `AgentLoop.kt:907-912` relies on `looksLikePersonMessageGoal` (`:895-905`), which lacks poll and group cues.
+  Commits: `f0a1aca`, `3affaec` (fixed in code; `CHAT_INFO_GOAL` without pinned draft bypasses the guard; pending live re-test on phone).
+- [ ] I-039: Valid Tamil indirect `whatsapp_message` drafts are downgraded to `Ask("என்ன message அனுப்பணும்?")`.
+  Device: `HD1901_04cdd0e1` (`2026-12-31 21:02:36`, clip `20261231_210234_021_cmd.wav`).
+  Root cause: `Planner.kt:388-392,935-939,974-982` (`INDIRECT_REQUEST` requires a standalone pronoun and misses Tamil fused third-person suffixes like `"வந்துட்டான்னு"`).
+  Commits: `b9b64a5`, `3affaec` (fixed in code with fused third-person suffixes including `ட்டாங்கன்னு`, `னாங்கனு`, `னாங்கன்னு`; pending live re-test on phone).
+- [ ] I-042: `MayaSpeech` has no NFKC, emoji, or underscore handle sanitizer, so TTS garbles handles and stylized Unicode names.
+  Device: `HD1901_04cdd0e1` (`20261231_135746_207_clone.wav`, `20261231_141536_270_clone.wav`, `20261231_210218_516_clone.wav`).
+  Observed: `mr__official__444` read as repeated `"அண்டர்ஸ்கோர் ஆர்டர்ஸ்கோர்..."`, `"Trip"` transliterated as `"ட்ரைப்"`, and stylized Unicode/emoji mangled.
+  Root cause: `MayaSpeech.kt:668-680,780-788`.
+  Commits: `c1269f3`, `3affaec` (fixed in code with NFKC normalization, handle/underscore cleanup, protected abbreviations/domains, and Indic ZWNJ/ZWJ preservation; pending live re-test on phone).
 
 ## Open issues
 
@@ -132,42 +163,18 @@ For how each solved issue was fixed, see [FIXES.md](FIXES.md).
 - [ ] I-025: 15s mic cutoff on Tasks dictation triggered a hallucinated DND request that opened Volume panel instead of DND settings.
   Device: `HD1901_04cdd0e1` (`2027-01-01 07:13:22` to `07:13:29`, clip `20270101_071322_425_cmd.wav`).
   Root cause: user hit `maxMs=15000` while dictating a Tasks bug note; translate mangled it; `Planner.kt:55` maps `dnd` to `"sound"` and `MayaPlannerRunner.kt:967` opens `ACTION_VOLUME` with no DND switch (`status=stuck steps=5`).
-- [ ] I-026: Direct call ignores dictated digits and asks identical disambiguation prompts; wrong-chat summary ignores target mismatch.
-  Device: `23128PC33I_94198452`.
-  At `22:34:17` (`20270101_223417_707_cmd.wav`), `DirectCommands.kt:193-196,230-241` captured `"Shrikha on <phone-number>"` as the name, ignored the spoken digits, matched three `Shrikha` contacts (`ambiguous:0.95,0.95,0.95`), and `MayaContactsAndMemory.kt:211-218,229-239` asked the identical prompt before dialing a saved contact.
-  At `22:41:35` (`20270101_224135_055_followup.wav`), planner picked `Selvi Sister Coll`, `AgentLoop.kt:907-912` blocked tapping the open `Shrikha` chat header, and `AgentLoop.kt:174-182` accepted `Done` summarizing `Shrikha`'s outgoing message as if it were `Selvi Sister Coll`'s reply.
 - [ ] I-027: Synchronous `loadContacts()` delays voice mic start by over a second on first turn after permission grant.
   Device: `23128PC33I_94198452` (`2027-01-01 22:32:28` took `811ms`, `22:38:58` took `1247ms`).
   Root cause: `MayaContactsAndMemory.kt:135-184`.
-- [ ] I-034: `SafetyGate` false-positives on `"Post"` in street addresses and truncates confirmation labels mid-word.
-  Device: `A059_5ac08797` (`2026-12-31 15:24:47`, `15:25:42`, clip `20261231_152529_401_cmd.wav`).
-  Root cause: `SafetyGate.kt:55` matches `"Post"` in `Wonderla Chennai Quarters · Post, Illalur...`, and `SafetyGate.kt:339` uses `.take(48)` which cuts words off (`"Contain?"`, `"Post, ?"`).
-  Also `TaskRunner.kt:115-124` omits `onEvent` on `AgentLoop`, and `15:25:48.191` aborted confirm TTS without logging `[confirm] end`.
 - [ ] I-035: `DeepLinks.mentionedPackages` misses mixed-script `"நம்ம Yatri"` / `"நம்ம யாத்திரி"`, causing Play Store to pick an unrelated Mumbai app.
   Device: `A059_5ac08797` (`2026-12-31 15:24:45`, `15:25:31`, clips `20261231_152443_637_cmd.wav`, `20261231_152529_401_cmd.wav`).
   Root cause: `DeepLinks.kt:130-145` (note: `Planner.kt:1202-1203` fixed missing `NAMMA_YATRI` in `CORE_APP_PACKAGES` after `v0.3.7`).
-- [ ] I-036: `contactCandidates` matches English verbs and common words (`"called"`, `"sent"`, `"year"`, `"off"`), injecting wrong contacts into prompts.
-  Device: `HD1901_04cdd0e1` (`2027-01-01 05:07:01`, `05:07:17`, `05:07:59`, `07:12:42`, `09:52:28`, clips `20270101_050716_897_cmd.wav`, `20270101_095228_380_cmd.wav`).
-  Root cause: `MayaPlannerRunner.kt:155` and `Planner.kt:1130-1179` (`STOP_WORDS` misses common English verbs/words).
-- [ ] I-037: Timer cancel-and-replace mistranslated `"off"` away, set both timers, falsely said `"timer-a maathitten"`, and got cached in `PlanCache`.
-  Device: `HD1901_04cdd0e1` (`2027-01-01 07:12:41`, clip `20270101_071241_030_cmd.wav`, TTS `20270101_071246_090_clone.wav`).
-  Root cause: translate dropped `"off"` and reversed order; `PlanCache.kt:28-29` cached the wrong plan.
-- [ ] I-038: `isChatHeaderMisfire` misses group/poll goals, opening Group Info and Rename dialog on WhatsApp.
-  Device: `HD1901_04cdd0e1` (`2026-12-31 14:12:27`, clip `20261231_141220_947_cmd.wav`).
-  Root cause: `AgentLoop.kt:907-912` relies on `looksLikePersonMessageGoal` (`:895-905`), which lacks poll and group cues.
-- [ ] I-039: Valid Tamil indirect `whatsapp_message` drafts are downgraded to `Ask("என்ன message அனுப்பணும்?")`.
-  Device: `HD1901_04cdd0e1` (`2026-12-31 21:02:36`, clip `20261231_210234_021_cmd.wav`).
-  Root cause: `Planner.kt:388-392,935-939,974-982` (`INDIRECT_REQUEST` requires a standalone pronoun and misses Tamil fused third-person suffixes like `"வந்துட்டான்னு"`).
 - [ ] I-040: Maps follow-up drops read-back `UiTask` after `Navigate` or clobbers Maps with `WebSearch`.
   Device: `HD1901_04cdd0e1` (`2026-12-31 13:31:19` clip `20261231_133117_460_cmd.wav`, `13:31:36` clip `20261231_133133_055_followup.wav`).
   Root cause: `Planner.kt:671-684,902` (`MAPS_SEARCH_GOAL`) and `MayaPlannerRunner.kt:401-418`.
 - [ ] I-041: Instagram DM read-only check wastes steps tapping `#direct_tab` when Messages is already open.
   Device: `HD1901_04cdd0e1` (`2026-12-31 13:57:27`, `14:15:18`, clips `20261231_135720_364_cmd.wav`, `20261231_141512_208_cmd.wav`).
   Root cause: `AgentLoop.kt:744-750,1239` (`isReadOnlyGoal` is English-only and `isTabSwitch` blocks active tabs).
-- [ ] I-042: `MayaSpeech` has no NFKC, emoji, or underscore handle sanitizer, so TTS garbles handles and stylized Unicode names.
-  Device: `HD1901_04cdd0e1` (`20261231_135746_207_clone.wav`, `20261231_141536_270_clone.wav`, `20261231_210218_516_clone.wav`).
-  Observed: `mr__official__444` read as repeated `"அண்டர்ஸ்கோர் ஆர்டர்ஸ்கோர்..."`, `"Trip"` transliterated as `"ட்ரைப்"`, and stylized Unicode/emoji mangled.
-  Root cause: `MayaSpeech.kt:668-680,780-788`.
 - [ ] I-043: Custom clone TTS artifacts and missing fixed-phrase cache entries across Xiaomi and OnePlus clips.
   Evidence: leading `"ம்..."` hum (`223422_849`, `224041_187`, `224101_734`), ~2x loudness spike (`223253_343` vs `223247_570`), abrupt tails (`trail<=10ms` on 18/23 Xiaomi clips), `"Shrikha"` pronounced `"ஷிகா"`, `"மன்னிக்கவும்"` clipped as `"மன்னிக்கோ"` (`223940_880`), `"Vibe Venuma"` mangled and truncated at `|` (`050842_071`), and 6 uncached calls to `"என்ன பண்ணணும்? திரும்ப சொல்லுங்க."` (slow `firstMs=1545`, missing from `FIXED_PHRASES` in `MayaService.kt:153-164`).
 - [ ] I-044: `mem_summary_put` saves unsaid `plan.say` text instead of the actual spoken `PlanStep.Say` text.
