@@ -26,6 +26,39 @@ class PersonalFactsTest {
     }
 
     @Test
+    fun teachesAndForgetsContactAliases() {
+        assertEquals(FactCommand.Teach("alias:Amma", "Mom New"), PersonalFacts.parseCommand("Amma is saved as Mom New"))
+        assertEquals(FactCommand.Teach("alias:Amma", "Mom New"), PersonalFacts.parseCommand("Hey Maya, save Amma as Mom New."))
+        assertEquals(FactCommand.Teach("alias:Amma", "Mom New"), PersonalFacts.parseCommand("Amma contact is Mom New"))
+        assertEquals(FactCommand.Teach("alias:Amma", "Mom New"), PersonalFacts.parseCommand("Amma's contact name is Mom New"))
+        assertEquals(FactCommand.Teach("alias:Amma", "Mom New"), PersonalFacts.parseCommand("Amma-va Mom New-nu save pannu"))
+        assertEquals(FactCommand.Teach("alias:Appa", "Daddy Jio"), PersonalFacts.parseCommand("en appa-vai Daddy Jio-nu save panniko"))
+        assertEquals(FactCommand.Teach("alias:Best Friend", "Vikram Rao"), PersonalFacts.parseCommand("my best friend is saved as Vikram Rao"))
+        assertEquals(FactCommand.Forget("alias:Amma"), PersonalFacts.parseCommand("forget Amma contact"))
+        assertEquals(FactCommand.Forget("alias:Amma"), PersonalFacts.parseCommand("Amma alias marandhudu"))
+        assertNull(PersonalFacts.parseCommand("save this as Mom New"))
+        assertNull(PersonalFacts.parseCommand("Amma contact is where?"))
+        assertNull(PersonalFacts.parseCommand("save Amma as 9876543210"))
+        assertNull(PersonalFacts.parseCommand("Amma-va call pannu"))
+    }
+
+    @Test
+    fun aliasPromptBlockMentionedPeopleAndPersistence() {
+        val facts = PersonalFacts()
+        assertTrue(facts.apply(PersonalFacts.parseCommand("Amma is saved as Mom New")!!))
+        assertTrue(facts.apply(PersonalFacts.parseCommand("Vikram en friend")!!))
+        val block = facts.promptBlock()!!
+        assertTrue(block.contains("- Amma is saved in contacts as \"Mom New\""))
+        assertTrue(block.contains("- Vikram: the user's friend"))
+        assertEquals(listOf("Mom New"), facts.mentionedPeople("Amma-ku call pannu"))
+        assertEquals(listOf("Mom New", "Vikram"), facts.mentionedPeople("call amma and my friend"))
+        assertEquals(facts.all(), PersonalFacts.fromJson(facts.toJson()).all())
+        assertTrue(PersonalFacts.reply(FactCommand.Teach("alias:Amma", "Mom New"), true).contains("Mom New"))
+        assertTrue(facts.apply(FactCommand.Forget("alias:amma")))
+        assertFalse(facts.apply(FactCommand.Forget("alias:amma")))
+    }
+
+    @Test
     fun ordinaryCommandsAreNotTeaching() {
         listOf(
             "veetukku vazhi kaattu", "en veedu enga irukku", "en veedu-kku vazhi kaattu", "en veedu kku cab book pannu",

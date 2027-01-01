@@ -35,6 +35,7 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
                     val kind = k.removePrefix(PLACE)
                     "- ${kind.replaceFirstChar { it.uppercase() }} (${PLACE_WORDS[kind]?.joinToString("/").orEmpty()}): $v"
                 }
+                k.startsWith(ALIAS) -> "- ${k.removePrefix(ALIAS)} is saved in contacts as \"$v\""
                 else -> "- ${k.removePrefix(PERSON)}: the user's $v"
             }
         }
@@ -45,18 +46,36 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
 
     fun mentionedPeople(text: String): List<String> {
         val lower = text.lowercase()
-        return facts.filterKeys { it.startsWith(PERSON) }.filter { (_, relation) ->
-            Regex("(^|[^\\p{L}])${Regex.escape(relation.lowercase())}").containsMatchIn(lower)
-        }.keys.map { it.removePrefix(PERSON) }
+        val out = LinkedHashSet<String>()
+        facts.forEach { (k, v) ->
+            when {
+                k.startsWith(PERSON) -> {
+                    if (Regex("(^|[^\\p{L}])${Regex.escape(v.lowercase())}").containsMatchIn(lower)) {
+                        out.add(k.removePrefix(PERSON))
+                    }
+                }
+                k.startsWith(ALIAS) -> {
+                    val role = k.removePrefix(ALIAS)
+                    if (Regex("(^|[^\\p{L}])${Regex.escape(role.lowercase())}").containsMatchIn(lower)) {
+                        out.add(v)
+                    }
+                }
+            }
+        }
+        return out.toList()
     }
 
     fun toJson(): String = JSONObject(facts as Map<*, *>).toString()
 
     companion object {
         const val MAX_FACTS = 20
+        const val PLACE_PREFIX = "place:"
+        const val PERSON_PREFIX = "person:"
+        const val ALIAS_PREFIX = "alias:"
         private const val MAX_VALUE = 60
-        private const val PLACE = "place:"
-        private const val PERSON = "person:"
+        private const val PLACE = PLACE_PREFIX
+        private const val PERSON = PERSON_PREFIX
+        private const val ALIAS = ALIAS_PREFIX
         private val PLACE_WORDS = linkedMapOf(
             "home" to listOf("veedu", "veetu", "home", "house", "ghar"),
             "office" to listOf("office", "aapis", "work"),
@@ -85,8 +104,29 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
             "^(?:forget|erase)\\s+(?:everything|all)(?:\\s+about\\s+me)?$|^(?:ellathayum|ellathaiyum|ellam|ellaam|sab kuch)\\s+$FORGET_TA$",
             RegexOption.IGNORE_CASE,
         )
+        private val FORGET_ALIAS = Regex(
+            "^(?:forget|erase)\\s+(?:$MY\\s+)?(\\p{L}+(?:\\s+\\p{L}+)?)\\s+(?:contact|alias)$" +
+                "|^(?:$MY\\s+)?(\\p{L}+(?:\\s+\\p{L}+)?)\\s+(?:contact|alias)(?:-?(?:a|ah|ai|va|vai))?\\s+$FORGET_TA$",
+            RegexOption.IGNORE_CASE,
+        )
         private val FORGET_PERSON = Regex(
             "^(?:forget|erase)\\s+(?:about\\s+)?(\\p{L}+(?:\\s+\\p{L}+)?)$|^(\\p{L}+(?:\\s+\\p{L}+)??)(?:-?(?:a|ah|ai|va|vai))?\\s+(?:pathi\\s+)?$FORGET_TA$",
+            RegexOption.IGNORE_CASE,
+        )
+        private val TEACH_ALIAS_IS_SAVED = Regex(
+            "^(?:$MY\\s+)?(\\p{L}[\\p{L}.]*(?:\\s+\\p{L}[\\p{L}.]*)??)\\s+(?:is\\s+)?saved\\s+as\\s+(.+)$",
+            RegexOption.IGNORE_CASE,
+        )
+        private val TEACH_ALIAS_SAVE_AS = Regex(
+            "^save\\s+(?:$MY\\s+)?(\\p{L}[\\p{L}.]*(?:\\s+\\p{L}[\\p{L}.]*)??)\\s+as\\s+(.+)$",
+            RegexOption.IGNORE_CASE,
+        )
+        private val TEACH_ALIAS_CONTACT_IS = Regex(
+            "^(?:$MY\\s+)?(\\p{L}[\\p{L}.]*(?:\\s+\\p{L}[\\p{L}.]*)??)(?:'s)?\\s+(?:contact(?:\\s+name)?|alias)\\s+is\\s+(.+)$",
+            RegexOption.IGNORE_CASE,
+        )
+        private val TEACH_ALIAS_TA = Regex(
+            "^(?:$MY\\s+)?(\\p{L}[\\p{L}.]*(?:\\s+\\p{L}[\\p{L}.]*)??)(?:-?(?:va|vai|a|ah|ai))\\s+(.+?)(?:-?(?:nu|nnu|enna|endru))\\s+(?:save|nyabagam|gnabagam)\\s+(?:pannu|panniko|vechuko|vechukko)$",
             RegexOption.IGNORE_CASE,
         )
         private val NOT_A_VALUE = Regex(
@@ -119,6 +159,16 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
             return v
         }
 
+        private fun aliasValue(raw: String): String? {
+            val v = raw.replace(FILLER_TAIL, "")
+                .replace(Regex("^[\"']+|[\"']+$"), "")
+                .replace(Regex("[^\\p{L}\\p{M}\\p{N} .,'/-]"), "")
+                .trim()
+                .trimEnd(',', '.')
+            if (v.length !in 2..MAX_VALUE || NOT_A_VALUE.containsMatchIn(v) || v.none { it.isLetter() }) return null
+            return v
+        }
+
         private fun name(raw: String?): String? {
             val n = raw?.trim().orEmpty()
             if (n.length !in 2..30 || n.lowercase() in NOT_A_NAME || n.split(' ').any { it.lowercase() in NOT_A_NAME }) return null
@@ -133,6 +183,9 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
                 val kind = placeKind(m.groupValues[1].ifEmpty { m.groupValues[2] }) ?: return null
                 return FactCommand.Forget(PLACE + kind)
             }
+            FORGET_ALIAS.matchEntire(text)?.let { m ->
+                return name(m.groupValues[1].ifEmpty { m.groupValues[2] })?.let { FactCommand.Forget(ALIAS + it) }
+            }
             FORGET_PERSON.matchEntire(text)?.let { m ->
                 return name(m.groupValues[1].ifEmpty { m.groupValues[2] })?.let { FactCommand.Forget(PERSON + it) }
             }
@@ -142,6 +195,13 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
             }
             LIVE_IN.matchEntire(text)?.let { m -> return value(m.groupValues[1])?.let { FactCommand.Teach(PLACE + "home", it) } }
             WORK_AT.matchEntire(text)?.let { m -> return value(m.groupValues[1])?.let { FactCommand.Teach(PLACE + "office", it) } }
+            for (re in listOf(TEACH_ALIAS_IS_SAVED, TEACH_ALIAS_SAVE_AS, TEACH_ALIAS_CONTACT_IS, TEACH_ALIAS_TA)) {
+                re.matchEntire(text)?.let { m ->
+                    val role = name(m.groupValues[1]) ?: return null
+                    val saved = aliasValue(m.groupValues[2]) ?: return null
+                    return FactCommand.Teach(ALIAS + role, saved)
+                }
+            }
             TEACH_PERSON.matchEntire(text)?.let { m ->
                 val who = name(m.groupValues[1]) ?: return null
                 return FactCommand.Teach(PERSON + who, m.groupValues[2].lowercase())
@@ -150,10 +210,13 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
         }
 
         fun reply(cmd: FactCommand, changed: Boolean): String = when (cmd) {
-            is FactCommand.Teach -> if (cmd.key.startsWith(PERSON)) {
-                "சரி, ${cmd.key.removePrefix(PERSON)} உங்க ${cmd.value}-னு ஞாபகம் வச்சுக்கிறேன்."
-            } else {
-                "சரி, உங்க ${cmd.key.removePrefix(PLACE)} ${cmd.value}-னு ஞாபகம் வச்சுக்கிறேன்."
+            is FactCommand.Teach -> when {
+                cmd.key.startsWith(ALIAS) ->
+                    "சரி, ${cmd.key.removePrefix(ALIAS)} contact-ஆ ${cmd.value}-னு ஞாபகம் வச்சுக்கிறேன்."
+                cmd.key.startsWith(PERSON) ->
+                    "சரி, ${cmd.key.removePrefix(PERSON)} உங்க ${cmd.value}-னு ஞாபகம் வச்சுக்கிறேன்."
+                else ->
+                    "சரி, உங்க ${cmd.key.removePrefix(PLACE)} ${cmd.value}-னு ஞாபகம் வச்சுக்கிறேன்."
             }
             is FactCommand.Forget -> if (changed) "சரி, மறந்துட்டேன்." else "அதைப் பத்தி எதுவும் save ஆகல."
             is FactCommand.ForgetAll -> "சரி, எல்லாத்தையும் மறந்துட்டேன்."
@@ -164,7 +227,7 @@ class PersonalFacts(initial: Map<String, String> = emptyMap()) {
             val map = LinkedHashMap<String, String>()
             for (k in o.keys()) {
                 val v = o.optString(k)
-                if ((k.startsWith(PLACE) || k.startsWith(PERSON)) && v.length in 1..MAX_VALUE) map[k] = v
+                if ((k.startsWith(PLACE) || k.startsWith(PERSON) || k.startsWith(ALIAS)) && v.length in 1..MAX_VALUE) map[k] = v
             }
             return PersonalFacts(map.entries.toList().takeLast(MAX_FACTS).associate { it.key to it.value })
         }

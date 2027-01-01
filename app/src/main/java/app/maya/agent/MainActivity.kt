@@ -8,6 +8,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -49,7 +50,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import app.maya.agent.core.FactCommand
+import app.maya.agent.core.PersonalFacts
 import app.maya.agent.core.ReplyLanguages
+import app.maya.agent.service.FACTS_FILE
 import app.maya.agent.service.LogExportProvider
 import app.maya.agent.service.MascotMood
 import app.maya.agent.service.MayaService
@@ -58,6 +62,7 @@ import app.maya.agent.service.RawLog
 import app.maya.agent.service.SecretStore
 import app.maya.agent.ui.MascotAnimator
 import app.maya.agent.ui.MayaTokens
+import java.io.File
 import java.lang.ref.WeakReference
 import kotlin.math.cos
 import kotlin.math.sin
@@ -132,6 +137,9 @@ class MainActivity : Activity() {
     private var mascotSideToggleBtn: Button? = null
     private var savedMemoryText: TextView? = null
     private var capabilitiesHost: LinearLayout? = null
+    private var aliasesHost: LinearLayout? = null
+    private var assistDisabledBanner: LinearLayout? = null
+    private var fromAssistDisabled = false
     private var localMemoryStore: app.maya.agent.memory.MayaMemoryStore? = null
 
     private fun memoryStoreForUi(): app.maya.agent.memory.MayaMemoryStore {
@@ -187,6 +195,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         RawLog.init(this, RawLog.isEnabled(this))
         RawLog.log("ui", "main_create action=${intent?.action} flags=${intent?.flags} pkg=$callingPackage ref=$referrer")
+        fromAssistDisabled = intent?.getBooleanExtra(EXTRA_FROM_ASSIST_DISABLED, false) == true
         loadTheme()
         applySystemBars(colorBg)
 
@@ -224,10 +233,23 @@ class MainActivity : Activity() {
         startMascotLife()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_FROM_ASSIST_DISABLED, false) && MayaService.instance == null) {
+            fromAssistDisabled = true
+            if (showingSettings) setSettingsVisible(false)
+        }
+        refreshStatus()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshStatus()
-        if (showingSettings) refreshCapabilitiesCard()
+        if (showingSettings) {
+            refreshCapabilitiesCard()
+            refreshAliasesCard()
+        }
         startMascotLife()
         mainHandler.removeCallbacks(setupPoll)
         mainHandler.postDelayed(setupPoll, SETUP_POLL_MS)
@@ -339,6 +361,41 @@ class MainActivity : Activity() {
         topBar.addView(brand)
         topBar.addView(gearBtn)
         container.addView(topBar)
+
+        assistDisabledBanner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                setColor(colorPinkContainer)
+                cornerRadius = dp(MayaTokens.RADIUS_LG).toFloat()
+                setStroke(dp(1), colorPink)
+            }
+            setPadding(dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_3), dp(MayaTokens.SPACE_4), dp(MayaTokens.SPACE_3))
+            layoutParams = LinearLayout.LayoutParams(maxW, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(MayaTokens.SPACE_2)
+            }
+            visibility = View.GONE
+            addView(bodyText("Triple-tap needs Accessibility on", colorCream, true))
+            addView(captionText("Turn on Maya in Accessibility settings so triple-tap can start listening.", colorMuted).apply {
+                setPadding(0, dp(MayaTokens.SPACE_1), 0, dp(MayaTokens.SPACE_2))
+            })
+            val row = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(styledPillButton("Enable Accessibility", colorAccent, colorInk, colorBg, 0, fullWidth = false) {
+                openAccessibilitySettings()
+            }.apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(MayaTokens.SPACE_2)
+                }
+            })
+            row.addView(styledPillButton("Dismiss", colorSurfaceHi, colorCream, colorCream, 0, fullWidth = false, minWidthDp = 84) {
+                fromAssistDisabled = false
+                visibility = View.GONE
+            })
+            addView(row)
+        }
+        container.addView(assistDisabledBanner)
 
         val middleScroll = ScrollView(this).apply {
             isFillViewport = true
@@ -876,6 +933,39 @@ class MainActivity : Activity() {
         })
         col.addView(safetyCard)
 
+        val aliasesCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
+        aliasesCard.addView(sectionHeading("Family and contact aliases", colorCream))
+        aliasesCard.addView(captionText("Map who someone is or what name they are saved under in your contacts (for example, Amma saved as Mom New).", colorMuted))
+        aliasesHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(MayaTokens.SPACE_2), 0, dp(MayaTokens.SPACE_2))
+        }
+        aliasesCard.addView(aliasesHost)
+        val aliasRoleInput = styledInput("Call word / relation (e.g. Amma)", "", password = false, contentDesc = "Family role or call word")
+        aliasesCard.addView(aliasRoleInput)
+        val aliasSavedInput = styledInput("Saved contact name (e.g. Mom New)", "", password = false, contentDesc = "Saved contact name").apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(MayaTokens.SPACE_2)
+            }
+        }
+        aliasesCard.addView(aliasSavedInput)
+        aliasesCard.addView(styledPillButton("Save alias", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_2) {
+            val roleRaw = aliasRoleInput.text.toString().trim()
+            val savedName = aliasSavedInput.text.toString().trim()
+            if (roleRaw.length !in 2..30 || savedName.length !in 2..60) {
+                Toast.makeText(this@MainActivity, "Enter both a call word and a saved contact name.", Toast.LENGTH_SHORT).show()
+                return@styledPillButton
+            }
+            val role = roleRaw.split(Regex("\\s+")).joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+            applyPersonalFactCommand(FactCommand.Teach(PersonalFacts.ALIAS_PREFIX + role, savedName))
+            aliasRoleInput.setText("")
+            aliasSavedInput.setText("")
+            refreshAliasesCard()
+            Toast.makeText(this@MainActivity, "Saved $role as $savedName", Toast.LENGTH_SHORT).show()
+        })
+        col.addView(aliasesCard)
+        refreshAliasesCard()
+
         val permCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
         permCard.addView(sectionHeading("Optional permissions", colorCream))
         settingsContactsChip = stateChip(colorMuted, colorSurfaceHi)
@@ -1039,6 +1129,23 @@ class MainActivity : Activity() {
         })
         col.addView(logsCard)
 
+        val requestCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
+        requestCard.addView(sectionHeading("Request a feature", colorCream))
+        requestCard.addView(captionText("Describe what you want Maya to do next. Opens your share sheet so you choose where to send it.", colorMuted).apply {
+            setPadding(0, 0, 0, dp(MayaTokens.SPACE_2))
+        })
+        val featureInput = styledInput("What should Maya do?", "", password = false, contentDesc = "Feature request").apply {
+            isSingleLine = false
+            minLines = 2
+            maxLines = 4
+            gravity = Gravity.TOP or Gravity.START
+        }
+        requestCard.addView(featureInput)
+        requestCard.addView(styledPillButton("Send request", colorSurfaceHi, colorCream, colorAccent, MayaTokens.SPACE_2) {
+            sendFeatureRequest(featureInput.text.toString())
+        })
+        col.addView(requestCard)
+
         col.addView(captionText("Sarvam AI only. Volume Down stops Maya immediately.", colorMuted).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(MayaTokens.SPACE_2), 0, 0)
@@ -1090,6 +1197,88 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+    private fun readPersonalFactsSnapshot(): Map<String, String> {
+        MayaService.instance?.let { service ->
+            return synchronized(service.personalFacts) { service.personalFacts.all() }
+        }
+        val file = File(filesDir, FACTS_FILE)
+        val raw = runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()
+        return PersonalFacts.fromJson(raw).all()
+    }
+
+    private fun applyPersonalFactCommand(cmd: FactCommand): Boolean {
+        val file = File(filesDir, FACTS_FILE)
+        MayaService.instance?.let { service ->
+            return synchronized(service.personalFacts) {
+                service.personalFacts.apply(cmd).also { changed ->
+                    if (changed) runCatching { file.writeText(service.personalFacts.toJson()) }
+                }
+            }
+        }
+        val raw = runCatching { file.takeIf { it.exists() }?.readText() }.getOrNull()
+        val facts = PersonalFacts.fromJson(raw)
+        return facts.apply(cmd).also { changed ->
+            if (changed) runCatching { file.writeText(facts.toJson()) }
+        }
+    }
+
+    private fun refreshAliasesCard() {
+        val host = aliasesHost ?: return
+        host.removeAllViews()
+        val entries = readPersonalFactsSnapshot().entries.filter {
+            it.key.startsWith(PersonalFacts.ALIAS_PREFIX) || it.key.startsWith(PersonalFacts.PERSON_PREFIX)
+        }
+        if (entries.isEmpty()) {
+            host.addView(captionText("No family members or contact aliases saved yet.", colorMuted))
+            return
+        }
+        entries.forEach { (key, value) ->
+            val label = if (key.startsWith(PersonalFacts.ALIAS_PREFIX)) {
+                "${key.removePrefix(PersonalFacts.ALIAS_PREFIX)} -> $value"
+            } else {
+                "${key.removePrefix(PersonalFacts.PERSON_PREFIX)} ($value)"
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(MayaTokens.SPACE_1), 0, dp(MayaTokens.SPACE_1))
+            }
+            row.addView(bodyText(label, colorCream, false).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(MayaTokens.SPACE_2)
+                }
+            })
+            row.addView(styledPillButton("Remove", colorSurfaceHi, colorPink, colorPink, 0, fullWidth = false, minWidthDp = 80) {
+                applyPersonalFactCommand(FactCommand.Forget(key))
+                refreshAliasesCard()
+                Toast.makeText(this@MainActivity, "Removed", Toast.LENGTH_SHORT).show()
+            })
+            host.addView(row)
+        }
+    }
+
+    private fun sendFeatureRequest(rawText: String) {
+        val requestText = rawText.trim()
+        if (requestText.isEmpty()) {
+            Toast.makeText(this, "Write a short request first.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty().ifBlank { "unknown" }
+        val body = "Maya feature request (v$version)\n\n$requestText"
+        val share = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Maya feature request")
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        runCatching {
+            startActivity(Intent.createChooser(share, "Send feature request"))
+        }.onFailure {
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            clipboard?.setPrimaryClip(ClipData.newPlainText("Maya feature request", body))
+            Toast.makeText(this, "Copied request to clipboard", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun refreshSavedMemoryCard() {
@@ -1184,7 +1373,12 @@ class MainActivity : Activity() {
         showingSettings = show
         homeView.visibility = if (show) View.GONE else View.VISIBLE
         settingsScroll.visibility = if (show) View.VISIBLE else View.GONE
-        if (show) refreshCapabilitiesCard() else refreshStatus()
+        if (show) {
+            refreshCapabilitiesCard()
+            refreshAliasesCard()
+        } else {
+            refreshStatus()
+        }
     }
 
     private fun onActionPillClick() {
@@ -1263,6 +1457,8 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val hasKey = SecretStore.hasApiKey(this)
         val hasA11y = MayaService.instance != null
+        if (hasA11y) fromAssistDisabled = false
+        assistDisabledBanner?.visibility = if (fromAssistDisabled && !hasA11y) View.VISIBLE else View.GONE
         val hasMic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val contactsStatus = SetupPermissions.contactsStatus {
             checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
@@ -1358,6 +1554,7 @@ class MainActivity : Activity() {
         settingsLangButton.text = "Reply language: " + languageLabel(langPref)
         stylePermButton(settingsAssistantBtn, hasAssistantDefault, "Maya is default assistant", "Make Maya my assistant")
         refreshSavedMemoryCard()
+        if (showingSettings) refreshAliasesCard()
 
         wakePillText.text = if (wakeOn) "Wake on" else "Wake off"
         langPillText.text = ReplyLanguages.pinned(langPref)?.englishName ?: "Auto lang"
@@ -2575,6 +2772,7 @@ class MainActivity : Activity() {
         const val KEY_EXTRA_SENSITIVE_APPS = "extra_sensitive_apps"
         const val KEY_REPLY_LANGUAGE = "reply_language"
         const val KEY_SETUP_SKIPPED = "setup_skipped_optional"
+        const val EXTRA_FROM_ASSIST_DISABLED = "from_assist_disabled"
         private const val SETUP_POLL_MS = 1000L
     }
 }
