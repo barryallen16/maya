@@ -1175,6 +1175,12 @@ class PlannerPlainOpenTest {
         val multiSetTranscript = "set a 3 minute timer and a 15 minute timer"
         val multiSetPlan = Planner.parse(raw, emptyList(), emptySet(), multiSetTranscript)!!
         assertEquals(listOf(PlanStep.SetTimer(180), PlanStep.SetTimer(900)), multiSetPlan.steps)
+
+        val stoveTranscript = "set a 3 min timer for tea and 15 min timer for rice, don't forget to turn off the stove"
+        val stovePlan = Planner.parse(raw, emptyList(), emptySet(), stoveTranscript)!!
+        assertEquals(listOf(PlanStep.SetTimer(180), PlanStep.SetTimer(900)), stovePlan.steps)
+        assertFalse(Planner.isTimerCancelTranscript(stoveTranscript))
+        assertFalse(Planner.isTimerCancelTranscript("set a 5 mango timer"))
     }
 
     @Test
@@ -1190,6 +1196,7 @@ class PlannerPlainOpenTest {
             "Naga-க்கு message பண்ணி வீட்டுக்கு வந்துட்டாங்களான்னு சொல்லு.",
             "Naga-க்கு message பண்ணி வீட்டுக்கு வந்தனான்னு சொல்லு.",
             "Naga-க்கு message பண்ணி வீட்டுக்கு வந்தனாளான்னு சொல்லு.",
+            "Naga-க்கு message பண்ணி வீட்டுக்கு வந்துட்டாங்கன்னு சொல்லு.",
         ).forEach { transcript ->
             val p = Planner.parse(raw, names, apps, transcript)!!
             assertEquals(transcript, listOf(PlanStep.WhatsAppMessage(0, "வீட்டுக்கு வந்துட்டாயா?")), p.steps)

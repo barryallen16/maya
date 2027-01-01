@@ -958,22 +958,28 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         RegexOption.IGNORE_CASE,
     )
     private val DURATION_NUM_UNIT = Regex(
-        "(\\d+)\\s*(?:(seconds?|secs?|sec|s|விநாடி|வினாடி|செகண்ட்)|(minutes?|mins?|min|m|நிமிஷத்துக்கு|நிமிடத்துக்கு|நிமிஷம்|நிமிடம்)|(hours?|hrs?|hr|h|மணிக்கு|மணிநேரம்|மணி))",
+        "(\\d+)\\s*(?:(seconds?|secs?|sec|s\\b|விநாடி|வினாடி|செகண்ட்)|(minutes?|mins?|min|m\\b|நிமிஷத்துக்கு|நிமிடத்துக்கு|நிமிஷம்|நிமிடம்)|(hours?|hrs?|hr|h\\b|மணிக்கு|மணிநேரம்|மணி))",
         RegexOption.IGNORE_CASE,
     )
     private val CLAUSE_BOUNDARY = Regex("[,;]|\\b(?:and|then)\\b|பண்ணிட்டு", RegexOption.IGNORE_CASE)
 
     internal fun isTimerCancelTranscript(transcript: String): Boolean =
-        TIMER_WORD.containsMatchIn(transcript) && TIMER_CANCEL_CUE.containsMatchIn(transcript)
+        transcript.split(CLAUSE_BOUNDARY).any { clause ->
+            TIMER_WORD.containsMatchIn(clause) && TIMER_CANCEL_CUE.containsMatchIn(clause)
+        }
 
     private fun extractCancelledTimerSeconds(transcript: String): Int? {
-        val cancelMatch = TIMER_CANCEL_CUE.find(transcript) ?: return null
-        val before = transcript.substring(0, cancelMatch.range.first)
-        val fromBefore = DURATION_NUM_UNIT.findAll(before).lastOrNull()?.let(::durationMatchToSeconds)
-        if (fromBefore != null) return fromBefore
-        val after = transcript.substring(cancelMatch.range.last + 1)
-        val clauseEnd = CLAUSE_BOUNDARY.find(after)?.range?.first ?: after.length
-        return DURATION_NUM_UNIT.find(after.substring(0, clauseEnd))?.let(::durationMatchToSeconds)
+        for (clause in transcript.split(CLAUSE_BOUNDARY)) {
+            if (!TIMER_WORD.containsMatchIn(clause)) continue
+            val cancelMatch = TIMER_CANCEL_CUE.find(clause) ?: continue
+            val before = clause.substring(0, cancelMatch.range.first)
+            val fromBefore = DURATION_NUM_UNIT.findAll(before).lastOrNull()?.let(::durationMatchToSeconds)
+            if (fromBefore != null) return fromBefore
+            val after = clause.substring(cancelMatch.range.last + 1)
+            val fromAfter = DURATION_NUM_UNIT.find(after)?.let(::durationMatchToSeconds)
+            if (fromAfter != null) return fromAfter
+        }
+        return null
     }
 
     private fun durationMatchToSeconds(m: MatchResult): Int? {
@@ -989,7 +995,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
     private val INDIRECT_ASK_EN = Regex("\\bask\\b", RegexOption.IGNORE_CASE)
     private val INDIRECT_REQUEST = Regex(
         "\\b(?:ask|kelu|kelunga)\\b|கேளு|கேளுங்க|கேள்" +
-            "|(?=.*(?:\\b(?:tell|sollu|sollunga)\\b|சொல்லு|சொல்லுங்க))(?=.*(?:\\b(?:he|him|his|she|her|they|them|their|avan|aval|avanga|avargal)\\b|அவன்|அவள்|அவங்க|அவர்|ட்டான்னு|ட்டானான்னு|ட்டாள்னு|ட்டாளான்னு|ட்டாங்கனு|ட்டாங்களான்னு|னான்னு|னானான்னு|னாளான்னு|னாளானு))",
+            "|(?=.*(?:\\b(?:tell|sollu|sollunga)\\b|சொல்லு|சொல்லுங்க))(?=.*(?:\\b(?:he|him|his|she|her|they|them|their|avan|aval|avanga|avargal)\\b|அவன்|அவள்|அவங்க|அவர்|ட்டான்னு|ட்டானான்னு|ட்டாள்னு|ட்டாளான்னு|ட்டாங்கனு|ட்டாங்கன்னு|ட்டாங்களான்னு|னான்னு|னானான்னு|னாளான்னு|னாளானு|னாங்கனு|னாங்கன்னு))",
         RegexOption.IGNORE_CASE,
     )
     private val LITERAL_COMMAND_WORDS = Regex(

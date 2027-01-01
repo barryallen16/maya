@@ -87,11 +87,11 @@ object SafetyGate {
         RegexOption.IGNORE_CASE,
     )
     private val POST_COMMA_ADDRESS_REGEX = Regex(
-        "(?:^|[,\\u00b7])\\s*post\\s*,|\\bpost\\s*,\\s*[^,]+(?:,|\\s+\\d{6}\\b)",
+        "(?:^|[,\\u00b7])\\s*post\\s*,\\s*[^,]+(?:,\\s*[^,]+){1,}|\\bpost\\s*,\\s*[^,]+,\\s*[^,\\d]*\\b\\d{6}\\b",
         RegexOption.IGNORE_CASE,
     )
     private val POST_PIN_REGEX = Regex(
-        "\\bpost\\b.{0,40}\\b\\d{6}\\b",
+        "\\bpost\\b[^#]{0,40}(?:[,\\u00b7]|\\b(?:pin|pincode|india|tamil\\s+nadu|karnataka|kerala|andhra|telangana|maharashtra|delhi)\\b)[^#]{0,24}(?<!#)\\b\\d{6}\\b",
         RegexOption.IGNORE_CASE,
     )
 

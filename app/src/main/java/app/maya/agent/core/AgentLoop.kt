@@ -915,7 +915,8 @@ class AgentLoop(
         val vid = target.viewId?.lowercase() ?: return false
         if (WHATSAPP_HEADER_ID_SUFFIXES.none { vid.endsWith(it) }) return false
         val hasEntry = tree.nodes.any { it.viewId?.lowercase()?.endsWith(":id/entry") == true }
-        if (hasEntry && !CHAT_INFO_GOAL.containsMatchIn(goal)) return true
+        if (CHAT_INFO_GOAL.containsMatchIn(goal) && pinnedDraft.isNullOrBlank()) return false
+        if (hasEntry) return true
         return !expectedContact.isNullOrBlank() || !pinnedDraft.isNullOrBlank() || looksLikePersonMessageGoal(goal)
     }
 

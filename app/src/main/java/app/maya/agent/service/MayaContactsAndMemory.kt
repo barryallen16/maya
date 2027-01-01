@@ -212,7 +212,21 @@ internal fun MayaService.executeDirect(
     if (dictated != null) {
         if (cmd.whatsapp) return null
         val contacts = if (hasContactsPermission()) loadContacts() else emptyList()
-        val matchByNumber = ContactResolver.matchByNumber(dictated, contacts)
+        val matches = ContactResolver.matchByNumber(dictated, contacts, preferredName = cmd.name)
+        if (matches.size > 1) {
+            val candidates = matches.take(3).map { ContactMatch(it, 1.0) }
+            RawLog.log("direct", "call dictated=true matched=${matches.size} ambiguous=true")
+            val chosen = pickContactByVoice(candidates, client, apiKey, overlayCtrl) { m ->
+                formatCallConfirmPrompt(m, candidates, ::spokenName)
+            }
+            if (chosen == null) {
+                speakBlocking(apiKey, "சரி, cancel பண்ணிட்டேன்.", cacheKey = "cancelled")
+                return LoopResult("denied", 0, "Call cancelled")
+            }
+            if (stopped.get()) return LoopResult("stopped", 0, "Stopped")
+            return placeCall(chosen.contact)
+        }
+        val matchByNumber = matches.firstOrNull()
         val target = matchByNumber ?: ContactEntry(name = cmd.name.ifBlank { dictated }, number = dictated)
         val tail = target.number.filter(Char::isDigit).takeLast(4)
         val prompt = if (matchByNumber != null) {

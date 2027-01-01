@@ -2839,7 +2839,7 @@ class AgentLoopTest {
             assertTrue("Expected ALREADY_IN_CHAT for '$goal'", runtime.lastUserPrompt.contains("ALREADY_IN_CHAT"))
         }
 
-        for (goal in listOf("open group info", "open contact info", "rename the group", "open the profile photo")) {
+        for (goal in listOf("open group info", "open contact info", "rename the group", "open the profile photo", "open Ravi's contact info on WhatsApp", "rename the family group on WhatsApp")) {
             val runtime = FakeRuntime(
                 trees = ArrayDeque(listOf(groupChat)),
                 modelReplies = ArrayDeque(listOf("tap 3", "done Opened")),

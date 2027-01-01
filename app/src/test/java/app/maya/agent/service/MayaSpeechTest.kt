@@ -178,6 +178,9 @@ class MayaSpeechTest {
         assertEquals("மதேசம்", sanitizeForTts("மதேசம்._"))
         assertEquals("Set alarm for 10.30 and 3.5 minutes.", sanitizeForTts("Set alarm for 10.30 and 3.5 minutes."))
         assertEquals("Open https://example.com/a_b/c.d now.", sanitizeForTts("Open https://example.com/a_b/c.d now."))
+        assertEquals("Meet at 10 a.m. or 6 p.m., e.g. at example.com.", sanitizeForTts("Meet at 10 a.m. or 6 p.m., e.g. at example.com."))
+        assertEquals("Temp is 32\u00b0C today.", sanitizeForTts("Temp is 32\u00b0C today."))
+        assertEquals("\u0915\u094d\u200c\u0937", sanitizeForTts("\u0915\u094d\u200c\u0937"))
     }
 
     @Test

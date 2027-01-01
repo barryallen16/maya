@@ -671,7 +671,7 @@ class SafetyGateTest {
             TargetInfo("com.rapido.passenger", "Item 3 of 9 \u00b7 Wonderla Chennai Quarters \u00b7 Post, Illalur, Tamil Nadu, India"),
             TargetInfo("com.ubercab", "Illalur Post, Tamil Nadu 603103"),
             TargetInfo("com.example.maps", "Main Road, Post Office Road, Chennai"),
-            TargetInfo("com.rapido.passenger", "Wonderla Quarters, Post, Illalur"),
+            TargetInfo("com.rapido.passenger", "Wonderla Quarters, Post, Illalur, Tamil Nadu"),
             TargetInfo("com.example.maps", "PO Box 123, Anna Nagar"),
         )
         for (target in postalRows) {
@@ -688,6 +688,9 @@ class SafetyGateTest {
             TargetInfo("com.example.social", "Post now"),
             TargetInfo("com.example.social", "Post to Chennai group"),
             TargetInfo("com.example.social", "Create post"),
+            TargetInfo("com.example.social", "Post, comment"),
+            TargetInfo("com.example.social", "Share, Post, Repost"),
+            TargetInfo("com.example.social", "Post update #123456"),
             TargetInfo("com.example.social", "Wonderla Post, Tamil Nadu, India", viewId = "com.example.social:id/post_button"),
         )
         for (target in socialActions) {

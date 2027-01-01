@@ -161,16 +161,26 @@ object ContactResolver {
         return idx
     }
 
-    fun matchByNumber(raw: String, contacts: List<ContactEntry>): ContactEntry? {
+    fun matchByNumber(raw: String, contacts: List<ContactEntry>, preferredName: String = ""): List<ContactEntry> {
         val digits = raw.filter(Char::isDigit)
-        if (digits.length !in 7..15 || contacts.isEmpty()) return null
+        if (digits.length !in 7..15 || contacts.isEmpty()) return emptyList()
         val exact = contacts.filter { it.number.filter(Char::isDigit) == digits }
-        if (exact.isNotEmpty()) return exact.reduce { a, b -> if (better(b, a)) b else a }
-        val tail = contacts.filter { c ->
-            val cd = c.number.filter(Char::isDigit)
-            cd.length >= 7 && (cd.endsWith(digits) || digits.endsWith(cd))
+        val pool = if (exact.isNotEmpty()) {
+            exact
+        } else {
+            contacts.filter { c ->
+                val cd = c.number.filter(Char::isDigit)
+                cd.length >= 7 && (cd.endsWith(digits) || digits.endsWith(cd))
+            }
         }
-        return tail.reduceOrNull { a, b -> if (better(b, a)) b else a }
+        if (pool.size <= 1 || preferredName.isBlank()) return pool
+        val want = normalize(preferredName)
+        val exactName = pool.filter { normalize(it.name) == want }
+        if (exactName.isNotEmpty()) return exactName
+        val scored = pool.map { it to score(preferredName, it.name) }
+        val top = scored.maxOf { it.second }
+        if (top >= MIN_SCORE) return scored.filter { it.second == top }.map { it.first }
+        return pool
     }
 
     fun resolve(spoken: String, contacts: List<ContactEntry>): ContactResolution {
@@ -228,7 +238,7 @@ object DirectCommands {
         RegexOption.IGNORE_CASE,
     )
     private val TRAILING_PHONE = Regex(
-        "(?:\\s+(?:on|at|to|number|no\\.?|num))?\\s*(\\+?\\d[\\d\\s\\-()]{5,18}\\d)\\s*$",
+        "(?:\\s+(?:on|at|to|number|no\\.?|num)){0,2}\\s*(\\+?\\d[\\d\\s\\-()]{5,18}\\d)\\s*$",
         RegexOption.IGNORE_CASE,
     )
 

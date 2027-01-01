@@ -192,6 +192,10 @@ class DirectCommandsTest {
             DirectCommands.parse("Shrikha-க்கு call பண்ணுங்க 98765 00001."),
         )
         assertEquals(
+            DirectCommand.Call("Shrikha", false, "9876500001"),
+            DirectCommands.parse("Call Shrikha on number 9876500001"),
+        )
+        assertEquals(
             DirectCommand.Call("Shrikha", false, "+919876500001"),
             DirectCommands.parse("Shrikha-kku call pannu +91 98765 00001"),
         )
@@ -211,12 +215,19 @@ class DirectCommandsTest {
             ContactEntry("Shrikha Office", "9876500002", starred = true),
             ContactEntry("Shrikha Alt", "9876500003"),
         )
-        assertEquals("Shrikha", ContactResolver.matchByNumber("9876500001", book)?.name)
-        assertEquals("Shrikha Office", ContactResolver.matchByNumber("+91 98765 00002", book)?.name)
-        assertEquals("Shrikha Alt", ContactResolver.matchByNumber("6500003", book)?.name)
-        assertNull(ContactResolver.matchByNumber("500003", book))
-        assertNull(ContactResolver.matchByNumber("9876500099", book))
-        assertNull(ContactResolver.matchByNumber("1234", book))
+        assertEquals(listOf("Shrikha"), ContactResolver.matchByNumber("9876500001", book).map { it.name })
+        assertEquals(listOf("Shrikha Office"), ContactResolver.matchByNumber("+91 98765 00002", book).map { it.name })
+        assertEquals(listOf("Shrikha Alt"), ContactResolver.matchByNumber("6500003", book).map { it.name })
+        assertTrue(ContactResolver.matchByNumber("500003", book).isEmpty())
+        assertTrue(ContactResolver.matchByNumber("9876500099", book).isEmpty())
+        assertTrue(ContactResolver.matchByNumber("1234", book).isEmpty())
+
+        val shared = listOf(
+            ContactEntry("Home", "9876500001"),
+            ContactEntry("Mom", "9876500001"),
+        )
+        assertEquals(listOf("Mom"), ContactResolver.matchByNumber("9876500001", shared, preferredName = "Mom").map { it.name })
+        assertEquals(listOf("Home", "Mom"), ContactResolver.matchByNumber("9876500001", shared).map { it.name })
     }
 
     @Test

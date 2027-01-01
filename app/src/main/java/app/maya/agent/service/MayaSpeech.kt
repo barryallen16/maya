@@ -686,15 +686,19 @@ private val TRANSLATION_META_NOTE = Regex(
 internal fun stripTranslationNotes(text: String): String =
     text.replace(TRANSLATION_META_NOTE, "").trim()
 
-private val TTS_PROTECTED_SPAN = Regex("""https?://\S+|\S+@\S+\.\S+""")
+private val TTS_PROTECTED_SPAN = Regex("""https?://\S+|\S+@\S+\.\S+|\b[a-zA-Z]\.[a-zA-Z]\.|\b[A-Za-z0-9-]+\.(?:com|org|net|in|io|dev|co|gov|edu)\b""", RegexOption.IGNORE_CASE)
 private val TTS_UNDERSCORES = Regex("""\.+_+|_+""")
 private val TTS_HANDLE_DOT = Regex("""(?<=[\p{L}\p{M}])\.+(?=[\p{L}])""")
 private val TTS_ORPHAN_DOT = Regex("""(?<=\s)\.+(?=\s|$)""")
 private val TTS_WHITESPACE = Regex("""\s+""")
 
-private fun isEmojiOrFormatCodePoint(cp: Int): Boolean {
+private fun isIndicCodePoint(cp: Int): Boolean = cp in 0x0900..0x0D7F
+
+private fun isEmojiOrFormatCodePoint(cp: Int, prevCp: Int, nextCp: Int): Boolean {
+    if (cp == 0x00B0) return false
+    if (cp == 0x200C || cp == 0x200D) return !(isIndicCodePoint(prevCp) && isIndicCodePoint(nextCp))
     if (cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF) return true
-    if (cp == 0x200B || cp == 0x200C || cp == 0x200D || cp == 0x20E3 || cp == 0xFEFF) return true
+    if (cp == 0x200B || cp == 0x20E3 || cp == 0xFEFF) return true
     if (cp in 0x1F000..0x1FAFF) return true
     if (cp in 0x2300..0x23FF || cp in 0x2600..0x27BF || cp in 0x2B00..0x2BFF) return true
     if (cp in 0x2190..0x21FF) return true
@@ -711,10 +715,14 @@ internal fun sanitizeForTts(text: String): String {
     val normalized = Normalizer.normalize(text, Normalizer.Form.NFKC)
     val stripped = StringBuilder(normalized.length)
     var i = 0
+    var prevCp = -1
     while (i < normalized.length) {
         val cp = normalized.codePointAt(i)
-        if (!isEmojiOrFormatCodePoint(cp)) stripped.appendCodePoint(cp)
-        i += Character.charCount(cp)
+        val step = Character.charCount(cp)
+        val nextCp = if (i + step < normalized.length) normalized.codePointAt(i + step) else -1
+        if (!isEmojiOrFormatCodePoint(cp, prevCp, nextCp)) stripped.appendCodePoint(cp)
+        prevCp = cp
+        i += step
     }
     val cleaned = stripped.toString()
     val out = StringBuilder(cleaned.length)
