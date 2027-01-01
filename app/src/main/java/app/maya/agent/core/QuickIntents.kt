@@ -27,7 +27,11 @@ object QuickIntents {
     private val ALARM_REGEX = Regex("^(?:set|put|add|make|create|wake me up with)?\\s*(?:an?|me an?)?\\s*alarm\\s+(?:for|at)\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$|^alarm\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$", RegexOption.IGNORE_CASE)
     private val WAKE_AT_REGEX = Regex("^wake me(?: up)?\\s+at\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$()()()", RegexOption.IGNORE_CASE)
     private val SNOOZE_REGEX = Regex(
-        "^(?:snooze(?:\\s+(?:the\\s+)?alarm)?(?:\\s+(?:for\\s+)?(.+))?|alarm(?:-?(?:a|ah|ai))?\\s+snooze(?:\\s+(?:pannu|pannunga|karo|kar do))?(?:\\s+(.+))?|(?:(?:give\\s+me|let\\s+me\\s+sleep|sleep)\\s+)?(.+?\\bmore\\s+(?:m|min|mins|minute|minutes)))$",
+        "^(?:snooze(?:\\s+(?:the\\s+)?alarm)?(?:\\s+(?:for\\s+)?(.+))?|alarm(?:-?(?:a|ah|ai))?\\s+snooze(?:\\s+(?:pannu|pannunga|karo|kar do))?(?:\\s+(.+))?)$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MORE_MINUTES_REGEX = Regex(
+        "^(?:(?:give\\s+me|let\\s+me\\s+sleep|sleep)\\s+)?(.+?\\bmore\\s+(?:s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours))$",
         RegexOption.IGNORE_CASE,
     )
     private val DISMISS_ALARM_REGEX = Regex(
@@ -152,13 +156,21 @@ object QuickIntents {
             if (place.length in 2..80 && !BLOCK_QUICK_REGEX.containsMatchIn(place)) return QuickCommand.Navigate(place)
         }
         SNOOZE_REGEX.matchEntire(question)?.let { m ->
-            val rawSpan = m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] }.trim()
+            val rawSpan = m.groupValues[1].ifEmpty { m.groupValues[2] }.trim()
             if (rawSpan.isEmpty()) return QuickCommand.SnoozeAlarm(null)
             val span = rawSpan.replace(Regex("\\bmore\\s+"), "")
             val rest = span.replace(DURATION_PART_REGEX, "").replace(Regex("\\b(and|from now|for)\\b"), "").trim()
             val seconds = durationSeconds(span)
             if (seconds != null && rest.isEmpty() && seconds in 60..3600) {
                 return QuickCommand.SnoozeAlarm((seconds / 60).coerceIn(1, 60))
+            }
+        }
+        MORE_MINUTES_REGEX.matchEntire(question)?.let { m ->
+            val span = m.groupValues[1].replace(Regex("\\bmore\\s+"), "")
+            val rest = span.replace(DURATION_PART_REGEX, "").replace(Regex("\\b(and|from now|for)\\b"), "").trim()
+            val seconds = durationSeconds(span)
+            if (seconds != null && rest.isEmpty() && seconds in 1..86400) {
+                return QuickCommand.SetTimer(seconds, label = "Wake up")
             }
         }
         if (DISMISS_ALARM_REGEX.matches(question) && !question.contains(" and ") && !question.contains(" then ")) {
