@@ -104,3 +104,7 @@ For how each solved issue was fixed, see [FIXES.md](FIXES.md).
   At `22:36:57`, Sarvam translate returned `"Youcan'tbeeldthat,Mayawithoutyou,boys."` with no spaces.
 - [ ] I-027: Synchronous `loadContacts()` delays voice mic start by over a second on first turn after permission grant.
   Device: `23128PC33I_94198452` (`2027-01-01 22:32:28` took `811ms`, `22:38:58` took `1247ms`).
+- [ ] I-028: Stop action gave no audible tone and skipped vibration when Maya was only speaking or confirming.
+  Device: `23128PC33I_94198452` (`2027-01-01 22:37:05`, `22:37:14`, `22:34:00`).
+  Root cause: `MayaService.stopTask()` checked only `running || recording || transcribing` and omitted `audioIO.isPlaying() || activeStreamTts != null || overlay?.isConfirmPending()`, and never played a stop tone.
+  Also related: `needs_input` (`22:28:50`) and rejected `"Maya."` / `no_audio` replies speak `"திரும்ப சொல்லுங்க."` without reopening the mic.

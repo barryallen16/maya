@@ -1006,8 +1006,9 @@ class MayaService : AccessibilityService() {
     internal val personalFacts by lazy { PersonalFacts.fromJson(readMemory(FACTS_FILE)) }
 
     fun stopTask() {
-        val wasActive = running.get() || recording.get() || transcribing.get()
-        RawLog.log("stop", "requested running=${running.get()} recording=${recording.get()}")
+        val wasPlaying = audioIO.isPlaying() || activeStreamTts != null
+        val wasActive = running.get() || recording.get() || transcribing.get() || overlay?.isConfirmPending() == true || wasPlaying
+        RawLog.log("stop", "requested running=${running.get()} recording=${recording.get()} transcribing=${transcribing.get()} playing=$wasPlaying")
         stopped.set(true)
         stopCount.incrementAndGet()
         session.bumpEpoch()
@@ -1023,7 +1024,10 @@ class MayaService : AccessibilityService() {
         overlay?.cancelConfirm()
         overlay?.setMood(MascotMood.PUFF, autoResetMs = 2_000L)
         overlay?.showStatus(MayaUiState.STOPPED, "Stopped", "", autoHideMs = 1_200L)
-        if (wasActive) vibrateWake(durationMs = 35L, amplitude = 140)
+        if (wasActive) {
+            vibrateWake(durationMs = 60L, amplitude = 200)
+            Thread({ audioIO.playTone(AudioIO.Tone.LISTEN_END, this) }, "maya-stop-tone").start()
+        }
         if (!wakeEnabled) stopMicForeground()
         resumeWakeWordIfIdle()
     }
