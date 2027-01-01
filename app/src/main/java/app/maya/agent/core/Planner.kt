@@ -219,11 +219,11 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             append("Foreground app: ").append(foregroundPackage.ifEmpty { "unknown" }).append("\n\n")
             if (!about.isNullOrBlank()) append(about.trim().take(MAX_ABOUT_CHARS)).append("\n\n")
             append("Contacts that may be meant:\n").append(contactLines).append("\n\n")
-            append("Installed apps:\n").append(appLines)
             val missingLines = AppCapabilities.missingPromptLines(apps.map { it.packageName }.toSet())
             if (missingLines.isNotEmpty()) {
-                append("\n\nSupported apps not installed:\n").append(missingLines)
+                append("Supported apps not installed:\n").append(missingLines).append("\n\n")
             }
+            append("Installed apps:\n").append(appLines)
         }
     }
 

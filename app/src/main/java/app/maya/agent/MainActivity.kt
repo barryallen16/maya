@@ -2772,7 +2772,7 @@ class MainActivity : Activity() {
         const val KEY_EXTRA_SENSITIVE_APPS = "extra_sensitive_apps"
         const val KEY_REPLY_LANGUAGE = "reply_language"
         const val KEY_SETUP_SKIPPED = "setup_skipped_optional"
-        const val EXTRA_FROM_ASSIST_DISABLED = "from_assist_disabled"
+        const val EXTRA_FROM_ASSIST_DISABLED = app.maya.agent.service.AssistTriggerActivity.EXTRA_FROM_ASSIST_DISABLED
         private const val SETUP_POLL_MS = 1000L
     }
 }

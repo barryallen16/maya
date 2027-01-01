@@ -60,16 +60,18 @@ Commands to run when a device is plugged in:
 
 ### High priority
 
-- [ ] **~1 Call and Bluetooth mic quality:** Check on a real phone whether `WakeWordDetector` keeps holding `AudioRecord(MIC)` during incoming/outgoing calls (no call-state listener exists in `WakeWordDetector.kt` yet), and verify `AudioIO.kt` releases Bluetooth SCO (`MODE_IN_COMMUNICATION` -> `MODE_NORMAL`) promptly so A2DP/headset audio does not stay degraded.
-- [ ] **~2 Silent handoff after playing media:** Skip trailing TTS summary and the 6-second follow-up listen window in `MayaService.finishTurn()` when a video or song starts playing (`PostTapRules.musicAutoCompleteSummary`, `QuickCommand.Media`, YouTube playback) so Maya does not talk over media.
-- [ ] **~3 Triple-tap feedback when Accessibility is off:** `AssistTriggerActivity.kt` shows a Toast and opens `MainActivity`, which is easy to miss. Pass an intent extra so `MainActivity` displays a clear banner/prompt with an **Enable Accessibility** button and a short haptic buzz.
-- [ ] **~4 Headphone mic after triple-tap:** `AssistTriggerActivity.kt` calls `service.listenIfIdle()` before `warmBtMic()`, which can race and record from the phone mic before BT SCO connects. Inspect `bt=... scoWaitMs=...` in logs on a real phone and verify SCO-before-record ordering.
+- [x] **~1 Call and Bluetooth mic quality (code fix):** `WakeWordDetector` now accepts `isCallActive` and pauses/releases `AudioRecord(MIC)` during calls; fixed 3 BT SCO / `MODE_IN_COMMUNICATION` leak paths in `AudioIO.kt`.
+- [ ] **~1 Device check:** Verify call and headphone audio quality live on an Android phone with wake word on and Bluetooth connected.
+- [x] **~2 Silent handoff after playing media:** Added `MediaHandoff.kt` + tests; `MayaService.finishTurn()` and `MayaScreenBridge.kt` skip trailing TTS, translation, and the 6s follow-up listen window when playback starts.
+- [x] **~3 Triple-tap feedback when Accessibility is off:** `AssistTriggerActivity.kt` passes `EXTRA_FROM_ASSIST_DISABLED` and vibrates; `MainActivity.kt` shows an inline banner with **Enable Accessibility** and **Dismiss**.
+- [x] **~4 Headphone mic after triple-tap (code fix):** `AssistTriggerActivity.kt` now warms BT SCO and waits bounded (`1.2s`) via `awaitBtReady()` before calling `service.listenIfIdle()`.
+- [ ] **~4 Device check:** Confirm `assist_bt ready=... waitedMs=...` and `bt=true` in real device logs on Bluetooth headphones.
 
 ### Medium priority
 
-- [ ] **~5 Family members & contact aliases in memory:** Extend `PersonalFacts.kt` (already supports `person:<name> -> relation` like `amma`, `appa`, `anna`, `wife`, `best friend`) with a Settings editor and clearer voice-teaching patterns (e.g. mapping "Amma" to saved contact name "Mom New").
-- [ ] **~6 Dictate and note down a phone number ("oru number soldran note panniko"):** Parse spoken digits (English/Tamil number words), read them back to confirm, and offer to open Dialer pre-filled (`ACTION_DIAL`, never auto-call), copy to clipboard, or save as a note in memory/Google Tasks (avoid `WRITE_CONTACTS`).
-- [ ] **~7 Request a feature (form or voice):** Add a lightweight Settings form and/or voice command that confirms before POSTing a structured feature request to a server or GitHub Issues webhook (needs basic rate limiting/token).
+- [x] **~5 Family members & contact aliases in memory:** Extended `PersonalFacts.kt` with natural `alias:` teach/forget patterns + tests, and added the **Family and contact aliases** Settings editor in `MainActivity.kt` synced to `personal_facts.json`.
+- [x] **~6 Dictate and note down a phone number ("oru number soldran note panniko"):** Added `NumberNote.kt` + tests (English/Tamil/Tanglish digits, `double`/`triple`, confirmation readout, `ACTION_DIAL` only) and wired it into `MayaService.kt`.
+- [x] **~7 Request a feature (form or voice):** Added `FeatureRequest.kt` + tests (PII/key redaction + JSON payload), wired the voice intent in `MayaService.kt`, and added the **Request a feature** Settings card in `MainActivity.kt` using `ACTION_SEND` chooser + clipboard fallback.
 
 ### Research / won't do
 

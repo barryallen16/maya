@@ -166,7 +166,7 @@ internal val FIXED_PHRASES_BY_TEXT: Map<String, String> = FIXED_PHRASES.associat
 internal val STT_KEYTERMS = listOf(
     "Maya", "Settings", "Wi-Fi", "Bluetooth", "Notifications",
     "Messages", "Camera", "Gallery", "Torch", "Alarm", "Timer",
-    "Reminder", "Poll", "Reel", "Reels", "Unread", "WhatsApp", "Instagram",
+    "Reminder", "Poll", "Reel", "Reels", "Unread",
 )
 internal val CONFIRM_KEYTERMS = listOf("allow", "yes", "ok", "send", "cancel", "no", "stop", "wrong", "wait")
 
@@ -442,7 +442,10 @@ class MayaService : AccessibilityService() {
         if (!wakeEnabled) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         startMicForeground()
-        val detector = wakeDetector ?: WakeWordDetector(this) {
+        val detector = wakeDetector ?: WakeWordDetector(
+            context = this,
+            isCallActive = { CallControl.phaseOf(audioMode(), AudioIO.isOwnScoActive()) != CallPhase.IDLE || AudioIO.isCallActive(this) },
+        ) {
             RawLog.log("wake", "triggered running=${running.get()} recording=${recording.get()}")
             mainHandler.post {
                 val phase = CallControl.phaseOf(audioMode(), AudioIO.isOwnScoActive())
@@ -719,6 +722,66 @@ class MayaService : AccessibilityService() {
             pushModelTrace("fact")
             endClarifying()
             return Turn(runFactCommand(factCmd, client, apiKey, currentOverlay), "facts", spoken = true, followUp = true)
+        }
+
+        val numberNote = app.maya.agent.core.NumberNote.parse(utterance)
+            ?: english.takeIf { it.isNotBlank() }?.let { app.maya.agent.core.NumberNote.parse(it) }
+        if (numberNote != null && !stopped.get()) {
+            pushModelTrace("number note")
+            endClarifying()
+            val digits = numberNote.digits
+            if (digits == null) {
+                val ask = when (turnLanguage) {
+                    app.maya.agent.core.ReplyLanguages.TAMIL -> "எந்த நம்பர்? சொல்லுங்க."
+                    app.maya.agent.core.ReplyLanguages.HINDI -> "कौन सा नंबर? बोलिए।"
+                    else -> "Which number should I note down?"
+                }
+                speakBlocking(apiKey, ask)
+                return Turn(LoopResult("ask", 0, ask), "quick", spoken = true, followUp = false)
+            }
+            val confirm = app.maya.agent.core.NumberNote.confirmMessage(digits, turnLanguage)
+            val approved = apiKey.isNotEmpty() && askYesNo(confirm, client, apiKey, currentOverlay)
+            if (approved) {
+                val spec = app.maya.agent.core.NumberNote.dialIntent(digits)
+                if (spec != null) launchIntentSpec(spec)
+                val doneMsg = "Opened dialer with $digits"
+                return Turn(LoopResult("done", 1, doneMsg), "quick", spoken = true, followUp = false)
+            }
+            return Turn(LoopResult("denied", 0, "Okay, skipped."), "quick", spoken = false, followUp = false)
+        }
+
+        val featureReq = app.maya.agent.core.FeatureRequest.parse(utterance)
+            ?: english.takeIf { it.isNotBlank() }?.let { app.maya.agent.core.FeatureRequest.parse(it) }
+        if (featureReq != null && !stopped.get()) {
+            pushModelTrace("feature request")
+            endClarifying()
+            val body = featureReq.text
+            if (body == null) {
+                val ask = when (turnLanguage) {
+                    app.maya.agent.core.ReplyLanguages.TAMIL -> "என்ன feature வேணும்? சொல்லுங்க."
+                    app.maya.agent.core.ReplyLanguages.HINDI -> "कौन सा feature चाहिए? बोलिए।"
+                    else -> "What feature would you like to request?"
+                }
+                speakBlocking(apiKey, ask)
+                return Turn(LoopResult("ask", 0, ask), "quick", spoken = true, followUp = false)
+            }
+            val confirm = when (turnLanguage) {
+                app.maya.agent.core.ReplyLanguages.TAMIL -> "Feature request share பண்ணவா: $body?"
+                app.maya.agent.core.ReplyLanguages.HINDI -> "Feature request share करूँ: $body?"
+                else -> "Share this feature request: $body?"
+            }
+            val approved = apiKey.isNotEmpty() && askYesNo(confirm, client, apiKey, currentOverlay)
+            if (approved) {
+                val payload = app.maya.agent.core.FeatureRequest.buildPayloadJson(body, BuildConfig.VERSION_NAME, System.currentTimeMillis()) ?: body
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_SUBJECT, "Maya feature request")
+                    putExtra(Intent.EXTRA_TEXT, payload)
+                }
+                runCatching { startActivity(Intent.createChooser(send, "Share feature request").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                return Turn(LoopResult("done", 1, "Opened share sheet for feature request"), "quick", spoken = true, followUp = false)
+            }
+            return Turn(LoopResult("denied", 0, "Okay, cancelled."), "quick", spoken = false, followUp = false)
         }
 
         val englishForRouting = english.ifBlank { utterance }

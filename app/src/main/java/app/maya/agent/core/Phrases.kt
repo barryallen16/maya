@@ -179,6 +179,12 @@ object Phrases {
         template("^சரி, (.+?) உங்க (.+)-னு ஞாபகம் வச்சுக்கிறேன்\\.$") { g, lang ->
             written("Okay, I'll remember that your ${g[1]} is ${g[2]}.", "ठीक है, याद रहेगा: आपके ${g[1]}, ${g[2]}।", lang)
         },
+        template("^சரி, (.+?) contact-ஆ (.+)-னு ஞாபகம் வச்சுக்கிறேன்\\.$") { g, lang ->
+            written("Okay, I'll remember ${g[1]} is saved as ${g[2]}.", "ठीक है, याद रहेगा: ${g[1]} का contact नाम ${g[2]}।", lang)
+        },
+        template("^Feature request share பண்ணவா: (.*)\\?$") { g, lang ->
+            withUserWords("${g[1]}", " - share this feature request?", " - यह feature request share करूँ?", lang)
+        },
         template("^Endha contact\\?(.*)$") { g, lang ->
             withUserWords("", "Which contact?${g[1]}", "कौन सा contact?${g[1]}", lang, fixed = g[1].isBlank())
         },
@@ -267,6 +273,8 @@ object Phrases {
         Line("முடிஞ்சிடுச்சு.", "Done.", "हो गया।"),
         Line("Play ஆகல, திரும்ப சொல்லுங்க.", "It didn't start playing. Please say it again.", "Play नहीं हुआ, फिर से बोलिए।"),
         Line("Reminder நேரம் ஆச்சு.", "It's time for your reminder.", "Reminder का समय हो गया।"),
+        Line("எந்த நம்பர்? சொல்லுங்க.", "Which number should I note down?", "कौन सा नंबर? बोलिए।"),
+        Line("என்ன feature வேணும்? சொல்லுங்க.", "What feature would you like to request?", "कौन सा feature चाहिए? बोलिए।"),
     ).associateBy { it.ta }
 
     private val SPOKEN_TAMIL_OVERRIDES: Map<String, String> = mapOf(

@@ -285,6 +285,7 @@ object RawLog {
                 zip.putNextEntry(ZipEntry(entryName))
                 file.inputStream().use { it.copyTo(zip, IO_CHUNK) }
                 zip.closeEntry()
+                newUploaded += entryName
                 sentMedia += file
                 count++
             }
@@ -361,10 +362,17 @@ object RawLog {
             if (code !in 200..299) return UploadResult.Failed("http_$code")
             synchronized(lock) {
                 if (clearGen.get() == startGen) {
-                    delta.sentMediaFiles.forEach { runCatching { it.delete() } }
+                    val deletedEntries = HashSet<String>()
+                    delta.sentMediaFiles.forEach { file ->
+                        val parentName = file.parentFile?.name.orEmpty()
+                        if (runCatching { file.delete() }.getOrDefault(false) && parentName.isNotEmpty()) {
+                            deletedEntries += "$parentName/${file.name}"
+                        }
+                    }
+                    val trimmedUploaded = delta.newUploadedFiles.filterNot { it in deletedEntries }.toSet()
                     prefs.edit()
                         .putLong(KEY_UPLOADED_OFFSET, delta.newTextOffset)
-                        .putStringSet(KEY_UPLOADED_FILES, delta.newUploadedFiles)
+                        .putStringSet(KEY_UPLOADED_FILES, trimmedUploaded)
                         .apply()
                 }
             }

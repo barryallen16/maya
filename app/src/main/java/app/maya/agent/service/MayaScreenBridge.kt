@@ -376,7 +376,9 @@ internal fun MayaService.runScreenAgent(
         }
         effectiveResult
     }
-    val finalSummary = if (result.status == "done" &&
+    val silentMedia = app.maya.agent.core.MediaHandoff.shouldSilenceOutcome("agent", result.status, result.summary)
+    val finalSummary = if (!silentMedia &&
+        result.status == "done" &&
         turnLanguage != app.maya.agent.core.ReplyLanguages.ENGLISH &&
         result.summary.isNotBlank() &&
         app.maya.agent.core.ReplyLanguages.scriptLanguage(result.summary) == null &&
@@ -397,7 +399,7 @@ internal fun MayaService.runScreenAgent(
         finalResult.status == "done" -> session.updateContext(outcome = finalResult.summary)
         else -> session.clearTaskContext()
     }
-    return Turn(finalResult, "agent", spoken = false, followUp = !callTask)
+    return Turn(finalResult, "agent", spoken = silentMedia, followUp = !callTask && !silentMedia)
 }
 
 internal fun MayaService.ensureUnlocked(): Boolean {
