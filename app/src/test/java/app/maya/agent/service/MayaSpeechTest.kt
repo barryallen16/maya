@@ -118,6 +118,34 @@ class MayaSpeechTest {
     }
 
     @Test
+    fun mergeSttKeytermsExcludesSensitivePaymentLabels() {
+        val merged = mergeSttKeyterms(
+            base = listOf("Maya", "Timer"),
+            peopleAndGroups = listOf("Amma"),
+            installedApps = listOf("Chrome", "GPay", "PhonePe", "Paytm", "Maps"),
+        )
+        assertTrue(merged.contains("Chrome"))
+        assertTrue(merged.contains("Maps"))
+        assertFalse(merged.any { it.equals("GPay", ignoreCase = true) })
+        assertFalse(merged.any { it.equals("PhonePe", ignoreCase = true) })
+        assertFalse(merged.any { it.equals("Paytm", ignoreCase = true) })
+    }
+
+    @Test
+    fun looksLikeKeytermDumpDetectsVerbatimListAndIgnoresNormalSpeech() {
+        val keyterms = listOf(
+            "Maya", "Timer", "Alarm", "Settings", "Chrome", "Maps",
+            "GPay", "Google", "Cloud Service", "Theme Store",
+        )
+        val dump = "Maya, Timer, Alarm, Settings, Chrome, Maps, GPay, Google, Cloud Service, Theme Store."
+        assertTrue(looksLikeKeytermDump(dump, keyterms))
+        assertFalse(looksLikeKeytermDump("pay 500 on GPay", keyterms))
+        assertFalse(looksLikeKeytermDump("open Chrome and Maps", keyterms))
+        assertFalse(looksLikeKeytermDump("3 minute timer stop pannitu 15 minute timer vai", keyterms))
+        assertFalse(looksLikeKeytermDump("Maya, Timer, Alarm", keyterms))
+    }
+
+    @Test
     fun stripTranslationNotesRemovesMayuraParentheticalMeta() {
         assertEquals(
             "Settings திறந்தது.",

@@ -23,6 +23,10 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+private val EMAIL_REGEX = Regex("""\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b""")
+
+internal fun redactLogPii(text: String): String = EMAIL_REGEX.replace(text, "[email]")
+
 object RawLog {
     private const val TAG = "Maya"
     private const val FILE_NAME = "maya_raw.log"
@@ -387,7 +391,7 @@ object RawLog {
 
     fun log(stage: String, detail: String) {
         if (!debugLoggingEnabled) return
-        val compact = detail.replace(Regex("[\\r\\n]+"), " | ")
+        val compact = redactLogPii(detail).replace(Regex("[\\r\\n]+"), " | ")
         var offset = 0
         while (offset < compact.length || (offset == 0 && compact.isEmpty())) {
             val end = (offset + LOGCAT_CHUNK).coerceAtMost(compact.length)

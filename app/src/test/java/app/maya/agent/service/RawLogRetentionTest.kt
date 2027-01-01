@@ -61,4 +61,11 @@ class RawLogRetentionTest {
         val d3 = RawLog.writeDeltaZip(dir, File(tmp.root, "z3.zip"), uploadedFiles = d1.newUploadedFiles)
         assertEquals(1, d3.entries)
     }
+
+    @Test
+    fun redactsEmailAddressesInLogPii() {
+        assertEquals("Account [email] selected", redactLogPii("Account user@example.com selected"))
+        assertEquals("no email here", redactLogPii("no email here"))
+        assertEquals("[email] and [email]", redactLogPii("a.b+1@gmail.com and foo@sub.domain.org"))
+    }
 }

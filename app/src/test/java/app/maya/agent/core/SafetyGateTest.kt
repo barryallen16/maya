@@ -66,6 +66,16 @@ class SafetyGateTest {
         assertEquals(VoiceReply.DENY, VoiceConfirm.parse("wait wrong message"))
         assertEquals(VoiceReply.DENY, VoiceConfirm.parse("stop"))
         assertEquals(VoiceReply.UNKNOWN, VoiceConfirm.parse("umm"))
+        assertEquals(VoiceReply.UNKNOWN, VoiceConfirm.parse("Han?"))
+        assertEquals(ConfirmOutcome.Deny, VoiceConfirm.parseConfirm("Han?"))
+        assertEquals(VoiceReply.UNKNOWN, VoiceConfirm.parse("ஹன்?"))
+        assertEquals(VoiceReply.UNKNOWN, VoiceConfirm.parse("ok?"))
+        assertEquals(VoiceReply.UNKNOWN, VoiceConfirm.parse("yes?"))
+        assertEquals(VoiceReply.DENY, VoiceConfirm.parse("no?"))
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("yes"))
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("ஆமா"))
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("சரி"))
+        assertEquals(VoiceReply.ALLOW, VoiceConfirm.parse("anuppu"))
     }
 
     @Test

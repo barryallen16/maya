@@ -372,7 +372,7 @@ object VoiceConfirm {
 
     private val ALLOW_WORDS = setOf(
         "allow", "yes", "yeah", "yep", "ok", "okay", "confirm", "send", "proceed",
-        "sure", "approve", "haan", "han", "bhejo", "bhej", "theek", "thik",
+        "sure", "approve", "haan", "bhejo", "bhej", "theek", "thik",
         "avunu", "pampinchu", "pampu", "sare",
         "aama", "aamaa", "ama", "amaa", "sari", "seri",
         "anuppu", "anuppunga", "pannu", "pannunga", "panlam",
@@ -392,6 +392,7 @@ object VoiceConfirm {
         val tokens = tokenize(raw)
         if (tokens.isEmpty()) return VoiceReply.UNKNOWN
         if (tokens.any { it in DENY_WORDS }) return VoiceReply.DENY
+        if (raw.trim().endsWith("?") && tokens.size == 1) return VoiceReply.UNKNOWN
         if (tokens.any { it in ALLOW_WORDS }) return VoiceReply.ALLOW
         return VoiceReply.UNKNOWN
     }

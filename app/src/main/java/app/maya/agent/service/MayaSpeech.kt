@@ -17,6 +17,7 @@ import app.maya.agent.core.FollowUp
 import app.maya.agent.core.Phrases
 import app.maya.agent.core.ReplyLanguage
 import app.maya.agent.core.ReplyLanguages
+import app.maya.agent.core.SensitiveApps
 import app.maya.agent.core.Spoken
 import app.maya.agent.core.SpokenPart
 import app.maya.agent.core.VoiceConfirm
@@ -216,12 +217,22 @@ internal fun extractChatKeyterms(conversations: List<String?>, senders: List<Str
     return out
 }
 
+internal fun looksLikeKeytermDump(transcript: String, keyterms: List<String>): Boolean {
+    val segments = transcript.split(',')
+        .map { it.trim().trimEnd('.', '!', '?', ';', ':').trim() }
+        .filter { it.isNotEmpty() }
+    if (segments.size < 4 || keyterms.isEmpty()) return false
+    val termSet = keyterms.map { it.trim().lowercase() }.toSet()
+    val matches = segments.count { it.lowercase() in termSet }
+    return matches * 5 >= segments.size * 3
+}
+
 internal fun mergeSttKeyterms(
     base: List<String>,
     peopleAndGroups: List<String>,
     installedApps: List<String>,
     limit: Int = 50,
-): List<String> = (base + peopleAndGroups + installedApps)
+): List<String> = (base + peopleAndGroups + installedApps.filterNot { SensitiveApps.isSensitive(it) })
     .map { it.trim() }
     .filter { it.length in 2..40 }
     .distinctBy { it.lowercase() }
@@ -237,7 +248,7 @@ internal fun MayaService.readLauncherAppLabels(): List<String> {
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         pm.queryIntentActivities(launcher, 0).mapNotNull { info ->
             val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
-            if (pkg == packageName) return@mapNotNull null
+            if (pkg == packageName || SensitiveApps.isSensitive(pkg)) return@mapNotNull null
             info.loadLabel(pm)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
         }
     }.getOrDefault(emptyList())
@@ -447,6 +458,15 @@ internal fun MayaService.startListening() {
             RawLog.log("stt", "ok mode=$STT_MODE stream=$usedStream keyterms=${sttKeyterms.size} ms=$sttMs chars=${transcript.length} lang=${if (usedStream) streamed?.language else (sttClient.lastLanguageCode ?: streamed?.language)} text=\"$transcript\"")
             if (stopped.get()) {
                 transcribing.set(false)
+                resumeWakeWordIfIdle()
+                return@Thread
+            }
+            if (looksLikeKeytermDump(transcript, sttKeyterms)) {
+                transcribing.set(false)
+                RawLog.log("stt", "rejected reason=keyterm_dump keyterms=${sttKeyterms.size} text=\"$transcript\"")
+                overlay?.setMood(MascotMood.CONFUSED, autoResetMs = 2_000L)
+                mainHandler.post { Toast.makeText(this, "Could not hear command", Toast.LENGTH_SHORT).show() }
+                speakBlocking(apiKey, "புரியல, திரும்ப சொல்லுங்க.", cacheKey = "no_hear", fallbackTone = AudioIO.Tone.ERROR)
                 resumeWakeWordIfIdle()
                 return@Thread
             }
