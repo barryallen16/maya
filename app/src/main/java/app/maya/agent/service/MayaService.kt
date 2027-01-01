@@ -31,6 +31,7 @@ import app.maya.agent.core.DirectCommands
 import app.maya.agent.core.FlowAction
 import app.maya.agent.core.FlowState
 import app.maya.agent.core.FollowUp
+import app.maya.agent.core.MediaHandoff
 import app.maya.agent.core.PersonalFacts
 import app.maya.agent.core.PhraseTranslations
 import app.maya.agent.core.Phrases
@@ -694,7 +695,8 @@ class MayaService : AccessibilityService() {
                 pushModelTrace("quick intent")
                 endClarifying()
                 session.updateContext(outcome = quickResult.summary)
-                return Turn(quickResult, "quick", spoken = false, followUp = true, logResult = false)
+                val silentMedia = MediaHandoff.isPlaybackMediaAction(quick)
+                return Turn(quickResult, "quick", spoken = silentMedia, followUp = !silentMedia, logResult = false)
             }
         }
 
@@ -788,9 +790,10 @@ class MayaService : AccessibilityService() {
             RawLog.scheduleUpload(this)
         }
         if (result.status == "masked") pushModelTrace("masked")
+        val silentMedia = MediaHandoff.shouldSilenceOutcome(turn.path, result.status, result.summary)
         val askedQuestion = result.status == "ask" ||
             (result.status == "done" && result.summary.trim().endsWith("?"))
-        val autoListen = askedQuestion && ctx.wantsSpeech && debugConfirm == null && !stopped.get() &&
+        val autoListen = !silentMedia && askedQuestion && ctx.wantsSpeech && debugConfirm == null && !stopped.get() &&
             !AudioIO.isCallActive(this)
         running.set(false)
         val mood = when (result.status) {
@@ -814,7 +817,7 @@ class MayaService : AccessibilityService() {
             ctx.overlay?.showStatus(pillState, pillTitle, "", autoHideMs = pillHideMs)
             onFinished?.invoke(result)
         }
-        if (!turn.spoken && ctx.wantsSpeech && result.summary.isNotBlank() && result.status != "stopped" && !stopped.get()) {
+        if (!silentMedia && !turn.spoken && ctx.wantsSpeech && result.summary.isNotBlank() && result.status != "stopped" && !stopped.get()) {
             speakOutcome(result, turn.path, ctx.apiKey)
         }
         if (result.status != "stopped") session.recordMaya(result.summary)
@@ -825,6 +828,7 @@ class MayaService : AccessibilityService() {
             return
         }
         val followUpReason = when {
+            silentMedia -> "media_playing"
             !turn.followUp -> "turn_disabled"
             !FollowUp.mayOpenWindow(result.status, ctx.heard, ctx.followUpDepth) -> "status_${result.status}_depth_${ctx.followUpDepth}"
             !ctx.wantsSpeech -> "no_speech"
