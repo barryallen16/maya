@@ -520,7 +520,7 @@ class MayaService : AccessibilityService() {
         val wantsSpeech = speakOutcome || isTouchExplorationEnabled()
         val apiKey = readApiKey()
         if (apiKey.isEmpty() && QuickIntents.match(goal) == null && !ConversationFlow.isCancelOrStop(goal) &&
-            !Planner.isPaymentRequest(goal)
+            !Planner.isPaymentRequest(goal) && !app.maya.agent.core.AppCapabilities.isCapabilityQuery(goal)
         ) {
             running.set(false)
             val result = LoopResult("parse_error", 0, "Missing Sarvam API key")
@@ -696,6 +696,18 @@ class MayaService : AccessibilityService() {
                 session.updateContext(outcome = quickResult.summary)
                 return Turn(quickResult, "quick", spoken = false, followUp = true, logResult = false)
             }
+        }
+
+        if (app.maya.agent.core.AppCapabilities.isCapabilityQuery(utterance) ||
+            (english.isNotBlank() && app.maya.agent.core.AppCapabilities.isCapabilityQuery(english))
+        ) {
+            val installedPkgs = currentExecutor.listLaunchableApps().map { it.packageName }.toSet()
+            val snap = app.maya.agent.core.AppCapabilities.snapshot(installedPkgs)
+            val summary = app.maya.agent.core.AppCapabilities.spokenSummary(snap, turnLanguage)
+            pushModelTrace("capabilities")
+            endClarifying()
+            if (apiKey.isNotEmpty()) speakBlocking(apiKey, summary)
+            return Turn(LoopResult("done", 0, summary), "quick", spoken = apiKey.isNotEmpty(), followUp = true, logResult = false)
         }
 
         if (!ensureUnlocked()) return lockedTurn()

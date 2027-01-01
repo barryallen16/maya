@@ -28,6 +28,7 @@ sealed class PlanStep {
     data class Ask(val question: String) : PlanStep()
     data class UiTask(val goal: String, val app: String?, val hint: String?) : PlanStep()
     data class AppTask(val task: app.maya.agent.task.AppTask) : PlanStep()
+    data class MissingApp(val packageName: String, val action: String?) : PlanStep()
 }
 
 data class Plan(val say: String, val steps: List<PlanStep>, val awaiting: FlowState? = null) {
@@ -122,9 +123,11 @@ Tools (use these whenever they fit; they are instant and reliable):
 {"tool":"ui_task","goal":"<what to do on screen, in English>","app":"<package or null>","hint":"<strategy, e.g. tap Search and type X, then tap the first result>"}
 {"tool":"book_ride","app":"<ride app package or null>","to":"<destination as the user said it>","from":"<home, current, or a place; null if not said>","vehicle":"<bike|auto|cab, or null>","only_fares":<true when the user only asks the price>}
 {"tool":"metro_ticket","app":"<package or null>","from":"<station>","to":"<station>","tickets":<int, default 1>,"journey":"single|return"}
+{"tool":"missing_app","app":"<package from the Supported apps not installed list>","action":"<short reason in user's language, optional>"}
 
 Rules:
 - Only use contact numbers and app packages from the lists given. If the person is not in the contact list, use "ask".
+- If the user asks for an action that needs an app from "Supported apps not installed" (and no equivalent installed app fits), emit only "missing_app" with that package and a short action description. Never suggest payment apps.
 - Emergency (ambulance, police, fire, "help", accident) = call_number 112 (108 ambulance, 100 police, 101 fire) right away.
 - "message"/"text"/"tell"/"sollu"/"kelu" (ask) someone means whatsapp_message unless SMS is named. "call"/"koopdu" means a phone call; whatsapp_call only when WhatsApp or video is said.
 - Direct quotes or dictated messages ("saying ...", "... nu sollu/anuppu"): keep the user's words, language and script; never translate or add filler.
@@ -217,6 +220,10 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             if (!about.isNullOrBlank()) append(about.trim().take(MAX_ABOUT_CHARS)).append("\n\n")
             append("Contacts that may be meant:\n").append(contactLines).append("\n\n")
             append("Installed apps:\n").append(appLines)
+            val missingLines = AppCapabilities.missingPromptLines(apps.map { it.packageName }.toSet())
+            if (missingLines.isNotEmpty()) {
+                append("\n\nSupported apps not installed:\n").append(missingLines)
+            }
         }
     }
 
@@ -1073,6 +1080,11 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             "ui_task" -> str("goal")?.let { goal ->
                 PlanStep.UiTask(goal.take(300), appPkg("app"), str("hint")?.take(300))
             }
+            "missing_app" -> str("app")?.let { rawPkg ->
+                val cap = AppCapabilities.findByPackage(rawPkg) ?: return null
+                if (AppCapabilities.isInstalled(cap, apps)) return null
+                PlanStep.MissingApp(cap.storePackage, str("action")?.take(80))
+            }
             else -> null
         }
     }
@@ -1157,6 +1169,8 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         DeepLinks.YOUTUBE_MUSIC_MORPHE,
         DeepLinks.GOOGLE_TASKS,
         DeepLinks.RAPIDO,
+        DeepLinks.NAMMA_YATRI,
+        "in.mobility.cumta",
         "com.olacabs.customer",
         "in.amazon.mShop.android.shopping",
         "com.flipkart.android",

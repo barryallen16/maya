@@ -1,6 +1,7 @@
 # Docs index
 
 - [architecture.md](architecture.md): current legacy pipeline in `app/` and debug rebuild bridge note.
+- [CAPABILITIES.md](CAPABILITIES.md): built-in actions, supported apps, Morphe equivalents, missing-app flow, and hard blocks.
 - [base-design.md](base-design.md): multi-module rebuild build contract (`:core:*`, `:platform:*`).
 - [app-model-schema.md](app-model-schema.md): compiled app-model JSON schema and selector rules.
 - [capture-anchors.md](capture-anchors.md): capture-verified accessibility anchors and study errata.

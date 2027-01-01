@@ -6,6 +6,8 @@ import android.content.Intent
 import android.provider.AlarmClock
 import android.view.KeyEvent
 import app.maya.agent.core.Action
+import app.maya.agent.core.AppCapabilities
+import app.maya.agent.core.AppCapability
 import app.maya.agent.core.AppEntry
 import app.maya.agent.core.CallControl
 import app.maya.agent.core.CallPhase
@@ -30,6 +32,7 @@ import app.maya.agent.core.Planner
 import app.maya.agent.core.LoopResult
 import app.maya.agent.core.QuickCommand
 import app.maya.agent.core.SensitiveApps
+import app.maya.agent.core.VoiceReply
 import app.maya.agent.sarvam.SarvamClient
 import app.maya.agent.voice.AudioIO
 
@@ -413,6 +416,12 @@ internal fun MayaService.runPlan(
             }
             val launch = packageManager.getLaunchIntentForPackage(step.packageName)
             if (launch == null) {
+                val cap = AppCapabilities.findByPackage(step.packageName)
+                if (cap != null) {
+                    val opened = offerPlayStoreInstall(cap, null, client, apiKey, overlayCtrl)
+                    val summary = if (opened) "Opened Play Store for ${cap.label}" else "${cap.label} isn't installed"
+                    return PlanOutcome(LoopResult(if (opened) "done" else "denied", done, summary), null)
+                }
                 speakBlocking(apiKey, "அது முடியல.", cacheKey = "step_failed", fallbackTone = AudioIO.Tone.ERROR)
                 return PlanOutcome(LoopResult("execute_failed", done, "App not available"), null)
             }
@@ -421,6 +430,17 @@ internal fun MayaService.runPlan(
             val rest = plan.steps.drop(index + 1).filterIsInstance<PlanStep.UiTask>().firstOrNull()
             val goal = DeepLinks.fallbackGoal(step.action, step.query) + (rest?.let { ". Then: ${uiTaskGoal(it)}" } ?: "")
             return PlanOutcome(null, goal)
+        }
+        if (step is PlanStep.MissingApp) {
+            verify("missing_app", "app" to step.packageName)
+            val cap = AppCapabilities.findByPackage(step.packageName)
+            if (cap == null) {
+                speakBlocking(apiKey, "அது முடியல.", cacheKey = "step_failed", fallbackTone = AudioIO.Tone.ERROR)
+                return PlanOutcome(LoopResult("execute_failed", done, "App not available"), null)
+            }
+            val opened = offerPlayStoreInstall(cap, step.action, client, apiKey, overlayCtrl)
+            val summary = if (opened) "Opened Play Store for ${cap.label}" else "${cap.label} isn't installed"
+            return PlanOutcome(LoopResult(if (opened) "done" else "denied", done, summary), null)
         }
         if (step is PlanStep.AppTask) {
             verify("app_task", "kind" to step.task.kind.wire, "app" to step.task.app)
@@ -435,6 +455,15 @@ internal fun MayaService.runPlan(
             }
             val pkg = step.task.app?.takeIf { packageManager.getLaunchIntentForPackage(it) != null }
                 ?: app.maya.agent.task.TaskApps.forKind[step.task.kind].orEmpty().firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
+            if (pkg == null) {
+                val wantedPkg = step.task.app ?: app.maya.agent.task.TaskApps.forKind[step.task.kind]?.firstOrNull()
+                val cap = AppCapabilities.findByPackage(wantedPkg)
+                if (cap != null) {
+                    val opened = offerPlayStoreInstall(cap, step.task.kind.wire, client, apiKey, overlayCtrl)
+                    val summary = if (opened) "Opened Play Store for ${cap.label}" else "${cap.label} isn't installed"
+                    return PlanOutcome(LoopResult(if (opened) "done" else "denied", done, summary), null)
+                }
+            }
             if (pkg != null && exec.currentPackageName() != pkg) {
                 packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 settleForPackage(pkg, exec)
@@ -596,8 +625,71 @@ internal fun MayaService.runToolStep(
         is PlanStep.Ask -> { speakBlocking(apiKey, step.question); true }
         is PlanStep.ReadMessages -> readMessagesAloud(step.contactIndex?.let { candidates[it].contact.name }, apiKey)
         is PlanStep.ReplyMessage -> replyToMessage(candidates[step.contactIndex].contact.name, step.text, apiKey)
-        is PlanStep.UiTask, is PlanStep.WhatsAppCall, is PlanStep.AppLink, is PlanStep.AppTask -> false
+        is PlanStep.UiTask, is PlanStep.WhatsAppCall, is PlanStep.AppLink, is PlanStep.AppTask, is PlanStep.MissingApp -> false
     }
+}
+
+internal fun MayaService.offerPlayStoreInstall(
+    cap: AppCapability,
+    action: String?,
+    client: SarvamClient,
+    apiKey: String,
+    overlayCtrl: OverlayController?,
+): Boolean {
+    val question = AppCapabilities.missingAppQuestion(cap, action, turnLanguage)
+    val accepted = if (overlayCtrl != null) {
+        val started = overlayCtrl.startConfirmPrompt(
+            message = question,
+            spokenAnnouncement = question,
+            allowLabel = "Open Play Store",
+            showAllowButton = true,
+            showReplyButton = false,
+            isStopped = { stopped.get() },
+        )
+        if (!started) {
+            false
+        } else {
+            try {
+                if (apiKey.isNotEmpty()) {
+                    speakBlocking(
+                        apiKey,
+                        question,
+                        fallbackTone = AudioIO.Tone.CONFIRM,
+                        stopIf = { !overlayCtrl.isConfirmPending() || stopped.get() },
+                    )
+                }
+                if (!overlayCtrl.isConfirmPending()) {
+                    overlayCtrl.awaitConfirmChoice({ stopped.get() }, timeoutMs = 1L) == ConfirmChoice.ALLOW
+                } else {
+                    val canListen = apiKey.isNotEmpty() &&
+                        checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (canListen) {
+                        val reply = listenForYesNo(client, apiKey, holdBt = debugConfirm == null)
+                        if (!overlayCtrl.isConfirmPending()) {
+                            overlayCtrl.awaitConfirmChoice({ stopped.get() }, timeoutMs = 1L) == ConfirmChoice.ALLOW
+                        } else {
+                            when (reply) {
+                                VoiceReply.ALLOW -> true
+                                VoiceReply.DENY -> false
+                                else -> overlayCtrl.awaitConfirmChoice({ stopped.get() }, timeoutMs = 8_000L) == ConfirmChoice.ALLOW
+                            }
+                        }
+                    } else {
+                        overlayCtrl.awaitConfirmChoice({ stopped.get() }, timeoutMs = 15_000L) == ConfirmChoice.ALLOW
+                    }
+                }
+            } finally {
+                overlayCtrl.cancelConfirm()
+            }
+        }
+    } else if (apiKey.isNotEmpty()) {
+        askYesNo(question, client, apiKey, null)
+    } else {
+        false
+    }
+    if (!accepted) return false
+    val spec = AppCapabilities.storeIntent(cap.storePackage) ?: return false
+    return launchIntentSpec(spec)
 }
 
 private val SYSTEM_UI_NOISE = Regex(

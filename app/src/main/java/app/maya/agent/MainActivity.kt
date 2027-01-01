@@ -131,6 +131,7 @@ class MainActivity : Activity() {
     private var borderToggleBtn: Button? = null
     private var mascotSideToggleBtn: Button? = null
     private var savedMemoryText: TextView? = null
+    private var capabilitiesHost: LinearLayout? = null
     private var localMemoryStore: app.maya.agent.memory.MayaMemoryStore? = null
 
     private fun memoryStoreForUi(): app.maya.agent.memory.MayaMemoryStore {
@@ -226,6 +227,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        if (showingSettings) refreshCapabilitiesCard()
         startMascotLife()
         mainHandler.removeCallbacks(setupPoll)
         mainHandler.postDelayed(setupPoll, SETUP_POLL_MS)
@@ -922,6 +924,14 @@ class MainActivity : Activity() {
         permCard.addView(settingsBatteryBtn)
         col.addView(permCard)
 
+        val capabilitiesCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
+        capabilitiesCard.addView(sectionHeading("What Maya can do", colorCream))
+        capabilitiesHost = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        capabilitiesCard.addView(capabilitiesHost)
+        col.addView(capabilitiesCard)
+
         val memoryCard = tonalCard(colorSurface, MayaTokens.SPACE_4)
         memoryCard.addView(sectionHeading("Memory and trip context", colorCream))
         val homeLabelVal = runCatching { memoryStoreForUi().getFact("home_label")?.value.orEmpty() }.getOrDefault("")
@@ -1093,11 +1103,83 @@ class MainActivity : Activity() {
         target.text = lines.joinToString("\n")
     }
 
+    private fun refreshCapabilitiesCard() {
+        val host = capabilitiesHost ?: return
+        host.removeAllViews()
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val installed = runCatching {
+            packageManager.queryIntentActivities(launcher, 0)
+                .mapNotNull { it.activityInfo?.packageName }
+                .filter { it != packageName }
+                .toSet()
+        }.getOrDefault(emptySet())
+        val snap = app.maya.agent.core.AppCapabilities.snapshot(installed)
+
+        fun addSubHeading(text: String, topDp: Int) {
+            host.addView(captionText(text, colorCream).apply {
+                typeface = fontLabel
+                setPadding(0, dp(topDp), 0, dp(MayaTokens.SPACE_1))
+            })
+        }
+
+        fun addRow(title: String, detail: String, storePkg: String? = null) {
+            host.addView(captionText("$title: $detail", colorMuted).apply {
+                setPadding(0, dp(2), 0, dp(2))
+            })
+            if (storePkg != null) {
+                host.addView(styledPillButton("Get $title", colorSurfaceHi, colorCream, colorCream, MayaTokens.SPACE_1) {
+                    openPlayStoreListing(storePkg)
+                })
+            }
+        }
+
+        addSubHeading("Works without extra apps", MayaTokens.SPACE_1)
+        snap.builtIn.forEach { host.addView(captionText("- $it", colorMuted)) }
+
+        addSubHeading("Ready now (${snap.ready.size})", MayaTokens.SPACE_3)
+        if (snap.ready.isEmpty()) {
+            host.addView(captionText("No supported third-party apps detected yet.", colorMuted))
+        } else {
+            snap.ready.forEach { addRow(it.label, it.summary) }
+        }
+
+        if (snap.unlock.isNotEmpty()) {
+            addSubHeading("Unlock by installing (${snap.unlock.size})", MayaTokens.SPACE_3)
+            snap.unlock.forEach { cap ->
+                val note = cap.regionNote?.let { " ($it)" }.orEmpty()
+                addRow(cap.label, "${cap.summary}$note", cap.storePackage)
+            }
+        }
+
+        if (snap.otherRideApps.isNotEmpty()) {
+            addSubHeading("Other supported ride apps (${snap.otherRideApps.size})", MayaTokens.SPACE_3)
+            snap.otherRideApps.forEach { cap ->
+                addRow(cap.label, cap.summary, cap.storePackage)
+            }
+        }
+    }
+
+    private fun openPlayStoreListing(storePackage: String) {
+        val spec = app.maya.agent.core.AppCapabilities.storeIntent(storePackage) ?: return
+        val market = Intent(spec.action, Uri.parse(spec.data)).apply {
+            spec.packageName?.let { setPackage(it) }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val opened = runCatching { startActivity(market) }.isSuccess
+        if (!opened) {
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$storePackage")))
+            }.onFailure {
+                Toast.makeText(this, "Could not open Play Store", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun setSettingsVisible(show: Boolean) {
         showingSettings = show
         homeView.visibility = if (show) View.GONE else View.VISIBLE
         settingsScroll.visibility = if (show) View.VISIBLE else View.GONE
-        if (!show) refreshStatus()
+        if (show) refreshCapabilitiesCard() else refreshStatus()
     }
 
     private fun onActionPillClick() {

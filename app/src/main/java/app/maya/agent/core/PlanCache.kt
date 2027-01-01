@@ -215,7 +215,7 @@ class PlanCache(
             is PlanStep.ReadScreen -> o.put("tool", "read_screen")
             is PlanStep.UiTask -> o.put("tool", "ui_task").put("goal", step.goal).put("app", step.app ?: JSONObject.NULL)
                 .put("hint", step.hint ?: JSONObject.NULL)
-            is PlanStep.Say, is PlanStep.Ask, is PlanStep.ReadMessages, is PlanStep.ReplyMessage, is PlanStep.AppLink -> return null
+            is PlanStep.Say, is PlanStep.Ask, is PlanStep.ReadMessages, is PlanStep.ReplyMessage, is PlanStep.AppLink, is PlanStep.MissingApp -> return null
             is PlanStep.AppTask -> return null
         }
         return o

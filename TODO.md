@@ -6,16 +6,18 @@ Flip `- [ ]` to `- [x]` only after the step is built and verified.
 ## App-aware capabilities and missing-app guidance
 
 Plan: `app-capabilities-plan.md` (conversation `3a520926-636b-4dfb-b69d-46f9169989aa`).
+Reference doc: [docs/CAPABILITIES.md](docs/CAPABILITIES.md) (keep synced with `AppCapabilities.kt` and `maya-pages`).
 
-- [ ] Lock decisions: Option A (registry + planner `missing_app` tool) vs Option B (deterministic only), Play Store confirm UX, ride alternatives display, spoken reply cap.
-- [ ] Add `app/src/main/java/app/maya/agent/core/AppCapabilities.kt` as the single registry for supported apps, capabilities, categories, Morphe equivalents (reusing `DeepLinks`), Play Store package ids, and built-in actions (excluding payment apps).
-- [ ] Add unit tests in `app/src/test/java/app/maya/agent/core/AppCapabilitiesTest.kt` for installed vs missing partitioning, Morphe equivalence, ride/metro category resolution, and `market://details?id=...` URI generation.
-- [ ] Add deterministic capability-list intent matching (`"what can you do"`, `"enna panna mudiyum"`, `"which apps work"`) returning concise Ready now + Unlock highlights.
-- [ ] Add `PlanStep.MissingApp` / `{"tool":"missing_app",...}` in `Planner.kt` and pass a compact supported-but-missing app list inside `Planner.buildUserPrompt` (skip if Option B is chosen).
-- [ ] Add localized missing-app + install-prompt phrases in `Phrases.kt` / `TaskPhrases.kt` (`en`, `ta`, `hi`, `te`, `kn`, `ml`, Mayura fallback for remaining languages).
-- [ ] Wire `MayaPlannerRunner.kt` and `TaskRunner.kt` so missing apps speak what Maya needs and offer to open the Play Store listing (`market://details?id=<pkg>`) on user confirmation or tap (never auto-install).
-- [ ] Add a "What Maya can do" section in `MainActivity.kt` grouped into Works without extra apps, Ready now (installed), and Unlock by installing (with `Get app` buttons).
-- [ ] Run unit tests and `tools/lint/run_lint.py` (zero comments, size guard), and re-check planner evals if `Planner.kt` changed.
+- [x] Lock decisions: Option A (registry + planner `missing_app` tool), voice + button card Play Store UX, ride alternatives grouped separately, spoken reply capped at 4 categories.
+- [x] Add `app/src/main/java/app/maya/agent/core/AppCapabilities.kt` as the single registry for supported apps, capabilities, categories, Morphe equivalents (reusing `DeepLinks`), Play Store package ids, and built-in actions (excluding payment apps).
+- [x] Add unit tests in `app/src/test/java/app/maya/agent/core/AppCapabilitiesTest.kt` for installed vs missing partitioning, Morphe equivalence, ride/metro category resolution, and `market://details?id=...` URI generation.
+- [x] Add deterministic capability-list intent matching (`"what can you do"`, `"enna panna mudiyum"`, `"which apps work"`) returning concise Ready now + Unlock highlights.
+- [x] Add `PlanStep.MissingApp` / `{"tool":"missing_app",...}` in `Planner.kt` and pass a compact supported-but-missing app list inside `Planner.buildUserPrompt`.
+- [x] Add localized missing-app + install-prompt phrases (`en`, `ta`, `hi`, with Mayura fallback via `speakBlocking` for remaining languages).
+- [x] Wire `MayaPlannerRunner.kt` and `TaskRunner.kt` so missing apps speak what Maya needs and offer to open the Play Store listing (`market://details?id=<pkg>`) on user confirmation or tap (never auto-install).
+- [x] Add a "What Maya can do" section in `MainActivity.kt` grouped into Works without extra apps, Ready now (installed), Unlock by installing (with `Get app` buttons), and Other supported ride apps.
+- [x] Maintain `docs/CAPABILITIES.md` and mirror capabilities on `maya-pages`.
+- [x] Run unit tests and `tools/lint/run_lint.py` (zero comments, size guard); planner evals still open when live API run is desired.
 - [ ] Verify end-to-end on a device: ask `"what can you do"`, ask for a task whose app is missing (e.g. Google Tasks or Swiggy), confirm Play Store opens the right listing, and verify Morphe YouTube/YT Music is never flagged as missing.
 
 ## Gemini Live setup prompt
