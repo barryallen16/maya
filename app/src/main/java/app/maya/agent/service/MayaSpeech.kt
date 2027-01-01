@@ -28,6 +28,7 @@ import app.maya.agent.voice.StreamingStt
 import app.maya.agent.voice.StreamingTts
 import java.io.File
 import java.net.UnknownHostException
+import java.text.Normalizer
 import java.util.concurrent.atomic.AtomicReference
 
 internal fun clearCueCache(cacheDir: File): Int {
@@ -685,6 +686,50 @@ private val TRANSLATION_META_NOTE = Regex(
 internal fun stripTranslationNotes(text: String): String =
     text.replace(TRANSLATION_META_NOTE, "").trim()
 
+private val TTS_PROTECTED_SPAN = Regex("""https?://\S+|\S+@\S+\.\S+""")
+private val TTS_UNDERSCORES = Regex("""\.+_+|_+""")
+private val TTS_HANDLE_DOT = Regex("""(?<=[\p{L}\p{M}])\.+(?=[\p{L}])""")
+private val TTS_ORPHAN_DOT = Regex("""(?<=\s)\.+(?=\s|$)""")
+private val TTS_WHITESPACE = Regex("""\s+""")
+
+private fun isEmojiOrFormatCodePoint(cp: Int): Boolean {
+    if (cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF) return true
+    if (cp == 0x200B || cp == 0x200C || cp == 0x200D || cp == 0x20E3 || cp == 0xFEFF) return true
+    if (cp in 0x1F000..0x1FAFF) return true
+    if (cp in 0x2300..0x23FF || cp in 0x2600..0x27BF || cp in 0x2B00..0x2BFF) return true
+    if (cp in 0x2190..0x21FF) return true
+    return Character.getType(cp) == Character.OTHER_SYMBOL.toInt()
+}
+
+private fun sanitizeTtsSegment(segment: String): String = segment
+    .replace(TTS_UNDERSCORES, " ")
+    .replace(TTS_HANDLE_DOT, " ")
+    .replace(TTS_ORPHAN_DOT, " ")
+
+internal fun sanitizeForTts(text: String): String {
+    if (text.isEmpty()) return ""
+    val normalized = Normalizer.normalize(text, Normalizer.Form.NFKC)
+    val stripped = StringBuilder(normalized.length)
+    var i = 0
+    while (i < normalized.length) {
+        val cp = normalized.codePointAt(i)
+        if (!isEmojiOrFormatCodePoint(cp)) stripped.appendCodePoint(cp)
+        i += Character.charCount(cp)
+    }
+    val cleaned = stripped.toString()
+    val out = StringBuilder(cleaned.length)
+    var cursor = 0
+    for (match in TTS_PROTECTED_SPAN.findAll(cleaned)) {
+        out.append(sanitizeTtsSegment(cleaned.substring(cursor, match.range.first)))
+        out.append(match.value)
+        cursor = match.range.last + 1
+    }
+    if (cursor < cleaned.length) {
+        out.append(sanitizeTtsSegment(cleaned.substring(cursor)))
+    }
+    return out.toString().replace(TTS_WHITESPACE, " ").trim()
+}
+
 internal fun stripForeignIndicScript(text: String, languageCode: String): String {
     val prefix = languageCode.trim().lowercase().substringBefore('-')
     val allowedRange = INDIC_SCRIPT_RANGES[prefix] ?: return text
@@ -805,7 +850,7 @@ internal fun MayaService.speakPhrase(
         apiKey.isEmpty() -> renderCached(line, lang) ?: line.plain()
         else -> renderLine(line, lang, SarvamClient(apiKey = apiKey, isCancelled = { isSpeechAborted(expectedSeq, stopIf) }))
     }
-    val clean = stripForeignIndicScript(stripTranslationNotes(trimForSpeech(rendered)), lang.code)
+    val clean = stripForeignIndicScript(stripTranslationNotes(trimForSpeech(sanitizeForTts(rendered))), lang.code)
     if (clean.isEmpty() || isSpeechAborted(expectedSeq, stopIf)) return false
     val (speaker, speakerTag) = resolveSpeakerChoice(lang)
     val fallbackSpeaker = lang.speaker

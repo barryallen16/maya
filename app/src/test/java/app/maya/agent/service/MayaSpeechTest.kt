@@ -160,4 +160,32 @@ class MayaSpeechTest {
             stripTranslationNotes("Call Mom (mobile)"),
         )
     }
+
+    @Test
+    fun sanitizeForTtsNormalizesStylizedUnicodeAndStripsEmojis() {
+        assertEquals("Sanjai", sanitizeForTts("\uD835\uDD16\uD835\uDD1E\uD835\uDD2B\uD835\uDD27\uD835\uDD1E\uD835\uDD26"))
+        assertEquals("pullingo", sanitizeForTts("\uD835\uDD95\uD835\uDD9A\uD835\uDD91\uD835\uDD91\uD835\uDD8E\uD835\uDD93\uD835\uDD8C\uD835\uDD94 \uD83D\uDD96"))
+        assertEquals("hello world", sanitizeForTts("hello \uD83D\uDC68\u200D\uD83D\uDCBB\uFE0F world"))
+        assertEquals("வணக்கம்", sanitizeForTts("வணக்கம் \u2764\uFE0F\uD83D\uDE4F"))
+    }
+
+    @Test
+    fun sanitizeForTtsCleansHandlesWithoutBreakingDecimalsOrUrls() {
+        assertEquals("mr official 444", sanitizeForTts("mr__official__444"))
+        assertEquals("barry alen16", sanitizeForTts("barry.alen16"))
+        assertEquals("பாரி alen16", sanitizeForTts("பாரி.alen16"))
+        assertEquals("madesh", sanitizeForTts("madesh_._"))
+        assertEquals("மதேசம்", sanitizeForTts("மதேசம்._"))
+        assertEquals("Set alarm for 10.30 and 3.5 minutes.", sanitizeForTts("Set alarm for 10.30 and 3.5 minutes."))
+        assertEquals("Open https://example.com/a_b/c.d now.", sanitizeForTts("Open https://example.com/a_b/c.d now."))
+    }
+
+    @Test
+    fun sanitizeForTtsPreservesDevanagariTamilAndFixedPhrases() {
+        assertEquals("नमस्ते दुनिया!", sanitizeForTts("नमस्ते दुनिया!"))
+        assertEquals("ரெடி: 1, 2, 3 - Go; 'yes' \"ok\"?", sanitizeForTts("ரெடி: 1, 2, 3 - Go; 'yes' \"ok\"?"))
+        for ((key, phrase) in FIXED_PHRASES) {
+            assertEquals("fixed phrase $key changed", phrase, sanitizeForTts(phrase))
+        }
+    }
 }
