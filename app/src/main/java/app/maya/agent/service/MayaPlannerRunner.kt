@@ -586,7 +586,8 @@ internal fun MayaService.runToolStep(
             if (packageManager.getLaunchIntentForPackage(WHATSAPP_PKG) == null) return false
             sendWhatsApp(number, step.text, c.name, apiKey).status == "done"
         }
-        is PlanStep.OpenApp, is PlanStep.SetTimer, is PlanStep.SetAlarm, is PlanStep.AlarmIn, is PlanStep.Navigate,
+        is PlanStep.OpenApp, is PlanStep.SetTimer, is PlanStep.SetAlarm, is PlanStep.AlarmIn,
+        is PlanStep.SnoozeAlarm, is PlanStep.DismissAlarm, is PlanStep.DismissTimer, is PlanStep.Navigate,
         is PlanStep.YouTubeSearch, is PlanStep.WebSearch, is PlanStep.Media, is PlanStep.Volume, is PlanStep.Torch,
         is PlanStep.SettingsPanel, is PlanStep.Global -> performDeviceStep(step)
         is PlanStep.ReadScreen -> {
@@ -838,6 +839,9 @@ internal fun MayaService.performDeviceStep(step: PlanStep): Boolean {
         is PlanStep.SetTimer -> executeQuickIntent(QuickCommand.SetTimer(step.seconds))?.status == "done"
         is PlanStep.SetAlarm -> executeQuickIntent(QuickCommand.SetAlarm(step.hour, step.minute))?.status == "done"
         is PlanStep.AlarmIn -> executeQuickIntent(QuickCommand.SetAlarmIn(step.minutes * 60))?.status == "done"
+        is PlanStep.SnoozeAlarm -> executeQuickIntent(QuickCommand.SnoozeAlarm(step.minutes))?.status == "done"
+        is PlanStep.DismissAlarm -> executeQuickIntent(QuickCommand.DismissAlarm)?.status == "done"
+        is PlanStep.DismissTimer -> executeQuickIntent(QuickCommand.DismissTimer)?.status == "done"
         is PlanStep.Navigate -> {
             val place = android.net.Uri.encode(step.place)
             val dirLaunched = if (!step.origin.isNullOrBlank()) {

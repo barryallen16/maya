@@ -14,6 +14,9 @@ sealed class PlanStep {
     data class SetTimer(val seconds: Int) : PlanStep()
     data class SetAlarm(val hour: Int, val minute: Int) : PlanStep()
     data class AlarmIn(val minutes: Int) : PlanStep()
+    data class SnoozeAlarm(val minutes: Int? = null) : PlanStep()
+    data object DismissAlarm : PlanStep()
+    data object DismissTimer : PlanStep()
     data class Navigate(val place: String, val mode: String? = null, val origin: String? = null) : PlanStep()
     data class YouTubeSearch(val query: String) : PlanStep()
     data class WebSearch(val query: String) : PlanStep()
@@ -107,6 +110,9 @@ Tools (use these whenever they fit; they are instant and reliable):
 {"tool":"set_timer","seconds":<int>}
 {"tool":"set_alarm","hour":<0-23>,"minute":<0-59>}
 {"tool":"alarm_in","minutes":<int>}
+{"tool":"snooze_alarm","minutes":<1-60 optional>}
+{"tool":"dismiss_alarm"}
+{"tool":"dismiss_timer"}
 {"tool":"navigate","place":"<place name>"}
 {"tool":"youtube_search","query":"<query>"}
 {"tool":"web_search","query":"<query>"}
@@ -127,6 +133,7 @@ Tools (use these whenever they fit; they are instant and reliable):
 
 Rules:
 - Only use contact numbers and app packages from the lists given. If the person is not in the contact list, use "ask".
+- Use snooze_alarm, dismiss_alarm, and dismiss_timer only when no specific alarm time or timer duration is named. Never guess which alarm or timer to dismiss.
 - If the user asks for an action that needs an app from "Supported apps not installed" (and no equivalent installed app fits), emit only "missing_app" with that package and a short action description. Never suggest payment apps.
 - Emergency (ambulance, police, fire, "help", accident) = call_number 112 (108 ambulance, 100 police, 101 fire) right away.
 - "message"/"text"/"tell"/"sollu"/"kelu" (ask) someone means whatsapp_message unless SMS is named. "call"/"koopdu" means a phone call; whatsapp_call only when WhatsApp or video is said.
@@ -391,7 +398,9 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             val wrongPerson = steps.any { it is PlanStep.WhatsAppMessage && frameContact != null && it.contactIndex != frameContact }
             steps.removeAll { st ->
                 ((st is PlanStep.Call || st is PlanStep.CallNumber || st is PlanStep.WhatsAppCall) && !CALL_WORD.containsMatchIn(command)) ||
-                    ((st is PlanStep.SetAlarm || st is PlanStep.SetTimer || st is PlanStep.AlarmIn) && !CLOCK_WORD.containsMatchIn(command)) ||
+                    ((st is PlanStep.SetAlarm || st is PlanStep.SetTimer || st is PlanStep.AlarmIn ||
+                        st is PlanStep.SnoozeAlarm || st is PlanStep.DismissAlarm || st is PlanStep.DismissTimer) &&
+                        !CLOCK_WORD.containsMatchIn(command)) ||
                     (st is PlanStep.WhatsAppMessage && st !== firstMessage)
             }
             if (frame.kind == MessageFrame.Kind.INDIRECT && wrongPerson && firstMessage == null && frameContact != null) {
@@ -1021,6 +1030,12 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             "open_app" -> appPkg("app")?.let { PlanStep.OpenApp(it) }
             "set_timer" -> o.optInt("seconds", 0).takeIf { it in 1..86_400 }?.let { PlanStep.SetTimer(it) }
                 ?: PlanStep.Ask("எவ்வளவு நேரத்துக்கு timer வைக்கணும்?")
+            "snooze_alarm" -> {
+                val mins = if (o.has("minutes") && !o.isNull("minutes")) o.optInt("minutes", -1).takeIf { it in 1..60 } else null
+                PlanStep.SnoozeAlarm(mins)
+            }
+            "dismiss_alarm" -> PlanStep.DismissAlarm
+            "dismiss_timer" -> PlanStep.DismissTimer
             "set_alarm", "alarm_in" -> {
                 val h = o.optInt("hour", -1)
                 val m = o.optInt("minute", 0)

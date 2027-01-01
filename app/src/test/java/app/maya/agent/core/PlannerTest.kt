@@ -1042,4 +1042,19 @@ class PlannerPlainOpenTest {
         assertNull(Planner.replyLanguageRule(ReplyLanguages.TAMIL))
         assertNull(Planner.replyLanguageRule(null))
     }
+
+    @Test
+    fun parsesSnoozeAndDismissClockTools() {
+        val snooze = Planner.parse("""{"say":"","steps":[{"tool":"snooze_alarm","minutes":10}]}""", 0, emptySet())!!
+        assertEquals(listOf(PlanStep.SnoozeAlarm(10)), snooze.steps)
+
+        val snoozeDefault = Planner.parse("""{"say":"","steps":[{"tool":"snooze_alarm","minutes":999}]}""", 0, emptySet())!!
+        assertEquals(listOf(PlanStep.SnoozeAlarm(null)), snoozeDefault.steps)
+
+        val dismissAlarm = Planner.parse("""{"say":"","steps":[{"tool":"dismiss_alarm"}]}""", 0, emptySet())!!
+        assertEquals(listOf(PlanStep.DismissAlarm), dismissAlarm.steps)
+
+        val dismissTimer = Planner.parse("""{"say":"","steps":[{"tool":"dismiss_timer"}]}""", 0, emptySet())!!
+        assertEquals(listOf(PlanStep.DismissTimer), dismissTimer.steps)
+    }
 }
