@@ -664,4 +664,63 @@ class SafetyGateTest {
         assertTrue(SafetyGate.isMessagingSend(Action.Tap(1), w4bSend))
         assertFalse(SafetyGate.allowsAutoSendConfirm(Action.Tap(1), w4bSend, trusted))
     }
+
+    @Test
+    fun doesNotFlagPostalAddressPostRowsAsRisky() {
+        val postalRows = listOf(
+            TargetInfo("com.rapido.passenger", "Item 3 of 9 \u00b7 Wonderla Chennai Quarters \u00b7 Post, Illalur, Tamil Nadu, India"),
+            TargetInfo("com.ubercab", "Illalur Post, Tamil Nadu 603103"),
+            TargetInfo("com.example.maps", "Main Road, Post Office Road, Chennai"),
+            TargetInfo("com.rapido.passenger", "Wonderla Quarters, Post, Illalur"),
+            TargetInfo("com.example.maps", "PO Box 123, Anna Nagar"),
+        )
+        for (target in postalRows) {
+            assertTrue(target.label, SafetyGate.needsPrismScore(Action.Tap(1), target))
+            assertNull(target.label, SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.1))
+        }
+    }
+
+    @Test
+    fun stillConfirmsSocialPostActionsAndPostViewIds() {
+        val socialActions = listOf(
+            TargetInfo("com.example.social", "Post"),
+            TargetInfo("com.example.social", "Post comment"),
+            TargetInfo("com.example.social", "Post now"),
+            TargetInfo("com.example.social", "Post to Chennai group"),
+            TargetInfo("com.example.social", "Create post"),
+            TargetInfo("com.example.social", "Wonderla Post, Tamil Nadu, India", viewId = "com.example.social:id/post_button"),
+        )
+        for (target in socialActions) {
+            assertFalse(target.label, SafetyGate.needsPrismScore(Action.Tap(1), target))
+            assertNotNull(target.label, SafetyGate.reasonToConfirm(Action.Tap(1), target, prismRiskScore = 0.0))
+        }
+    }
+
+    @Test
+    fun truncatesConfirmPromptOnWordBoundaryAndStripsTrailingPunctuation() {
+        val address = TargetInfo(
+            "com.rapido.passenger",
+            "Item 3 of 9 \u00b7 Wonderla Chennai Quarters \u00b7 Post, Illalur, Tamil Nadu, India",
+        )
+        val prompt1 = SafetyGate.reasonToConfirm(Action.Tap(1), address).orEmpty()
+        assertFalse(prompt1, prompt1.contains("Post, \""))
+        assertFalse(prompt1, prompt1.contains(", \"?"))
+        assertTrue(prompt1, prompt1.endsWith("Post\"?"))
+
+        val contains = TargetInfo(
+            "com.android.vending",
+            "Yatri Local Train Bus and Metro Info Contains ads",
+        )
+        val prompt2 = SafetyGate.reasonToConfirm(Action.Tap(1), contains).orEmpty()
+        assertFalse(prompt2, prompt2.contains("Contain\""))
+        assertTrue(prompt2, prompt2.contains("Info\"?") || prompt2.contains("Contains\"?"))
+
+        val dashEnd = TargetInfo(
+            "com.example.app",
+            "Long label ending right before the cutoff word - extra text",
+        )
+        val prompt3 = SafetyGate.reasonToConfirm(Action.Tap(1), dashEnd).orEmpty()
+        assertFalse(prompt3, prompt3.contains("-\"?"))
+        assertFalse(prompt3, prompt3.contains("\u00b7\"?"))
+    }
 }

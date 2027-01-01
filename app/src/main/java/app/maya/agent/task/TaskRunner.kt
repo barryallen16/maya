@@ -121,6 +121,7 @@ class TaskRunner(
             screenWidth = screenWidth,
             screenHeight = screenHeight,
             settleMs = 350L,
+            onEvent = log,
         ).run(goal)
         steps += result.steps
         return result

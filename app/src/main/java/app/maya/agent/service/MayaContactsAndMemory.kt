@@ -186,6 +186,21 @@ internal fun MayaService.loadContacts(): List<ContactEntry> {
     return out
 }
 
+internal fun formatCallConfirmPrompt(
+    candidate: ContactMatch,
+    candidates: List<ContactMatch>,
+    spoken: (String) -> String,
+): String {
+    val label = spoken(candidate.contact.name)
+    val duplicateName = candidates.count { spoken(it.contact.name).equals(label, ignoreCase = true) } > 1
+    val tail = candidate.contact.number.filter(Char::isDigit).takeLast(4)
+    return if (duplicateName && tail.isNotEmpty()) {
+        "$label ($tail)-க்கு call பண்ணட்டுமா?"
+    } else {
+        "$label-க்கு call பண்ணட்டுமா?"
+    }
+}
+
 internal fun MayaService.executeDirect(
     cmd: DirectCommand,
     client: SarvamClient,
@@ -193,6 +208,26 @@ internal fun MayaService.executeDirect(
     overlayCtrl: OverlayController?,
 ): LoopResult? {
     if (cmd !is DirectCommand.Call) return null
+    val dictated = cmd.number
+    if (dictated != null) {
+        if (cmd.whatsapp) return null
+        val contacts = if (hasContactsPermission()) loadContacts() else emptyList()
+        val matchByNumber = ContactResolver.matchByNumber(dictated, contacts)
+        val target = matchByNumber ?: ContactEntry(name = cmd.name.ifBlank { dictated }, number = dictated)
+        val tail = target.number.filter(Char::isDigit).takeLast(4)
+        val prompt = if (matchByNumber != null) {
+            "${spokenName(target.name)} ($tail)-க்கு call பண்ணட்டுமா?"
+        } else {
+            "$dictated number-க்கு call பண்ணட்டுமா?"
+        }
+        RawLog.log("direct", "call dictated=true matched=${matchByNumber != null} tail=${tail.takeLast(2)}")
+        if (!askYesNo(prompt, client, apiKey, overlayCtrl)) {
+            speakBlocking(apiKey, "சரி, cancel பண்ணிட்டேன்.", cacheKey = "cancelled")
+            return LoopResult("denied", 0, "Call cancelled")
+        }
+        if (stopped.get()) return LoopResult("stopped", 0, "Stopped")
+        return placeCall(target)
+    }
     if (!hasContactsPermission()) {
         RawLog.log("direct", "call blocked reason=contacts_permission_off")
         speakBlocking(apiKey, app.maya.agent.core.Planner.contactsPermissionPrompt(turnLanguage))
@@ -213,7 +248,7 @@ internal fun MayaService.executeDirect(
         is ContactResolution.NotFound -> return null
     }
     val chosen = pickContactByVoice(candidates, client, apiKey, overlayCtrl) { m ->
-        "${spokenName(m.contact.name)}-க்கு call பண்ணட்டுமா?"
+        formatCallConfirmPrompt(m, candidates, ::spokenName)
     }
     if (chosen == null) {
         speakBlocking(apiKey, "சரி, cancel பண்ணிட்டேன்.", cacheKey = "cancelled")

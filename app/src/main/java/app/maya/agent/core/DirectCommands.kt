@@ -161,6 +161,18 @@ object ContactResolver {
         return idx
     }
 
+    fun matchByNumber(raw: String, contacts: List<ContactEntry>): ContactEntry? {
+        val digits = raw.filter(Char::isDigit)
+        if (digits.length !in 7..15 || contacts.isEmpty()) return null
+        val exact = contacts.filter { it.number.filter(Char::isDigit) == digits }
+        if (exact.isNotEmpty()) return exact.reduce { a, b -> if (better(b, a)) b else a }
+        val tail = contacts.filter { c ->
+            val cd = c.number.filter(Char::isDigit)
+            cd.length >= 7 && (cd.endsWith(digits) || digits.endsWith(cd))
+        }
+        return tail.reduceOrNull { a, b -> if (better(b, a)) b else a }
+    }
+
     fun resolve(spoken: String, contacts: List<ContactEntry>): ContactResolution {
         val s = normalize(spoken)
         if (s.isEmpty() || contacts.isEmpty()) return ContactResolution.NotFound
@@ -183,7 +195,7 @@ object ContactResolver {
 }
 
 sealed class DirectCommand {
-    data class Call(val name: String, val whatsapp: Boolean) : DirectCommand()
+    data class Call(val name: String, val whatsapp: Boolean, val number: String? = null) : DirectCommand()
 
     data class Message(val rest: String) : DirectCommand()
 }
@@ -215,6 +227,20 @@ object DirectCommands {
         "\\s+(?:on|in|via|through|using)\\s+whatsapp$|\\s+(?:from|in)\\s+(?:my\\s+)?contacts?$|\\s+(?:please|now|right now)$",
         RegexOption.IGNORE_CASE,
     )
+    private val TRAILING_PHONE = Regex(
+        "(?:\\s+(?:on|at|to|number|no\\.?|num))?\\s*(\\+?\\d[\\d\\s\\-()]{5,18}\\d)\\s*$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun stripTrailingPhone(text: String): Pair<String, String?> {
+        val m = TRAILING_PHONE.find(text) ?: return text to null
+        val rawNum = m.groupValues[1].trim()
+        val digits = rawNum.filter(Char::isDigit)
+        if (digits.length !in 7..15) return text to null
+        val hasPlus = rawNum.startsWith("+")
+        val normalized = if (hasPlus) "+$digits" else digits
+        return text.substring(0, m.range.first).trim() to normalized
+    }
 
     fun clean(raw: String): String {
         return raw.trim()
@@ -231,19 +257,32 @@ object DirectCommands {
             var name = m.groupValues[1].trim()
             val whatsapp = Regex("whatsapp", RegexOption.IGNORE_CASE).containsMatchIn(name) ||
                 text.contains("whatsapp call", ignoreCase = true)
+            var phone: String? = null
             var prev: String
             do {
                 prev = name
                 name = name.replace(CALL_TAIL, "").trim()
+                if (phone == null) {
+                    val (stripped, foundPhone) = stripTrailingPhone(name)
+                    if (foundPhone != null) {
+                        name = stripped
+                        phone = foundPhone
+                    }
+                }
             } while (name != prev)
             name = name.removePrefix("to ").trim()
-            val verbOnly = Regex("^(?:pann|podu|pottu|karo|kar |kardo|panu)", RegexOption.IGNORE_CASE).containsMatchIn(name)
-            if (name.isNotEmpty() && !verbOnly && name.split(' ').size <= 4) return DirectCommand.Call(name, whatsapp)
+            val finalName = if (name.isEmpty() && phone != null) phone else name
+            val verbOnly = Regex("^(?:pann|podu|pottu|karo|kar |kardo|panu)", RegexOption.IGNORE_CASE).containsMatchIn(finalName)
+            if (finalName.isNotEmpty() && !verbOnly && finalName.split(' ').size <= 4) {
+                return DirectCommand.Call(finalName, whatsapp, phone)
+            }
         }
-        (CALL_INDIC.find(text) ?: CALL_INDIC_BARE.find(text))?.let { m ->
+        val indicBase = text.replace(CALL_TAIL, "").trim()
+        val (indicNoPhone, indicPhone) = stripTrailingPhone(indicBase)
+        (CALL_INDIC.find(indicNoPhone) ?: CALL_INDIC_BARE.find(indicNoPhone))?.let { m ->
             val name = m.groupValues[1].trim().trimEnd('-').trim()
             val whatsapp = m.groupValues[2].isNotBlank()
-            if (name.isNotEmpty() && name.split(' ').size <= 3) return DirectCommand.Call(name, whatsapp)
+            if (name.isNotEmpty() && name.split(' ').size <= 3) return DirectCommand.Call(name, whatsapp, indicPhone)
         }
         MESSAGE.find(text)?.let { m ->
             val rest = m.groupValues[1].trim()

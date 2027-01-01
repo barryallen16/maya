@@ -77,8 +77,34 @@ object SafetyGate {
         "search", "search youtube", "navigate up", "back", "more options", "close",
     )
 
-    private val ALWAYS_REGEX = ALWAYS_CONFIRM_WORDS.map {
+    private val ALWAYS_REGEX = ALWAYS_CONFIRM_WORDS.filterNot { it == "post" }.map {
         Regex("(^|[^\\p{L}\\p{M}])${Regex.escape(it)}([^\\p{L}\\p{M}]|$)", RegexOption.IGNORE_CASE)
+    }
+
+    private val POST_WORD_REGEX = Regex("(^|[^\\p{L}\\p{M}])post([^\\p{L}\\p{M}]|$)", RegexOption.IGNORE_CASE)
+    private val POSTAL_PHRASE_REGEX = Regex(
+        "\\b(?:post\\s+office|post\\s+box|p\\.?o\\.?\\s*box)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val POST_COMMA_ADDRESS_REGEX = Regex(
+        "(?:^|[,\\u00b7])\\s*post\\s*,|\\bpost\\s*,\\s*[^,]+(?:,|\\s+\\d{6}\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val POST_PIN_REGEX = Regex(
+        "\\bpost\\b.{0,40}\\b\\d{6}\\b",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun isPostalAddressPost(label: String): Boolean {
+        return POSTAL_PHRASE_REGEX.containsMatchIn(label) ||
+            POST_COMMA_ADDRESS_REGEX.containsMatchIn(label) ||
+            POST_PIN_REGEX.containsMatchIn(label)
+    }
+
+    private fun matchesAlwaysConfirm(label: String, viewIdText: String): Boolean {
+        if (matchesWord(ALWAYS_REGEX, label, viewIdText)) return true
+        if (POST_WORD_REGEX.containsMatchIn(viewIdText)) return true
+        return POST_WORD_REGEX.containsMatchIn(label) && !isPostalAddressPost(label)
     }
 
     private val MESSAGE_REGEX = MESSAGE_SEND_WORDS.map {
@@ -255,7 +281,7 @@ object SafetyGate {
         if (isWhatsAppPollSend(target)) return false
         val label = target.label.trim()
         val viewIdText = viewIdShortName(target.viewId)
-        if (matchesWord(ALWAYS_REGEX, label, viewIdText)) return false
+        if (matchesAlwaysConfirm(label, viewIdText)) return false
         if (isMessageSend(target)) return true
         return target.packageName in MESSAGING_PACKAGES && matchesWord(MESSAGE_REGEX, label, viewIdText)
     }
@@ -285,7 +311,7 @@ object SafetyGate {
         val label = target.label.trim()
         if (label.isEmpty()) return false
         val viewIdText = viewIdShortName(target.viewId)
-        if (matchesWord(ALWAYS_REGEX, label, viewIdText)) return false
+        if (matchesAlwaysConfirm(label, viewIdText)) return false
         if (matchesWord(MESSAGE_REGEX, label, viewIdText)) return false
         if (isSafeLabel(label)) return false
         return true
@@ -319,7 +345,7 @@ object SafetyGate {
         }
         val viewIdText = viewIdShortName(target.viewId)
 
-        if (matchesWord(ALWAYS_REGEX, label, viewIdText)) {
+        if (matchesAlwaysConfirm(label, viewIdText)) {
             return formatPrompt(target)
         }
 
@@ -335,9 +361,21 @@ object SafetyGate {
         return null
     }
 
+    private fun truncatePromptLabel(raw: String, maxLen: Int = 48): String {
+        val clean = raw.replace("\n", " ").replace(Regex("\\s+"), " ").trim()
+        val clipped = if (clean.length <= maxLen) {
+            clean
+        } else {
+            val window = clean.substring(0, maxLen)
+            val boundary = window.lastIndexOf(' ')
+            if (boundary > 0) window.substring(0, boundary) else window
+        }
+        return clipped.trimEnd { it.isWhitespace() || it == ',' || it == '\u00b7' || it == ':' || it == ';' || it == '-' }
+    }
+
     private fun formatPrompt(target: TargetInfo?): String {
         if (target == null) return "Allow an unlabeled screen tap?"
-        val label = target.label.replace("\n", " ").trim().take(48)
+        val label = truncatePromptLabel(target.label)
         val contact = target.activeContact?.trim()?.takeIf { it.isNotEmpty() }
         return when {
             label.isNotEmpty() && contact != null -> "Allow tap on \"$label\" for $contact?"

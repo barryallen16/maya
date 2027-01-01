@@ -164,4 +164,73 @@ class DirectCommandsTest {
         assertNull(DirectCommands.splitRecipientAndBody("ravi that I am late", book))
         assertEquals(2, Planner.contactCandidates(listOf("call ravi"), book).size)
     }
+
+    @Test
+    fun extractsDictatedPhoneDigitsWithoutGluingToContactName() {
+        assertEquals(
+            DirectCommand.Call("Shrikha", false, "9876500001"),
+            DirectCommands.parse("Call Shrikha on 9876500001."),
+        )
+        assertEquals(
+            DirectCommand.Call("Shrikha", false, "+919876500001"),
+            DirectCommands.parse("Call Shrikha on +91 98765 00001"),
+        )
+        assertEquals(
+            DirectCommand.Call("Shrikha", false, "9876500001"),
+            DirectCommands.parse("Call Shrikha 98765-00001"),
+        )
+        assertEquals(
+            DirectCommand.Call("Shrikha", true, "9876500001"),
+            DirectCommands.parse("Call Shrikha on WhatsApp 9876500001"),
+        )
+        assertEquals(
+            DirectCommand.Call("Shrikha", true, "9876500001"),
+            DirectCommands.parse("Call Shrikha on 9876500001 on WhatsApp"),
+        )
+        assertEquals(
+            DirectCommand.Call("Shrikha", false, "9876500001"),
+            DirectCommands.parse("Shrikha-க்கு call பண்ணுங்க 98765 00001."),
+        )
+        assertEquals(
+            DirectCommand.Call("Shrikha", false, "+919876500001"),
+            DirectCommands.parse("Shrikha-kku call pannu +91 98765 00001"),
+        )
+    }
+
+    @Test
+    fun doesNotTreatShortDigitsAsPhoneNumber() {
+        val parsed = DirectCommands.parse("Call Room 101") as DirectCommand.Call
+        assertEquals("Room 101", parsed.name)
+        assertNull(parsed.number)
+    }
+
+    @Test
+    fun matchesSavedContactByDictatedDigits() {
+        val book = listOf(
+            ContactEntry("Shrikha", "+91 98765 00001"),
+            ContactEntry("Shrikha Office", "9876500002", starred = true),
+            ContactEntry("Shrikha Alt", "9876500003"),
+        )
+        assertEquals("Shrikha", ContactResolver.matchByNumber("9876500001", book)?.name)
+        assertEquals("Shrikha Office", ContactResolver.matchByNumber("+91 98765 00002", book)?.name)
+        assertEquals("Shrikha Alt", ContactResolver.matchByNumber("6500003", book)?.name)
+        assertNull(ContactResolver.matchByNumber("500003", book))
+        assertNull(ContactResolver.matchByNumber("9876500099", book))
+        assertNull(ContactResolver.matchByNumber("1234", book))
+    }
+
+    @Test
+    fun distinguishesIdenticalContactNamesWithNumberTail() {
+        val c1 = ContactMatch(ContactEntry("Shrikha", "9876500001"), 0.95)
+        val c2 = ContactMatch(ContactEntry("Shrikha", "9876500002"), 0.95)
+        val c3 = ContactMatch(ContactEntry("Shrikha Work", "9876500003"), 0.95)
+        val all = listOf(c1, c2, c3)
+        val p1 = app.maya.agent.service.formatCallConfirmPrompt(c1, all) { it }
+        val p2 = app.maya.agent.service.formatCallConfirmPrompt(c2, all) { it }
+        val p3 = app.maya.agent.service.formatCallConfirmPrompt(c3, all) { it }
+        assertTrue(p1, p1.contains("0001"))
+        assertTrue(p2, p2.contains("0002"))
+        assertTrue(p1 != p2)
+        assertEquals("Shrikha Work-க்கு call பண்ணட்டுமா?", p3)
+    }
 }
