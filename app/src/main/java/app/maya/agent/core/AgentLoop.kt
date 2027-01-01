@@ -180,6 +180,12 @@ class AgentLoop(
                     if (history.size > MAX_HISTORY) history.removeFirst()
                     continue
                 }
+                if (isWrongOpenWhatsAppChat(tree, currentWhatsAppOpenContact(tree, null), expectedContact)) {
+                    onEvent("step=$step wrong_open_chat_done_blocked")
+                    history.addLast("Done@${tree.packageName}(WRONG_OPEN_CHAT)")
+                    if (history.size > MAX_HISTORY) history.removeFirst()
+                    continue
+                }
                 return LoopResult("done", step, action.summary.ifEmpty { "Done" })
             }
             if (action is Action.Ask) {
@@ -908,6 +914,8 @@ class AgentLoop(
         if (tree.packageName !in WHATSAPP_PACKAGES || target == null) return false
         val vid = target.viewId?.lowercase() ?: return false
         if (WHATSAPP_HEADER_ID_SUFFIXES.none { vid.endsWith(it) }) return false
+        val hasEntry = tree.nodes.any { it.viewId?.lowercase()?.endsWith(":id/entry") == true }
+        if (hasEntry && !CHAT_INFO_GOAL.containsMatchIn(goal)) return true
         return !expectedContact.isNullOrBlank() || !pinnedDraft.isNullOrBlank() || looksLikePersonMessageGoal(goal)
     }
 
@@ -1233,6 +1241,10 @@ class AgentLoop(
             ":id/conversation_contact_name",
             ":id/conversation_contact_status",
             ":id/contact_photo_view",
+        )
+        private val CHAT_INFO_GOAL = Regex(
+            "\\b(group\\s+info|contact\\s+info|chat\\s+info|profile|rename|group\\s+name|change\\s+(?:the\\s+)?(?:group\\s+)?name|edit\\s+(?:the\\s+)?group|group\\s+details|contact\\s+details|group\\s+photo|group\\s+icon|view\\s+contact|view\\s+group)\\b",
+            RegexOption.IGNORE_CASE,
         )
 
         private val CHAT_TEMPLATE_TOKEN = Regex(

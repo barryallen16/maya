@@ -2731,4 +2731,122 @@ class AgentLoopTest {
         assertFalse(runtime.executed.any { it is Action.Type })
         assertTrue(runtime.executed.any { it is Action.Tap && it.elementId == 5 })
     }
+
+    @Test
+    fun rejectsWrongOpenWhatsAppChatDoneAndAllowsMatchingOrUnset() {
+        val shrikhaChat = ScreenTree(
+            "com.whatsapp",
+            listOf(
+                ScreenNode(1, "com.whatsapp", "Shrikha", "LinearLayout", "com.whatsapp:id/conversation_contact", Bounds(100, 0, 500, 100), true, false, false, activeContact = "Shrikha"),
+                ScreenNode(2, "com.whatsapp", "Message", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false, activeContact = "Shrikha"),
+            ),
+        )
+        val chatList = ScreenTree(
+            "com.whatsapp",
+            listOf(
+                ScreenNode(1, "com.whatsapp", "Selvi Sister Coll", "TextView", "com.whatsapp:id/conversations_row_contact_name", Bounds(100, 200, 800, 300), true, false, false),
+            ),
+        )
+        val events = mutableListOf<String>()
+        val wrongDoneRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(shrikhaChat, shrikhaChat, chatList)),
+            modelReplies = ArrayDeque(listOf("done Wrong chat summary", "back", "done No reply yet")),
+        )
+        val result = AgentLoop(
+            wrongDoneRuntime,
+            expectedContact = "Selvi Sister Coll",
+            maxSteps = 4,
+            onEvent = { events.add(it) },
+        ).run("check if Selvi Sister Coll replied")
+        assertEquals("done", result.status)
+        assertEquals("No reply yet", result.summary)
+        assertEquals(listOf<Action>(Action.Back), wrongDoneRuntime.executed)
+        assertTrue(events.any { it.contains("wrong_open_chat_done_blocked") })
+
+        val prompts = mutableListOf<String>()
+        val promptReplies = ArrayDeque(listOf("done Wrong chat summary", "back", "done Checked"))
+        val promptRuntime = object : AgentRuntime {
+            private var step = 0
+            override fun captureTree() = if (step < 2) shrikhaChat else chatList
+            override fun askModel(systemPrompt: String, userPrompt: String): String {
+                prompts.add(userPrompt)
+                step++
+                return promptReplies.removeFirst()
+            }
+            override fun askVision(systemPrompt: String, userPrompt: String): String? = null
+            override fun scoreRisk(tree: ScreenTree, action: Action, target: TargetInfo?): Double? = 0.05
+            override fun confirm(prompt: String) = true
+            override fun execute(action: Action, snapshot: ScreenNode?) = true
+            override fun isStopped() = false
+        }
+        AgentLoop(promptRuntime, expectedContact = "Selvi Sister Coll", maxSteps = 4).run("check reply")
+        assertTrue(prompts[1].contains("WRONG_OPEN_CHAT"))
+        assertTrue(prompts[1].contains("back", ignoreCase = true))
+        assertTrue(prompts[1].contains("Selvi Sister Coll"))
+
+        val maxStepsRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(shrikhaChat)),
+            modelReplies = ArrayDeque(listOf("done Wrong summary")),
+        )
+        val maxStepsResult = AgentLoop(maxStepsRuntime, expectedContact = "Selvi Sister Coll", maxSteps = 1).run("check reply")
+        assertEquals("max_steps", maxStepsResult.status)
+
+        val matchRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(shrikhaChat)),
+            modelReplies = ArrayDeque(listOf("done Matched summary")),
+        )
+        val matchResult = AgentLoop(matchRuntime, expectedContact = "Shrikha", maxSteps = 3).run("check reply")
+        assertEquals("done", matchResult.status)
+        assertEquals(1, matchResult.steps)
+        assertEquals("Matched summary", matchResult.summary)
+
+        val unsetRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(shrikhaChat)),
+            modelReplies = ArrayDeque(listOf("done Unset summary")),
+        )
+        val unsetResult = AgentLoop(unsetRuntime, expectedContact = null, maxSteps = 3).run("check reply")
+        assertEquals("done", unsetResult.status)
+        assertEquals(1, unsetResult.steps)
+
+        val nonWaRuntime = FakeRuntime(
+            trees = ArrayDeque(listOf(sampleTree(pkg = "com.android.settings", label = "Display"))),
+            modelReplies = ArrayDeque(listOf("done Non WA summary")),
+        )
+        val nonWaResult = AgentLoop(nonWaRuntime, expectedContact = "Selvi Sister Coll", maxSteps = 3).run("check display")
+        assertEquals("done", nonWaResult.status)
+        assertEquals(1, nonWaResult.steps)
+    }
+
+    @Test
+    fun blocksWhatsAppGroupHeaderTapWhenEntryVisibleUnlessInfoOrRenameGoal() {
+        val groupChat = ScreenTree(
+            "com.whatsapp",
+            listOf(
+                ScreenNode(3, "com.whatsapp", "Munnar porom", "LinearLayout", "com.whatsapp:id/conversation_contact", Bounds(100, 0, 700, 100), true, false, false),
+                ScreenNode(4, "com.whatsapp", "Message", "EditText", "com.whatsapp:id/entry", Bounds(0, 800, 780, 920), true, true, false),
+            ),
+        )
+        for (goal in listOf("WhatsApp-la 3-vadhu group-la poll podu", "open the group and create a poll")) {
+            val events = mutableListOf<String>()
+            val runtime = FakeRuntime(
+                trees = ArrayDeque(listOf(groupChat)),
+                modelReplies = ArrayDeque(listOf("tap 3", "done Stopped")),
+            )
+            val result = AgentLoop(runtime, maxSteps = 3, onEvent = { events.add(it) }).run(goal)
+            assertEquals("done", result.status)
+            assertTrue("Expected header tap blocked for '$goal'", runtime.executed.isEmpty())
+            assertTrue("Expected chat_header_blocked for '$goal'", events.any { it.contains("chat_header_blocked") })
+            assertTrue("Expected ALREADY_IN_CHAT for '$goal'", runtime.lastUserPrompt.contains("ALREADY_IN_CHAT"))
+        }
+
+        for (goal in listOf("open group info", "open contact info", "rename the group", "open the profile photo")) {
+            val runtime = FakeRuntime(
+                trees = ArrayDeque(listOf(groupChat)),
+                modelReplies = ArrayDeque(listOf("tap 3", "done Opened")),
+            )
+            val result = AgentLoop(runtime, maxSteps = 3).run(goal)
+            assertEquals("done", result.status)
+            assertEquals("Expected header tap allowed for '$goal'", listOf<Action>(Action.Tap(3)), runtime.executed)
+        }
+    }
 }
