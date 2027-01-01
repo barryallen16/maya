@@ -374,6 +374,5 @@ internal fun MayaService.sendWhatsApp(number: String, body: String, name: String
         }
     }
     RawLog.log("direct", "whatsapp_timeout lastPkg=$lastPkg sawSend=$sawSend sawEntry=$sawEntry entryBlank=$entryBlank clickFailed=$clickFailed stopped=${stopped.get()}")
-    speakBlocking(apiKey, "Message அனுப்ப முடியல.", fallbackTone = AudioIO.Tone.ERROR)
     return LoopResult("execute_failed", 1, "Could not send on WhatsApp")
 }

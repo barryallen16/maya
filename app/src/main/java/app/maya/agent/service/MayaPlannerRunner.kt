@@ -49,6 +49,22 @@ private val UI_MUTATION_VERB = Regex(
 internal fun isMutatingUiGoal(goal: String): Boolean =
     UI_MUTATION_VERB.containsMatchIn(UI_MUTATION_NEGATION.replace(goal, " "))
 
+private val RUPEE_AMOUNT_REGEX = Regex("""₹\s*(\d+(?:,\d+)*(?:\.\d+)?)""")
+private val TRAILING_PUNCT_REGEX = Regex("""[.,!?]+$""")
+
+internal fun formatMessageConfirmPrompt(name: String, text: String, isReply: Boolean): String {
+    val body = RUPEE_AMOUNT_REGEX.replace(text.trim(), "$1 ரூபாய்")
+        .replace(TRAILING_PUNCT_REGEX, "")
+        .trim()
+    val kind = if (isReply) "reply" else "message"
+    return "$name-க்கு இந்த $kind அனுப்பட்டுமா: $body?"
+}
+
+internal fun planStepFailureSpeech(step: PlanStep): Pair<String, String?> = when (step) {
+    is PlanStep.WhatsAppMessage -> "Message அனுப்ப முடியல." to null
+    else -> "அது முடியல." to "step_failed"
+}
+
 internal fun MayaService.runReminder(reminder: Reminder): Turn {
     resetFlow()
     endClarifying()
@@ -348,9 +364,9 @@ internal fun MayaService.runPlan(
         is PlanStep.WhatsAppCall -> "${spokenName(candidates[step.contactIndex].contact.name)}-க்கு WhatsApp call பண்ணட்டுமா?"
         is PlanStep.CallNumber -> "${step.number.toCharArray().joinToString(" ")}-க்கு call பண்ணட்டுமா?"
         is PlanStep.WhatsAppMessage ->
-            "${spokenName(candidates[step.contactIndex].contact.name)}-க்கு, ${step.text}, அனுப்பட்டுமா?"
+            formatMessageConfirmPrompt(spokenName(candidates[step.contactIndex].contact.name), step.text, isReply = false)
         is PlanStep.ReplyMessage ->
-            "${spokenName(candidates[step.contactIndex].contact.name)}-க்கு reply, ${step.text}, அனுப்பட்டுமா?"
+            formatMessageConfirmPrompt(spokenName(candidates[step.contactIndex].contact.name), step.text, isReply = true)
         else -> null
     }
     var confirmedUpTo = -1
@@ -549,7 +565,8 @@ internal fun MayaService.runPlan(
             .getOrDefault(false)
         RawLog.log("plan_step", "tool=${step.javaClass.simpleName} ok=$ok")
         if (!ok) {
-            speakBlocking(apiKey, "அது முடியல.", cacheKey = "step_failed", fallbackTone = AudioIO.Tone.ERROR)
+            val (speech, cacheKey) = planStepFailureSpeech(step)
+            speakBlocking(apiKey, speech, cacheKey = cacheKey, fallbackTone = AudioIO.Tone.ERROR)
             return PlanOutcome(LoopResult("execute_failed", done, "Step failed"), null)
         }
         done++

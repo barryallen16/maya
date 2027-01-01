@@ -1092,4 +1092,40 @@ class PlannerPlainOpenTest {
         val dismissTimer = Planner.parse("""{"say":"","steps":[{"tool":"dismiss_timer"}]}""", 0, emptySet())!!
         assertEquals(listOf(PlanStep.DismissTimer), dismissTimer.steps)
     }
+
+    @Test
+    fun clearsPrematurePastSayWhenStepDroppedOrPending() {
+        val dropped = Planner.parse(
+            """{"say":"சரி, message அனுப்பிட்டேன்.","steps":[{"tool":"open_app","app":"com.android.settings"},{"tool":"whatsapp_message","contact":"ask","text":"hi"}]}""",
+            contactNames = emptyList(),
+            appPackages = setOf("com.android.settings"),
+            transcript = "settings open panni hi message anuppu",
+            contactsPermissionGranted = true,
+        )!!
+        assertEquals("", dropped.say)
+
+        val appSearch = Planner.parse(
+            """{"say":"சரி, play பண்ணிட்டேன்.","steps":[{"tool":"app_search","app":"com.google.android.youtube","query":"test"}]}""",
+            contactNames = emptyList(),
+            appPackages = setOf("com.google.android.youtube"),
+            transcript = "youtube la test search pannu",
+        )!!
+        assertEquals("", appSearch.say)
+
+        val alarm = Planner.parse(
+            """{"say":"சரி, alarm வச்சிட்டேன்.","steps":[{"tool":"alarm_in","minutes":10}]}""",
+            contactNames = emptyList(),
+            appPackages = emptySet(),
+            transcript = "10 nimishathula alarm vai",
+        )!!
+        assertEquals("சரி, alarm வச்சிட்டேன்.", alarm.say)
+    }
+
+    @Test
+    fun stripQuoteMarkerRemovesTrailingWrappersOnly() {
+        assertEquals("வணக்கம்", Planner.stripQuoteMarker("வணக்கம் சொல்லும்மா."))
+        assertEquals("உங்க mummy கேக்குறாங்க", Planner.stripQuoteMarker("உங்க mummy கேக்குறாங்க சொல்லி அனுப்புமா message."))
+        assertEquals("saapadu ready", Planner.stripQuoteMarker("saapadu ready nu"))
+        assertEquals("சொல்லும்மா வரேன்", Planner.stripQuoteMarker("சொல்லும்மா வரேன்"))
+    }
 }

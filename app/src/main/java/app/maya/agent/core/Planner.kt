@@ -281,6 +281,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         var missing: PlanStep.Ask? = null
         var missingReply = false
         var droppedInvalidAppOpen = false
+        var droppedStep = false
         val awaiting = java.util.IdentityHashMap<PlanStep, FlowState>()
         fun askFor(question: String, contact: Int?, text: String?): PlanStep.Ask =
             PlanStep.Ask(question).also { awaiting[it] = FlowState.DraftingMessage(contact = contact?.let(contactNames::getOrNull)?.takeIf { n -> n.isNotBlank() }, draft = text) }
@@ -288,6 +289,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             val o = arr.optJSONObject(i) ?: continue
             var step = parseStep(o, contactNames, appPackages)
             if (step == null) {
+                droppedStep = true
                 val droppedTool = o.optString("tool").trim().lowercase()
                 if (droppedTool == "app_open" || droppedTool == "app_search") droppedInvalidAppOpen = true
                 if (missing == null) {
@@ -685,10 +687,14 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         }
         val hasNavigate = steps.any { it is PlanStep.Navigate }
         val hasPendingUiTask = steps.any { it is PlanStep.UiTask }
+        val hasPendingStep = hasPendingUiTask || droppedStep || steps.any {
+            it is PlanStep.WhatsAppMessage || it is PlanStep.ReplyMessage || it is PlanStep.Call ||
+                it is PlanStep.WhatsAppCall || it is PlanStep.AppLink || it is PlanStep.WebSearch
+        }
         if (say.isNotBlank()) {
             val badEta = (hasNavigate && INVENTED_ETA.containsMatchIn(say)) ||
                 (INVENTED_ETA_RANGE.containsMatchIn(say) && (transcript == null || !INVENTED_ETA_RANGE.containsMatchIn(transcript)))
-            if (badEta || (hasPendingUiTask && PREMATURE_PAST_SAY.containsMatchIn(say))) {
+            if (badEta || (hasPendingStep && PREMATURE_PAST_SAY.containsMatchIn(say))) {
                 say = ""
             }
         }
@@ -736,8 +742,13 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         }
     }
 
+    private val TRAILING_QUOTE_MARKER = Regex(
+        "(?:[\\s-]+(?:nu|appadinnu|apdinnu|apdinu|ன்னு|னு)|\\s+சொல்லி\\s+அனுப்புமா\\s+(?:message|மெசேஜ்)|\\s+சொல்லும்மா)[.!]?$",
+        RegexOption.IGNORE_CASE,
+    )
+
     fun stripQuoteMarker(text: String): String =
-        text.replace(Regex("[\\s-]+(?:nu|appadinnu|apdinnu|apdinu|ன்னு|னு)[.!]?$", RegexOption.IGNORE_CASE), "").trim()
+        text.replace(TRAILING_QUOTE_MARKER, "").trim()
 
     private fun PlanStep.opensScreen(): Boolean = this is PlanStep.OpenApp || this is PlanStep.SettingsPanel || this is PlanStep.AppLink ||
         this is PlanStep.YouTubeSearch || this is PlanStep.WebSearch || this is PlanStep.Navigate ||
