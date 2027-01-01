@@ -84,7 +84,7 @@ Putting redaction at `RawLog.log` (single shared seam) covers `llm_req`, `vision
 
 **Reproduction test (write first):**
 Add a unit test in `app/src/test/java/app/maya/agent/service/` for `redactLogPii(detail: String)`:
-- `"Account user@example.com selected"` -> `"Account [email] selected"`.
+- `"Account <user-email> selected"` -> `"Account [email] selected"`.
 - `"no email here"` -> unchanged.
 - Confirm `tools/lint/run_lint.py` passes (`PRIV-6`).
 

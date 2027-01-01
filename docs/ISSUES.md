@@ -63,6 +63,32 @@ For how each solved issue was fixed, see [FIXES.md](FIXES.md).
   Device: `23128PC33I_94198452` (`2027-01-01 22:37:05`, `22:37:14`, `22:34:00`) and `HD1901_04cdd0e1` (`2027-01-01 05:07:23`, `05:09:00`, `05:22:02`, `09:52:36`).
   Root cause: `MayaService.stopTask()` omitted `audioIO.isPlaying()`, `activeStreamTts != null`, and `overlay?.isConfirmPending()`, and never played a stop tone.
   Commit: `f1c0ee3` (stop feedback fixed in code, pending live re-test; mic auto-reopen after `needs_input` and rejected `"Maya."` replies remains open under `I-021`).
+- [ ] I-020: Planner spoke its optimistic `say` string even when a later step was `contact="ask"`, dropped, or pending.
+  Device: `23128PC33I_94198452` (`2027-01-01 22:29:38`, `20270101_222942_530_clone.wav`) and `HD1901_04cdd0e1` (`2027-01-01 05:08:30`, `"play pannitten"`).
+  Root cause: `Planner.kt:1037-1040` dropped `whatsapp_message(contact="ask")` while keeping `open_app`; `Planner.kt:678-683` cleared `PREMATURE_PAST_SAY` only for `UiTask`.
+  Commit: `76a4c84` (fixed in code, pending live re-test on phone).
+- [ ] I-029: Critical safety bug - confused `"ஹன்?"` (`"Huh?"`) parsed as `ALLOW` on WhatsApp send confirmation.
+  Device: `23128PC33I_94198452` (`2027-01-01 22:39:59`, clip `20270101_223959_525_yesno.wav`).
+  Root cause: `SafetyGate.kt:375,391-397` included bare `"han"` in `ALLOW_WORDS` and `tokenize()` stripped `"?"`.
+  Commit: `d558751` (fixed in code, pending live re-test on phone).
+- [ ] I-030: Critical STT keyterm dump triggered false payment refusals on non-payment commands.
+  Device: `HD1901_04cdd0e1` (`2027-01-01 07:12:22` clip `20270101_071222_222_cmd.wav`, `09:52:44` clip `20270101_095244_351_cmd.wav`).
+  Root cause: `MayaSpeech.kt:248-259` included sensitive/payment apps in `STT_KEYTERMS` and accepted verbatim keyterm dumps before `isPaymentRequest`.
+  Commit: `d558751` (fixed in code, pending live re-test on phone).
+- [ ] I-031: WhatsApp confirmation TTS sounded like sending money (`"ஆயிரம் ருபீஸ் அனுப்பட்டுமா?"`) and double-punctuation caused run-on reads.
+  Device: `23128PC33I_94198452` (`2027-01-01 22:41:24`, clip `20270101_224124_767_clone.wav`).
+  Root cause: `MayaPlannerRunner.kt:351,353` omitted `"message"` before `அனுப்பட்டுமா?` and appended `, ` blindly after `step.text`; `Planner.kt:739` kept trailing Tamil wrapper tails.
+  Commit: `76a4c84` (fixed in code, pending live re-test on phone).
+- [ ] I-032: WhatsApp send failure spoke two redundant TTS lines back to back (`"Message அனுப்ப முடியல."` then `"அது முடியல."`).
+  Device: `23128PC33I_94198452` (`2027-01-01 22:40:06` + `22:40:09`, `22:40:59` + `22:41:01`).
+  Root cause: `MayaContactsAndMemory.kt:377` spoke failure before returning `execute_failed`, and `MayaPlannerRunner.kt:551-564` spoke `step_failed` again.
+  Commit: `76a4c84` (fixed in code, pending live re-test on phone).
+- [ ] I-033: `MayaScreenBridge.kt:388` omitted `mode = PHRASE_TRANSLATE_MODE`, producing formal literary Tamil in spoken screen summaries.
+  Device: `23128PC33I_94198452` (`2027-01-01 22:41:39.294`) and `HD1901_04cdd0e1` (`20270101_050648_985_clone.wav`).
+  Commit: `02c1781` (fixed in code, pending live re-test on phone).
+- [ ] I-051: Google Tasks accessibility dumps inside `maya_raw.log` included the tester's Gmail address in `#selected_account_disc`.
+  Device: `HD1901_04cdd0e1`.
+  Commit: `d558751` (`RawLog.log` now redacts emails to `[email]` before logcat chunking and disk write; pending live check).
 
 ## Open issues
 
@@ -91,9 +117,6 @@ For how each solved issue was fixed, see [FIXES.md](FIXES.md).
   Devices: `23128PC33I_94198452` (`2027-01-01 22:29:12`, `20270101_222912_333_cmd.wav`, `"App open pannanuma?"`) and `A059_5ac08797` (`2026-12-31 15:24:08`, `15:24:31`, `15:25:08`, `"நம்ம Yatri app open பண்ணிட்டு..."` while `in.juspay.nammayatri` was installed).
   Root cause: `DeviceRules.kt:24-29,136-148` matches bare `"app"`/`"appu"` and sets `Slot.APP = "app"`; `DefaultEntityResolver.kt:108-118` returns `NotInstalled`; `RebuildTurnEngine.kt:169-185` refuses.
   Also `ReplyLanguage.kt:122` lacks `"pannanuma"`, so Tanglish `"App open pannanuma?"` answered in English (`20270101_222914_851_clone.wav`).
-- [ ] I-020: Planner speaks its optimistic `say` string even when a later step is `contact="ask"`, dropped, or pending.
-  Device: `23128PC33I_94198452` (`2027-01-01 22:29:38`, `20270101_222942_530_clone.wav`) and `HD1901_04cdd0e1` (`2027-01-01 05:08:30`, `"play pannitten"`).
-  Root cause: `Planner.kt:1037-1040` drops `whatsapp_message(contact="ask")` while keeping `open_app`; `Planner.kt:678-683` clears `PREMATURE_PAST_SAY` only for `UiTask`; `MayaPlannerRunner.kt:573-574` speaks `plan.say` unconditionally.
 - [ ] I-021: Single-word `"Maya."` transcriptions are rejected with `"புரியல, திரும்ப சொல்லுங்க."` without reopening the mic, and `needs_input` loops skip listening too.
   Device: `23128PC33I_94198452` (`2027-01-01 22:28:32` to `22:28:50`, `22:32:33`, `22:35:37`, `22:35:54`, `22:36:14`, `22:39:12`, `22:40:18`).
   Root cause: `QuickIntents.kt:273-280` rejects bare `"Maya."`; `MayaService.kt:910` skips follow-up on `status_needs_input_depth_0`; `MayaSpeech.kt:380,461,471` do not reopen the mic after `"திரும்ப சொல்லுங்க."`.
@@ -116,22 +139,6 @@ For how each solved issue was fixed, see [FIXES.md](FIXES.md).
 - [ ] I-027: Synchronous `loadContacts()` delays voice mic start by over a second on first turn after permission grant.
   Device: `23128PC33I_94198452` (`2027-01-01 22:32:28` took `811ms`, `22:38:58` took `1247ms`).
   Root cause: `MayaContactsAndMemory.kt:135-184`.
-- [ ] I-029: Critical safety bug - confused `"ஹன்?"` (`"Huh?"`) parsed as `ALLOW` on WhatsApp send confirmation.
-  Device: `23128PC33I_94198452` (`2027-01-01 22:39:59`, clip `20270101_223959_525_yesno.wav`).
-  Root cause: `SafetyGate.kt:375,391-397` includes bare `"han"` in `ALLOW_WORDS` and `tokenize()` strips `"?"`.
-  Only the WhatsApp 7s timeout prevented sending an unintended message.
-- [ ] I-030: Critical STT keyterm dump triggers false payment refusals on non-payment commands.
-  Device: `HD1901_04cdd0e1` (`2027-01-01 07:12:22` clip `20270101_071222_222_cmd.wav`, `09:52:44` clip `20270101_095244_351_cmd.wav`; TTS `071226_672_clone.wav`, `095248_730_clone.wav`).
-  Symptom: user asked to stop a 3-minute timer / set a 15-minute timer and to call a contact, but Sarvam `saaras:v4` dumped the 50-term keyterms list (containing `GPay`) into the transcript and triggered `isPaymentRequest`.
-  Root cause: `MayaSpeech.kt:248-259`, `StreamingStt.kt:203`, `MayaService.kt:694-699`, `Planner.kt:88-94`.
-- [ ] I-031: WhatsApp confirmation TTS sounds like sending money (`"ஆயிரம் ருபீஸ் அனுப்பட்டுமா?"`) and double-punctuation causes run-on reads.
-  Device: `23128PC33I_94198452` (`2027-01-01 22:41:24`, clip `20270101_224124_767_clone.wav`; also `223957_326_clone.wav`, `224041_187_clone.wav`, `224049_254_clone.wav`).
-  Root cause: `MayaPlannerRunner.kt:351,353` omits `"message"` before `அனுப்பட்டுமா?` and appends `, ` blindly after `step.text` (producing `.,`); wrapper words (`"சொல்லும்மா"`, `"சொல்லி அனுப்புமா message."`) also leaked into `step.text`.
-- [ ] I-032: WhatsApp send failure speaks two redundant TTS lines back to back (`"Message அனுப்ப முடியல."` then `"அது முடியல."`).
-  Device: `23128PC33I_94198452` (`2027-01-01 22:40:06` + `22:40:09`, `22:40:59` + `22:41:01`, clips `20270101_224009_199_clone.wav`, `20270101_224101_734_clone.wav`).
-  Root cause: `MayaContactsAndMemory.kt:377` speaks failure before returning `execute_failed`, and `MayaPlannerRunner.kt:551-564` speaks `step_failed` again.
-- [ ] I-033: `MayaScreenBridge.kt:388` omits `mode = PHRASE_TRANSLATE_MODE`, producing formal literary Tamil in spoken screen summaries.
-  Device: `23128PC33I_94198452` (`2027-01-01 22:41:39.294`, line 926) and `HD1901_04cdd0e1` (`20270101_050648_985_clone.wav`, which also had a mid-utterance voice shift).
 - [ ] I-034: `SafetyGate` false-positives on `"Post"` in street addresses and truncates confirmation labels mid-word.
   Device: `A059_5ac08797` (`2026-12-31 15:24:47`, `15:25:42`, clip `20261231_152529_401_cmd.wav`).
   Root cause: `SafetyGate.kt:55` matches `"Post"` in `Wonderla Chennai Quarters · Post, Illalur...`, and `SafetyGate.kt:339` uses `.take(48)` which cuts words off (`"Contain?"`, `"Post, ?"`).
@@ -183,7 +190,4 @@ For how each solved issue was fixed, see [FIXES.md](FIXES.md).
 - [ ] I-050: YT Music `"add to queue"` plays the song instead of opening the Action menu, and foreground-app bias routes `"YouTube-la ..."` to YT Music.
   Device: `HD1901_04cdd0e1` (`2027-01-01 05:21:45` clip `20270101_052145_487_cmd.wav`, `05:08:30` clip `20270101_050830_890_cmd.wav`).
   Also `05:08:58` hit `scroll_abort reason=fg_sensitive` (`ActionExecutor.kt:90-106`) without logging the triggering package.
-- [ ] I-051: Google Tasks accessibility dumps inside `maya_raw.log` include the tester's Gmail address in `#selected_account_disc`.
-  Device: `HD1901_04cdd0e1`.
-  Action: redact email addresses in screen-tree log serialization before uploading or sharing logs.
 - [ ] I-052: Low Bluetooth mic gain (`rms=56-264`) clips or drops leading words on `HD1901_04cdd0e1` (`2027-01-01 05:06:59`, `05:07:16`, `05:07:45`, `07:11:48`, `09:52:55`, `09:53:02`, `21:14:02`, `21:14:15`).
