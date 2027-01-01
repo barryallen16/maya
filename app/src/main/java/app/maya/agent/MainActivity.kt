@@ -1009,7 +1009,12 @@ class MainActivity : Activity() {
             }
         }
         debugLogCol.addView(bodyText("Debug logging", colorCream, true))
-        debugLogCol.addView(captionText("Saves raw logs, prompts, and voice clips on device.", colorMuted))
+        val debugLogDesc = if (RawLog.isUploadConfigured()) {
+            "Saves raw logs, prompts, voice clips, and vision screenshots, and auto-uploads them after turns in debug builds."
+        } else {
+            "Saves raw logs, prompts, voice clips, and vision screenshots on device."
+        }
+        debugLogCol.addView(captionText(debugLogDesc, colorMuted))
         var debugLogToggleBtn: Button? = null
         debugLogToggleBtn = styledPillButton("Off", colorSurfaceHi, colorMuted, colorAccent, 0, fullWidth = false, minWidthDp = 80) {
             val next = !RawLog.isEnabled(this@MainActivity)

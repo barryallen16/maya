@@ -49,3 +49,29 @@ Commands to run when a device is plugged in:
 - [ ] Test `MediaController.transportControls.playFromSearch()` when the player already has an active `MediaSession` (requires existing `MessageListener` permission).
 - [ ] If any target auto-plays cleanly, add `<intent><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" /></intent>` to `AndroidManifest.xml` and wire it ahead of `DeepLinks` with fallback.
 - [ ] Only if YouTube still needs 0-tap direct video playback, add a small `YouTube Data API v3` OkHttp helper returning the top `videoId` and open `https://www.youtube.com/watch?v=<id>`.
+
+## RawLog cleanup follow-ups
+
+- [x] Update Debug logging toggle caption in `MainActivity.kt` to disclose auto-upload and vision screenshots on debug builds.
+- [ ] Add `X-Upload-Id` / server-side dedupe when touching the upload server (defer per-device tokens until beyond trusted friends).
+- [ ] Decide whether quick intents (`logResult = false` in `MayaService.kt`) should trigger `RawLog.scheduleUpload` immediately or keep riding the next normal turn.
+
+## Backlog from brainstorming (2027-01-01)
+
+### High priority
+
+- [ ] **~1 Call and Bluetooth mic quality:** Check on a real phone whether `WakeWordDetector` keeps holding `AudioRecord(MIC)` during incoming/outgoing calls (no call-state listener exists in `WakeWordDetector.kt` yet), and verify `AudioIO.kt` releases Bluetooth SCO (`MODE_IN_COMMUNICATION` -> `MODE_NORMAL`) promptly so A2DP/headset audio does not stay degraded.
+- [ ] **~2 Silent handoff after playing media:** Skip trailing TTS summary and the 6-second follow-up listen window in `MayaService.finishTurn()` when a video or song starts playing (`PostTapRules.musicAutoCompleteSummary`, `QuickCommand.Media`, YouTube playback) so Maya does not talk over media.
+- [ ] **~3 Triple-tap feedback when Accessibility is off:** `AssistTriggerActivity.kt` shows a Toast and opens `MainActivity`, which is easy to miss. Pass an intent extra so `MainActivity` displays a clear banner/prompt with an **Enable Accessibility** button and a short haptic buzz.
+- [ ] **~4 Headphone mic after triple-tap:** `AssistTriggerActivity.kt` calls `service.listenIfIdle()` before `warmBtMic()`, which can race and record from the phone mic before BT SCO connects. Inspect `bt=... scoWaitMs=...` in logs on a real phone and verify SCO-before-record ordering.
+
+### Medium priority
+
+- [ ] **~5 Family members & contact aliases in memory:** Extend `PersonalFacts.kt` (already supports `person:<name> -> relation` like `amma`, `appa`, `anna`, `wife`, `best friend`) with a Settings editor and clearer voice-teaching patterns (e.g. mapping "Amma" to saved contact name "Mom New").
+- [ ] **~6 Dictate and note down a phone number ("oru number soldran note panniko"):** Parse spoken digits (English/Tamil number words), read them back to confirm, and offer to open Dialer pre-filled (`ACTION_DIAL`, never auto-call), copy to clipboard, or save as a note in memory/Google Tasks (avoid `WRITE_CONTACTS`).
+- [ ] **~7 Request a feature (form or voice):** Add a lightweight Settings form and/or voice command that confirms before POSTing a structured feature request to a server or GitHub Issues webhook (needs basic rate limiting/token).
+
+### Research / won't do
+
+- [ ] **~8 Built-in Android intents for search, fare, and checkout price:** Android has no universal intent for fares or checkout totals (only search/open/navigation/dial/media). Do a quick spike on Android 16+ `AppFunctions` (`androidx.appfunctions`) for future app integrations.
+- [ ] **~9 Auto-book metro tickets with Chennai One / Cumta UPI (won't automate payment):** Hard-blocked by `VISION.md` (no automatic UPI/PIN/payment actions, and UPI apps use `FLAG_SECURE`). Keep `MetroFlow` stopping at the UPI payment screen for manual tap and PIN; only optimize station/fare/discount steps before payment.
