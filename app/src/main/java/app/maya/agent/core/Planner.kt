@@ -193,6 +193,12 @@ Previous "Vikram-kku message pannu", now "naan late-aa varen" (1. Vikram) -> {"s
 In a message, "text" is only what should be sent: drop the person's name, the command words (message pannu, sollu, anuppu, kelu, ask, send, tell, saying, கேளு, சொல்லு, அனுப்பு) and a closing "nu".
 """.trimIndent()
 
+    fun contactsPermissionPrompt(lang: ReplyLanguage?): String = when (lang) {
+        ReplyLanguages.ENGLISH -> "Contacts permission is off. Turn on Contacts in Maya settings so I can find that person."
+        ReplyLanguages.HINDI -> "Contacts permission बंद है। Maya settings में Contacts चालू करें।"
+        else -> "Contacts permission off-ல இருக்கு. Maya Settings-ல Contacts-ஐ on பண்ணுங்க."
+    }
+
     fun buildUserPrompt(
         transcript: String,
         english: String?,
@@ -203,6 +209,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         about: String? = null,
         replyLanguage: ReplyLanguage? = null,
         nowLabel: String? = null,
+        contactsPermissionGranted: Boolean = true,
     ): String {
         val selectedApps = selectAppsForPrompt(
             apps = apps,
@@ -210,7 +217,9 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             foregroundPackage = foregroundPackage,
         )
         val appLines = selectedApps.joinToString("\n") { "- ${it.label}: ${it.packageName}" }
-        val contactLines = if (contacts.isEmpty()) {
+        val contactLines = if (!contactsPermissionGranted) {
+            "(Contacts permission is OFF on this phone. Do not guess contacts or ask who to call/message; use ask to tell the user to enable Contacts in Maya Settings.)"
+        } else if (contacts.isEmpty()) {
             "(no matching contacts)"
         } else {
             contacts.mapIndexed { i, c -> "${i + 1}. ${c.contact.name}" }.joinToString("\n")
@@ -255,6 +264,8 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         english: String? = null,
         homePlaces: Set<String> = emptySet(),
         foregroundPackage: String = "",
+        contactsPermissionGranted: Boolean = true,
+        replyLanguage: ReplyLanguage? = null,
     ): Plan? {
         val json = extractJson(raw) ?: return null
         var say = json.optString("say").trim().take(120)
@@ -281,6 +292,9 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 if (droppedTool == "app_open" || droppedTool == "app_search") droppedInvalidAppOpen = true
                 if (missing == null) {
                     missing = missingDetail(o, contactNames)?.let { ask ->
+                        if (!contactsPermissionGranted && droppedTool in PERSON_TOOLS && contactIndexOf(o, contactNames) == null) {
+                            return Plan("", listOf(PlanStep.Ask(contactsPermissionPrompt(replyLanguage))))
+                        }
                         if (droppedTool == "reply_message") missingReply = true
                         val text = o.optString("text").trim().takeIf { t -> t.isNotEmpty() && transcript != null && textCameFrom(t, transcript) }
                         if (droppedTool == "whatsapp_message") askFor(ask.question, null, text?.let(::stripQuoteMarker)) else ask
@@ -682,8 +696,10 @@ In a message, "text" is only what should be sent: drop the person's name, the co
             steps.removeAll { it is PlanStep.Say && INVENTED_ETA.containsMatchIn(it.text) }
         }
         val missingAsk = missing
-        if (missingReply && missingAsk != null && steps.none { it is PlanStep.ReplyMessage || it is PlanStep.WhatsAppMessage || it is PlanStep.Ask }) {
-            return Plan(say, listOf(missingAsk), awaiting[missingAsk])
+        if (missingAsk != null && (missingReply || steps.all { it is PlanStep.OpenApp && it.packageName == "com.whatsapp" }) &&
+            steps.none { it is PlanStep.ReplyMessage || it is PlanStep.WhatsAppMessage || it is PlanStep.Ask }
+        ) {
+            return Plan("", listOf(missingAsk), awaiting[missingAsk])
         }
         if (steps.isEmpty()) {
             return missing?.let { Plan("", listOf(it), awaiting[it]) }

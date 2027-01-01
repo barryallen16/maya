@@ -129,9 +129,12 @@ internal fun MayaService.runFactCommand(cmd: FactCommand, client: SarvamClient, 
     return LoopResult("done", if (changed) 1 else 0, if (changed) "Remembered" else "Nothing saved")
 }
 
+internal fun MayaService.hasContactsPermission(): Boolean =
+    checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
 internal fun MayaService.loadContacts(): List<ContactEntry> {
     contactsCache?.let { (at, list) -> if (System.currentTimeMillis() - at < CONTACTS_TTL_MS) return list }
-    if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return emptyList()
+    if (!hasContactsPermission()) return emptyList()
     val start = System.currentTimeMillis()
     val merged = LinkedHashMap<String, ContactEntry>()
     runCatching {
@@ -190,6 +193,11 @@ internal fun MayaService.executeDirect(
     overlayCtrl: OverlayController?,
 ): LoopResult? {
     if (cmd !is DirectCommand.Call) return null
+    if (!hasContactsPermission()) {
+        RawLog.log("direct", "call blocked reason=contacts_permission_off")
+        speakBlocking(apiKey, app.maya.agent.core.Planner.contactsPermissionPrompt(turnLanguage))
+        return LoopResult("denied", 0, "Contacts permission required")
+    }
     val contacts = loadContacts()
     if (contacts.isEmpty()) return null
     val resolveStart = System.currentTimeMillis()

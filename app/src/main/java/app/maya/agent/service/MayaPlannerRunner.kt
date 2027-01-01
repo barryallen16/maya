@@ -112,6 +112,7 @@ internal fun MayaService.planAndRun(
     overlayCtrl: OverlayController?,
     exec: ActionExecutor,
 ): PlanOutcome? {
+    val contactsGranted = hasContactsPermission()
     val contacts = loadContacts()
     val clarifying = flowState as? FlowState.ClarifyingPlan
     val answering = clarifying != null
@@ -169,6 +170,7 @@ internal fun MayaService.planAndRun(
         transcript, english.ifBlank { null }, fgPkg, apps, candidates, previous, aboutBlock,
         replyLanguage = turnLanguage,
         nowLabel = nowLabel,
+        contactsPermissionGranted = contactsGranted,
     )
     val start = System.currentTimeMillis()
     RawLog.log("plan_req", "contacts=${candidates.size} apps=${apps.size} chars=${prompt.length} transcript=\"$transcript\" english=\"$english\" prompt=$prompt")
@@ -196,6 +198,8 @@ internal fun MayaService.planAndRun(
         english = english.ifBlank { null },
         homePlaces = homePlaces,
         foregroundPackage = fgPkg,
+        contactsPermissionGranted = contactsGranted,
+        replyLanguage = turnLanguage,
     )
     RawLog.log("plan_res", "ms=$ms chars=${raw.length} steps=${plan?.steps?.joinToString(",") { it.javaClass.simpleName } ?: "none"} raw=$raw")
     plan ?: return null

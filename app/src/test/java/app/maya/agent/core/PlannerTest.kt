@@ -23,6 +23,41 @@ class PlannerTest {
     }
 
     @Test
+    fun asksToEnableContactsWhenPermissionIsOffInsteadOfClaimingSent() {
+        val raw = """{"say":"சரி, message அனுப்பிட்டேன்.","steps":[{"tool":"open_app","app":"com.whatsapp"},{"tool":"whatsapp_message","contact":"ask","text":"வணக்கம்"}]}"""
+        val planOff = Planner.parse(
+            raw,
+            contactNames = emptyList(),
+            appPackages = apps,
+            transcript = "WhatsApp open பண்ணி சன்னுக்கு வணக்கம்ன்னு message பண்ணு",
+            contactsPermissionGranted = false,
+            replyLanguage = ReplyLanguages.ENGLISH,
+        )!!
+        assertEquals("", planOff.say)
+        assertEquals(listOf(PlanStep.Ask(Planner.contactsPermissionPrompt(ReplyLanguages.ENGLISH))), planOff.steps)
+
+        val planOn = Planner.parse(
+            raw,
+            contactNames = emptyList(),
+            appPackages = apps,
+            transcript = "WhatsApp open பண்ணி சன்னுக்கு வணக்கம்ன்னு message பண்ணு",
+            contactsPermissionGranted = true,
+        )!!
+        assertEquals("", planOn.say)
+        assertEquals(listOf(PlanStep.Ask("யாருக்கு அனுப்பணும்?")), planOn.steps)
+
+        val prompt = Planner.buildUserPrompt(
+            transcript = "call Amma",
+            english = null,
+            foregroundPackage = "com.android.launcher",
+            apps = emptyList(),
+            contacts = emptyList(),
+            contactsPermissionGranted = false,
+        )
+        assertTrue(prompt.contains("Contacts permission is OFF"))
+    }
+
+    @Test
     fun dropsStepsThatPointOutsideTheGivenLists() {
         val raw = """{"say":"ok","steps":[{"tool":"call","contact":5},{"tool":"open_app","app":"com.evil.app"},{"tool":"torch","on":true}]}"""
         val plan = Planner.parse(raw, contactCount = 2, appPackages = apps)!!
