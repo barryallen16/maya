@@ -1128,4 +1128,87 @@ class PlannerPlainOpenTest {
         assertEquals("saapadu ready", Planner.stripQuoteMarker("saapadu ready nu"))
         assertEquals("சொல்லும்மா வரேன்", Planner.stripQuoteMarker("சொல்லும்மா வரேன்"))
     }
+
+    @Test
+    fun ignoresCommonEnglishVerbsAndWordsInContactCandidates() {
+        val book = listOf(
+            ContactEntry("Dinesh Prank Call", "9999990001"),
+            ContactEntry("Maddy 2nd Year", "9999990002"),
+            ContactEntry("Senthil", "9999990003"),
+            ContactEntry("hari off", "9999990004"),
+            ContactEntry("Saravanan Pg No", "9999990005"),
+            ContactEntry("Amma", "9999990006"),
+            ContactEntry("Appa", "9999990007"),
+            ContactEntry("Vikram", "9999990008"),
+            ContactEntry("Shrikha", "9999990009"),
+            ContactEntry("Naga", "9999990010"),
+        )
+        assertTrue(Planner.contactCandidates(listOf("Tomato? I called."), book).isEmpty())
+        assertTrue(Planner.contactCandidates(listOf("They sent a message saying Happy New Year."), book).isEmpty())
+        assertTrue(Planner.contactCandidates(listOf("Imagine Romance Okay No YouTube Music."), book).isEmpty())
+        assertTrue(Planner.contactCandidates(listOf("turn off the timer"), book).isEmpty())
+
+        assertEquals(listOf("Amma"), Planner.contactCandidates(listOf("Amma-kku call pannu"), book).map { it.contact.name })
+        assertEquals(listOf("Appa"), Planner.contactCandidates(listOf("Appa-kku message pannu"), book).map { it.contact.name })
+        assertEquals(listOf("Vikram"), Planner.contactCandidates(listOf("Vikram-kku send message"), book).map { it.contact.name })
+        assertEquals(listOf("Shrikha"), Planner.contactCandidates(listOf("call Shrikha"), book).map { it.contact.name })
+        assertEquals(listOf("Naga"), Planner.contactCandidates(listOf("Naga-க்கு message பண்ணு"), book).map { it.contact.name })
+        assertEquals(listOf("Senthil"), Planner.contactCandidates(listOf("call Senthil"), book).map { it.contact.name })
+    }
+
+    @Test
+    fun timerCancelAndReplacePrependsDismissTimerAndDropsCancelledDuration() {
+        val raw = """{"say":"சரி, timer-அ மாத்திட்டேன்.","steps":[{"tool":"set_timer","seconds":180},{"tool":"set_timer","seconds":900}]}"""
+        val taTranscript = "3 நிமிஷத்துக்கு வச்ச timer-அ off பண்ணிட்டு, 15 நிமிஷத்துக்கு வச்ச ஒரு timer."
+        val taPlan = Planner.parse(raw, emptyList(), emptySet(), taTranscript)!!
+        assertEquals(listOf(PlanStep.DismissTimer, PlanStep.SetTimer(900)), taPlan.steps)
+
+        val enTranscript = "stop the 3 minute timer and set a 15 minute timer"
+        val enPlan = Planner.parse(raw, emptyList(), emptySet(), enTranscript)!!
+        assertEquals(listOf(PlanStep.DismissTimer, PlanStep.SetTimer(900)), enPlan.steps)
+
+        val noDurTranscript = "மூணு நிமிஷம் timer stop பண்ணிட்டு புது timer வை"
+        val noDurPlan = Planner.parse(raw, emptyList(), emptySet(), noDurTranscript)!!
+        assertEquals(PlanStep.DismissTimer, noDurPlan.steps.first())
+        assertEquals(3, noDurPlan.steps.size)
+
+        val multiSetTranscript = "set a 3 minute timer and a 15 minute timer"
+        val multiSetPlan = Planner.parse(raw, emptyList(), emptySet(), multiSetTranscript)!!
+        assertEquals(listOf(PlanStep.SetTimer(180), PlanStep.SetTimer(900)), multiSetPlan.steps)
+    }
+
+    @Test
+    fun acceptsTamilFusedThirdPersonIndirectWhatsappDrafts() {
+        val names = listOf("Naga")
+        val apps = setOf("com.whatsapp")
+        val raw = """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"வீட்டுக்கு வந்துட்டாயா?"}]}"""
+
+        listOf(
+            "Naga-க்கு message பண்ணி வீட்டுக்கு வந்துட்டான்னு சொல்லு.",
+            "Naga-க்கு message பண்ணி வீட்டுக்கு வந்துட்டானான்னு சொல்லு.",
+            "Naga-க்கு message பண்ணி வீட்டுக்கு வந்துட்டாளான்னு சொல்லு.",
+            "Naga-க்கு message பண்ணி வீட்டுக்கு வந்துட்டாங்களான்னு சொல்லு.",
+            "Naga-க்கு message பண்ணி வீட்டுக்கு வந்தனான்னு சொல்லு.",
+            "Naga-க்கு message பண்ணி வீட்டுக்கு வந்தனாளான்னு சொல்லு.",
+        ).forEach { transcript ->
+            val p = Planner.parse(raw, names, apps, transcript)!!
+            assertEquals(transcript, listOf(PlanStep.WhatsAppMessage(0, "வீட்டுக்கு வந்துட்டாயா?")), p.steps)
+        }
+
+        val fabricated = Planner.parse(
+            """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"நான் நாளைக்கு வருவேன்"}]}""",
+            names,
+            apps,
+            "Naga-க்கு message பண்ணி சாப்பிட்டியா சொல்லு",
+        )!!
+        assertTrue(fabricated.steps.single() is PlanStep.Ask)
+
+        val literalEcho = Planner.parse(
+            """{"steps":[{"tool":"whatsapp_message","contact":1,"text":"வீட்டுக்கு வந்துட்டான்னு சொல்லு"}]}""",
+            names,
+            apps,
+            "Naga-க்கு message பண்ணி வீட்டுக்கு வந்துட்டான்னு சொல்லு.",
+        )!!
+        assertTrue(literalEcho.steps.single() is PlanStep.Ask)
+    }
 }

@@ -214,4 +214,35 @@ class PlanCacheTest {
         )
         assertEquals(0, c.size)
     }
+
+    @Test
+    fun refusesToCacheTimerCancelPlansWithOnlySetTimerSteps() {
+        val c = cache()
+        assertFalse(
+            c.learn(
+                "3 நிமிஷத்துக்கு வச்ச timer-அ off பண்ணிட்டு, 15 நிமிஷத்துக்கு வச்ச ஒரு timer.",
+                Plan("சரி, timer-அ மாத்திட்டேன்.", listOf(PlanStep.SetTimer(180), PlanStep.SetTimer(900))),
+                emptyList(),
+                "done",
+            ),
+        )
+        assertFalse(
+            c.learn(
+                "stop the 3 minute timer",
+                Plan("", listOf(PlanStep.SetTimer(180))),
+                emptyList(),
+                "done",
+            ),
+        )
+        assertEquals(0, c.size)
+        assertTrue(
+            c.learn(
+                "5 minute timer vai",
+                Plan("", listOf(PlanStep.SetTimer(300))),
+                emptyList(),
+                "done",
+            ),
+        )
+        assertEquals(1, c.size)
+    }
 }

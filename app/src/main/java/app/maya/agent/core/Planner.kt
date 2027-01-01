@@ -685,6 +685,16 @@ In a message, "text" is only what should be sent: drop the person's name, the co
                 }
             }
         }
+        if (transcript != null && isTimerCancelTranscript(transcript) &&
+            steps.none { it is PlanStep.DismissTimer } &&
+            steps.count { it is PlanStep.SetTimer } >= 2
+        ) {
+            val cancelledSeconds = extractCancelledTimerSeconds(transcript)
+            if (cancelledSeconds != null && steps.any { it is PlanStep.SetTimer && it.seconds == cancelledSeconds }) {
+                steps.removeAll { it is PlanStep.SetTimer && it.seconds == cancelledSeconds }
+            }
+            steps.add(0, PlanStep.DismissTimer)
+        }
         val hasNavigate = steps.any { it is PlanStep.Navigate }
         val hasPendingUiTask = steps.any { it is PlanStep.UiTask }
         val hasPendingStep = hasPendingUiTask || droppedStep || steps.any {
@@ -942,10 +952,44 @@ In a message, "text" is only what should be sent: drop the person's name, the co
 
     private fun usesTamilStyle(text: String): Boolean = hasTamilScript(text) || TAMIL_STYLE_WORDS.containsMatchIn(text)
 
+    private val TIMER_WORD = Regex("\\btimers?\\b|டைமர்", RegexOption.IGNORE_CASE)
+    private val TIMER_CANCEL_CUE = Regex(
+        "\\b(?:off|stop|cancel|dismiss|delete|remove|turn\\s+off|switch\\s+off)\\b|நிறுத்து|அணை|கேன்சல்|ஆஃப்",
+        RegexOption.IGNORE_CASE,
+    )
+    private val DURATION_NUM_UNIT = Regex(
+        "(\\d+)\\s*(?:(seconds?|secs?|sec|s|விநாடி|வினாடி|செகண்ட்)|(minutes?|mins?|min|m|நிமிஷத்துக்கு|நிமிடத்துக்கு|நிமிஷம்|நிமிடம்)|(hours?|hrs?|hr|h|மணிக்கு|மணிநேரம்|மணி))",
+        RegexOption.IGNORE_CASE,
+    )
+    private val CLAUSE_BOUNDARY = Regex("[,;]|\\b(?:and|then)\\b|பண்ணிட்டு", RegexOption.IGNORE_CASE)
+
+    internal fun isTimerCancelTranscript(transcript: String): Boolean =
+        TIMER_WORD.containsMatchIn(transcript) && TIMER_CANCEL_CUE.containsMatchIn(transcript)
+
+    private fun extractCancelledTimerSeconds(transcript: String): Int? {
+        val cancelMatch = TIMER_CANCEL_CUE.find(transcript) ?: return null
+        val before = transcript.substring(0, cancelMatch.range.first)
+        val fromBefore = DURATION_NUM_UNIT.findAll(before).lastOrNull()?.let(::durationMatchToSeconds)
+        if (fromBefore != null) return fromBefore
+        val after = transcript.substring(cancelMatch.range.last + 1)
+        val clauseEnd = CLAUSE_BOUNDARY.find(after)?.range?.first ?: after.length
+        return DURATION_NUM_UNIT.find(after.substring(0, clauseEnd))?.let(::durationMatchToSeconds)
+    }
+
+    private fun durationMatchToSeconds(m: MatchResult): Int? {
+        val n = m.groupValues[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
+        return when {
+            m.groupValues[2].isNotEmpty() -> n
+            m.groupValues[3].isNotEmpty() -> n * 60
+            m.groupValues[4].isNotEmpty() -> n * 3600
+            else -> null
+        }
+    }
+
     private val INDIRECT_ASK_EN = Regex("\\bask\\b", RegexOption.IGNORE_CASE)
     private val INDIRECT_REQUEST = Regex(
         "\\b(?:ask|kelu|kelunga)\\b|கேளு|கேளுங்க|கேள்" +
-            "|(?=.*(?:\\b(?:tell|sollu|sollunga)\\b|சொல்லு|சொல்லுங்க))(?=.*(?:\\b(?:he|him|his|she|her|they|them|their|avan|aval|avanga|avargal)\\b|அவன்|அவள்|அவங்க|அவர்))",
+            "|(?=.*(?:\\b(?:tell|sollu|sollunga)\\b|சொல்லு|சொல்லுங்க))(?=.*(?:\\b(?:he|him|his|she|her|they|them|their|avan|aval|avanga|avargal)\\b|அவன்|அவள்|அவங்க|அவர்|ட்டான்னு|ட்டானான்னு|ட்டாள்னு|ட்டாளான்னு|ட்டாங்கனு|ட்டாங்களான்னு|னான்னு|னானான்னு|னாளான்னு|னாளானு))",
         RegexOption.IGNORE_CASE,
     )
     private val LITERAL_COMMAND_WORDS = Regex(
@@ -1172,9 +1216,16 @@ In a message, "text" is only what should be sent: drop the person's name, the co
     }
 
     private val STOP_WORDS = setOf(
-        "call", "send", "message", "text", "tell", "to", "the", "a", "an", "my", "on", "and", "please",
-        "whatsapp", "that", "hey", "maya", "for", "me", "is", "it", "of", "in", "at", "with", "from", "you",
-        "set", "open", "play", "timer", "alarm", "minute", "minutes", "now", "can", "will", "be", "i", "am",
+        "call", "called", "calling", "calls", "send", "sent", "sending", "message", "text", "tell", "told",
+        "to", "the", "a", "an", "my", "on", "and", "please", "thank", "thanks", "just", "only", "wait",
+        "whatsapp", "that", "this", "they", "them", "their", "there", "here", "what", "when", "where", "who",
+        "why", "how", "hey", "maya", "for", "me", "is", "it", "of", "in", "at", "with", "from", "you",
+        "set", "open", "opened", "play", "played", "stop", "start", "cancel", "delete", "check", "find",
+        "show", "read", "book", "order", "turn", "make", "want", "need", "going", "come", "back", "work",
+        "say", "said", "saying", "ask", "asked", "reply", "off", "no", "yes",
+        "today", "tomorrow", "yesterday", "time", "timer", "alarm", "year", "years",
+        "one", "two", "three", "min", "mins", "minute", "minutes", "hour", "hours", "second", "seconds",
+        "happy", "good", "morning", "night", "now", "can", "will", "be", "i", "am",
         "appadiye", "apdiye", "appadi", "apdi", "appuram", "apram", "ippo", "ipo", "inniki", "innaikku",
         "naalaikku", "enna", "illa", "seri", "sari", "ok", "okay", "konjam", "romba", "podu", "pannu", "sollu",
         "anuppu", "naan", "nee", "enakku", "unakku", "ellam", "hi", "hello", "whatsappla", "msg", "da", "di",
@@ -1183,7 +1234,7 @@ In a message, "text" is only what should be sent: drop the person's name, the co
         "new", "dont", "don't", "know", "amount",
         "notification", "notifications", "rapido", "uber", "cmbt", "metro", "koyambedu",
         "app", "photo", "camera", "selfie", "picture", "task", "tasks", "list",
-        "screen", "forum", "vibe", "song", "songs", "music", "play", "close", "location", "gps",
+        "screen", "forum", "vibe", "song", "songs", "music", "close", "location", "gps",
         "center", "centre", "playing", "stall", "shop", "store", "google",
     )
 

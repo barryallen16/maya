@@ -30,6 +30,7 @@ class PlanCache(
         if (plan.steps.any { it is PlanStep.ReadScreen }) return false
         if (plan.steps.any { it is PlanStep.Navigate } && NON_NAV_WORDS.containsMatchIn(transcript)) return false
         if (plan.steps.any { it is PlanStep.OpenApp } && TIME_QUERY_WORDS.containsMatchIn(transcript)) return false
+        if (Planner.isTimerCancelTranscript(transcript) && plan.steps.all { it is PlanStep.SetTimer }) return false
         val toks = tokenize(transcript)
         if (toks.isEmpty() || toks.size > MAX_WORDS) return false
         val slots = Slots(transcript, toks)
