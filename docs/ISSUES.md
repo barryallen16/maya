@@ -75,3 +75,32 @@ For how each solved issue was fixed, see [FIXES.md](FIXES.md).
   Evidence: `2026-12-30 20:55:55`, `21:20:52`, `21:21:32`, `2026-12-31 13:31:55`, `13:32:25`.
 - [ ] I-016: Pending log uploads only retry on the next turn or manual button tap, not via WorkManager when the app is killed.
 - [ ] I-017: Android provides no public deep link to Google Play Protect, and Accessibility sub-screen targeting works only as a best-effort extra on Pixel/AOSP.
+- [ ] I-018: When `READ_CONTACTS` permission is off, Maya asks `"யாருக்கு அனுப்பணும்?"` or falsely speaks `"சரி, message அனுப்பிட்டேன்."` instead of telling the user to enable Contacts.
+  Device: `23128PC33I_94198452` (Xiaomi, Android 15, `v0.3.8`), clips `20270101_222935_123_cmd.wav` and `20270101_222954_973_cmd.wav`.
+  Symptom: before Contacts was granted at `22:32:28`, `contacts=0` caused the planner to emit `contact="ask"` for WhatsApp messages (`"சன்னுக்கு வணக்கம்"` and `"சன்னுக்கு Hi"`).
+  Turn `22:29:35` ran `open_app("com.whatsapp")`, skipped the unresolvable `whatsapp_message` step, spoke `"சரி, message அனுப்பிட்டேன்."`, and exited `status=done steps=1`.
+  Turn `22:29:55` asked `"யாருக்கு அனுப்பணும்?"` instead of asking the user to enable Contacts permission.
+  Root cause: `loadContacts()` returns `emptyList()` when `READ_CONTACTS` is denied, and callers in `MayaPlannerRunner.kt` and `MayaService.kt` never check whether the permission is actually missing.
+- [ ] I-019: `rebuild` treats Tamil and Tanglish utterances containing `"app"` and `"open"` as `open_app` and says `"App is not installed."` / `"app நிறுவப்படவில்லை."`.
+  Devices: `23128PC33I_94198452` (`2027-01-01 22:29:12`, `"App open pannanuma?"`) and `A059_5ac08797` (Nothing, Android 17, `v0.3.7`, `2026-12-31 15:24:08`, `15:24:31`, `15:25:08`, `"நம்ம Yatri app open பண்ணிட்டு..."` even though `in.juspay.nammayatri` was installed).
+  All four turns returned `status=denied path=rebuild`.
+- [ ] I-020: Planner speaks its optimistic `say` string even when a later step is `contact="ask"` or did not execute.
+  Device: `23128PC33I_94198452` (`2027-01-01 22:29:38`).
+  Symptom: `plan_res` returned `open_app` plus `whatsapp_message(contact="ask")`, and Maya spoke `"சரி, message அனுப்பிட்டேன்."` with no message sent.
+- [ ] I-021: Single-word `"Maya."` transcriptions are rejected with `"புரியல, திரும்ப சொல்லுங்க."`, and `"Hello Maya."` loops through generic `"என்ன பண்ணணும்? திரும்ப சொல்லுங்க."` replies until `clarify_budget`.
+  Device: `23128PC33I_94198452` (`2027-01-01 22:28:32` to `22:28:50`, `22:32:33`, `22:35:37`, `22:35:54`, `22:36:14`, `22:39:12`, `22:40:18`).
+- [ ] I-022: YouTube Music search screens with unlabeled `"Action menu"` rows trap the agent in `recycler_tap_blocked`, `truncate_retry`, and `music_chrome_blocked` loops.
+  Devices: `23128PC33I_94198452` (`2027-01-01 22:36:31` to `22:36:39`, `com.google.android.apps.youtube.music`, `status=stuck steps=8`) and `HD1901_04cdd0e1` (`2027-01-01 05:08:10` to `05:08:14` and `05:08:57`, `app.morphe.android.apps.youtube.music`).
+- [ ] I-023: WhatsApp direct send times out (`sawSend=false sawEntry=false`) on Xiaomi Android 15 when the target chat does not open in time.
+  Device: `23128PC33I_94198452` (`2027-01-01 22:39:59` for `Son`, `22:40:51` for `Shrikha`).
+  A later send at `22:41:27` succeeded (`sent=true`) once the chat was already open on screen.
+- [ ] I-024: Uber ride flow gets stuck (`ride stuck=drop_type` and `ride stuck=home`) and loops `tap 10` and empty `type 10 ` when `#edit_text` already holds the destination.
+  Device: `A059_5ac08797` (`2026-12-31 15:26:34`, `15:27:02` to `15:27:06`).
+- [ ] I-025: Turning Do Not Disturb off scrolls five times and ends `status=stuck steps=5`.
+  Device: `HD1901_04cdd0e1` (`2027-01-01 07:13:29`).
+- [ ] I-026: Wrong-contact selection, chat-header tap, and garbled translation on `23128PC33I_94198452`.
+  At `22:34:17`, `"Shrikha-க்கு call பண்ணுங்க <phone-number>."` matched three `Shrikha` contacts and dialed without confirming which one.
+  At `22:41:35`, `"அக்கா அவன் இன்னும் reply பண்ணலம்மா."` planned `Selvi Sister Coll`, tapped the open `Shrikha` chat header (`chat_header_blocked`), and summarized `Shrikha` instead.
+  At `22:36:57`, Sarvam translate returned `"Youcan'tbeeldthat,Mayawithoutyou,boys."` with no spaces.
+- [ ] I-027: Synchronous `loadContacts()` delays voice mic start by over a second on first turn after permission grant.
+  Device: `23128PC33I_94198452` (`2027-01-01 22:32:28` took `811ms`, `22:38:58` took `1247ms`).
