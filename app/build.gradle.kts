@@ -10,8 +10,8 @@ android {
         applicationId = "app.maya.agent"
         minSdk = 30
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.3.7"
+        versionCode = 10
+        versionName = "0.3.8"
         ndk {
             abiFilters += (providers.gradleProperty("maya.abis").orNull ?: "arm64-v8a").split(",").map { it.trim() }
         }
