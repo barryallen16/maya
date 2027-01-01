@@ -25,3 +25,25 @@ Plan: `app-capabilities-plan.md` (conversation `3a520926-636b-4dfb-b69d-46f91699
 - [ ] Test the Gemini Live prompt end-to-end on a real Android phone, including a Tamil/Tanglish UI and at least one non-Pixel skin (Samsung, Xiaomi, OnePlus, or Vivo).
 - [ ] Push `gh-pages` branch in `maya-pages` when ready to publish.
 - [ ] Optionally mirror a "Copy Gemini setup prompt" button inside Maya's Android setup guide (`SetupGuide.kt` / `MainActivity.kt`).
+
+## Spike: music playback without MCP (`MEDIA_PLAY_FROM_SEARCH`)
+
+No Android device was attached over `adb` during the initial spike, so live behavior is still unverified.
+Skip MCP servers for YouTube, YouTube Music, and Spotify (runtime mismatch, token bloat, Spotify Dev Mode 5-user cap + Premium requirement, no official YouTube Music API).
+
+Findings so far:
+- `MEDIA_PLAY_FROM_SEARCH` is not yet used or declared in `AndroidManifest.xml` `<queries>`.
+- Raw Activity intents on Spotify and YouTube Music often open search results instead of starting playback without Assistant extras.
+- Alternative worth testing in the same pass: `MediaController.transportControls.playFromSearch(query, extras)` via Maya's existing `MessageListener` (`NotificationListenerService` + `MediaSessionManager.getActiveSessions`), when a session is active.
+- Keep `DeepLinks` + `PostTapRules` as the fallback (already supports stock and Morphe builds with zero login).
+
+Commands to run when a device is plugged in:
+- Spotify: `adb shell am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH -p com.spotify.music --es query "Ilaiyaraaja" --es android.intent.extra.focus "vnd.android.cursor.item/*"`
+- YT Music: `adb shell am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH -p com.google.android.apps.youtube.music --es query "AR Rahman" --es android.intent.extra.focus "vnd.android.cursor.item/*"`
+- YT Music (Morphe): `adb shell am start -a android.media.action.MEDIA_PLAY_FROM_SEARCH -p app.morphe.android.apps.youtube.music --es query "AR Rahman" --es android.intent.extra.focus "vnd.android.cursor.item/*"`
+
+- [x] Research `MEDIA_PLAY_FROM_SEARCH` vs MCP servers, Spotify Web API limits, and YouTube Music API availability.
+- [ ] Plug in Android phone and run the `adb` checks above on Spotify, YouTube Music, YouTube, and Morphe builds; record whether each auto-plays or lands on search.
+- [ ] Test `MediaController.transportControls.playFromSearch()` when the player already has an active `MediaSession` (requires existing `MessageListener` permission).
+- [ ] If any target auto-plays cleanly, add `<intent><action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" /></intent>` to `AndroidManifest.xml` and wire it ahead of `DeepLinks` with fallback.
+- [ ] Only if YouTube still needs 0-tap direct video playback, add a small `YouTube Data API v3` OkHttp helper returning the top `videoId` and open `https://www.youtube.com/watch?v=<id>`.
