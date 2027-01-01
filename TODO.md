@@ -74,4 +74,3 @@ Commands to run when a device is plugged in:
 ### Research / won't do
 
 - [ ] **~8 Built-in Android intents for search, fare, and checkout price:** Android has no universal intent for fares or checkout totals (only search/open/navigation/dial/media). Do a quick spike on Android 16+ `AppFunctions` (`androidx.appfunctions`) for future app integrations.
-- [ ] **~9 Vision change: Chennai One metro payment via Cumta UPI (scoped exception only):** Propose a narrow `VISION.md` exception solely for `in.mobility.cumta` metro tickets (no other app, no generic UPI/transfers/bills). Requires strict guardrails before coding: verify whether Cumta UPI uses wallet/one-tap vs a `FLAG_SECURE` PIN screen; hard per-ticket/daily fare cap; mandatory confirmation speaking exact stations, ticket count, single/return, and exact fare; never store or type a UPI PIN (hand off if a PIN screen appears); feature-flagged off by default until tested live.
