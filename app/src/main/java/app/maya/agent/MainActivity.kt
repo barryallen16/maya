@@ -196,6 +196,12 @@ class MainActivity : Activity() {
         RawLog.init(this, RawLog.isEnabled(this))
         RawLog.log("ui", "main_create action=${intent?.action} flags=${intent?.flags} pkg=$callingPackage ref=$referrer")
         fromAssistDisabled = intent?.getBooleanExtra(EXTRA_FROM_ASSIST_DISABLED, false) == true
+        val fromA11yEnabled = intent?.getBooleanExtra(EXTRA_FROM_A11Y_ENABLED, false) == true
+        if (fromA11yEnabled) {
+            fromAssistDisabled = false
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove(KEY_AWAITING_A11Y).apply()
+            android.widget.Toast.makeText(this, "Accessibility is on. Maya is ready.", android.widget.Toast.LENGTH_LONG).show()
+        }
         loadTheme()
         applySystemBars(colorBg)
 
@@ -236,7 +242,12 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_FROM_ASSIST_DISABLED, false) && MayaService.instance == null) {
+        if (intent.getBooleanExtra(EXTRA_FROM_A11Y_ENABLED, false)) {
+            fromAssistDisabled = false
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove(KEY_AWAITING_A11Y).apply()
+            if (showingSettings) setSettingsVisible(false)
+            android.widget.Toast.makeText(this, "Accessibility is on. Maya is ready.", android.widget.Toast.LENGTH_LONG).show()
+        } else if (intent.getBooleanExtra(EXTRA_FROM_ASSIST_DISABLED, false) && MayaService.instance == null) {
             fromAssistDisabled = true
             if (showingSettings) setSettingsVisible(false)
         }
@@ -1650,6 +1661,7 @@ class MainActivity : Activity() {
     }
 
     private fun openAccessibilitySettings() {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_AWAITING_A11Y, true).apply()
         val component = ComponentName(this, MayaService::class.java).flattenToString()
         val deep = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
             val args = Bundle().apply {
@@ -2772,6 +2784,8 @@ class MainActivity : Activity() {
         const val KEY_EXTRA_SENSITIVE_APPS = "extra_sensitive_apps"
         const val KEY_REPLY_LANGUAGE = "reply_language"
         const val KEY_SETUP_SKIPPED = "setup_skipped_optional"
+        const val KEY_AWAITING_A11Y = "awaiting_a11y_return"
+        const val EXTRA_FROM_A11Y_ENABLED = "extra_from_a11y_enabled"
         const val EXTRA_FROM_ASSIST_DISABLED = app.maya.agent.service.AssistTriggerActivity.EXTRA_FROM_ASSIST_DISABLED
         private const val SETUP_POLL_MS = 1000L
     }

@@ -349,12 +349,17 @@ class MayaService : AccessibilityService() {
         instance = this
         RawLog.init(this, RawLog.isEnabled(this))
         RawLog.log("service", "connected")
+        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+        val returnToHome = prefs.getBoolean(MainActivity.KEY_AWAITING_A11Y, false)
+        if (returnToHome) {
+            prefs.edit().remove(MainActivity.KEY_AWAITING_A11Y).apply()
+            RawLog.log("service", "a11y_return_home")
+        }
         executor = ActionExecutor(
             service = this,
             isStopped = { stopped.get() },
             ownUiHidden = { hidden -> overlay?.setOverlayHiddenForGesture(hidden) },
         )
-        val prefs = getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
         val borderless = prefs.getBoolean(MainActivity.KEY_MASCOT_BORDERLESS, false)
         val onLeft = prefs.getBoolean(MainActivity.KEY_MASCOT_LEFT, true)
         overlay = OverlayController(this).also { ctrl ->
@@ -369,6 +374,15 @@ class MayaService : AccessibilityService() {
         precacheWakeCue()
         precachePhrases()
         Thread({ readLauncherAppLabels() }, "maya-keyterms-warm").start()
+        if (returnToHome) {
+            runCatching {
+                startActivity(
+                    Intent(this, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        .putExtra(MainActivity.EXTRA_FROM_A11Y_ENABLED, true),
+                )
+            }
+        }
     }
 
     internal fun settleForPackage(
