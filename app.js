@@ -389,7 +389,7 @@ function renderDraftConfirmCard(contact, draft, app, promptText) {
     });
     setTraceJson({ route: "gate", flow: "EditingDraft", contact, app });
     addTrace(`[flow] state=EditingDraft contact=${contact}`);
-    cmdInput.focus();
+    if (cmdInput) cmdInput.focus();
   });
   const sendBtn = makeNode("button", "btn btn-compact btn-primary", "Send");
   sendBtn.type = "button";
@@ -516,12 +516,12 @@ function handleConfirmChoice(choice) {
     setStatus({
       mood: "idle",
       label: "Cancelled",
-      reply: "Okay, cancelled.",
+      reply: "Okay, cancel pannitten.",
       chip: "safety_deny",
     });
     setTraceJson({ route: "gate", decision: "deny", reset: "Idle" });
     addTrace("[safety] confirm=Deny reset=Idle", "safe");
-    speakReply("Okay, cancelled.", "cancelled");
+    speakReply("Okay, cancel pannitten.", "cancelled");
   }
 }
 
@@ -538,7 +538,7 @@ function executeQuickCommand(cmd, ms, source) {
         chip: `quick ${ms}ms`,
       });
       addTrace(`[quick] cmd=SetTimer seconds=${cmd.seconds} ms=${ms}`, "ok");
-      speakReply(`Timer set for ${formatClockSeconds(cmd.seconds)}.`, cmd.seconds === 1500 ? "timer_25m" : "");
+      speakReply(cmd.seconds === 1500 ? "25 minutes timer set pannitten." : `${formatClockSeconds(cmd.seconds)} timer set pannitten.`, cmd.seconds === 1500 ? "timer_25m" : "");
       break;
     case "SetAlarm": {
       const hh = String(cmd.hour).padStart(2, "0");
@@ -582,7 +582,7 @@ function executeQuickCommand(cmd, ms, source) {
       renderSimpleCard("CameraManager", cmd.on ? "Torch ON" : "Torch OFF", "On Android this toggles the rear flash without opening an app.", cmd.on ? "is-torch" : "");
       setStatus({ mood: "done", label: "Torch updated", reply: cmd.on ? "Torch turned on." : "Torch turned off.", chip: `quick ${ms}ms` });
       addTrace(`[quick] cmd=Torch on=${cmd.on} ms=${ms}`, "ok");
-      speakReply(cmd.on ? "Torch turned on." : "Torch turned off.", cmd.on ? "torch_on" : "");
+      speakReply(cmd.on ? "Torch on pannitten." : "Torch off pannitten.", cmd.on ? "torch_on" : "");
       break;
     case "Volume":
       if (cmd.direction === "up") {
@@ -623,7 +623,7 @@ function executeQuickCommand(cmd, ms, source) {
         renderDeepLinkCard(spec, cmd.place, true);
         setStatus({ mood: "done", label: "Navigation ready", reply: `Navigating to ${cmd.place}.`, chip: `quick ${ms}ms` });
         addTrace(`[quick] cmd=Navigate place="${cmd.place}" ms=${ms}`, "ok");
-        speakReply(`Starting navigation to ${cmd.place}.`, /chennai central/i.test(cmd.place) ? "nav_chennai" : "");
+        speakReply(`${cmd.place}-kku navigation start pannitten.`, /chennai central/i.test(cmd.place) ? "nav_chennai" : "");
       }
       break;
     }
@@ -631,7 +631,7 @@ function executeQuickCommand(cmd, ms, source) {
       renderSimpleCard("Settings Intent", cmd.summary, `Android action: ${cmd.action}`);
       setStatus({ mood: "done", label: "Opened", reply: cmd.summary, chip: `quick ${ms}ms` });
       addTrace(`[quick] cmd=OpenSettings action=${cmd.action} ms=${ms}`, "ok");
-      speakReply(cmd.summary, /wi-?fi/i.test(cmd.summary) ? "wifi_settings" : "");
+      speakReply(/wi-?fi/i.test(cmd.summary) ? "Wi-Fi settings open pannitten." : cmd.summary, /wi-?fi/i.test(cmd.summary) ? "wifi_settings" : "");
       break;
     default:
       break;
@@ -674,22 +674,28 @@ function enterDraftConfirm(contact, draft, app, source) {
       : contact.toLowerCase() === "amma" && dLower.includes("reached safely")
         ? "draft_reached_amma"
         : "";
-  speakReply(`${contact}-kku ${draft}. Send, cancel, or change?`, slug);
+  speakReply(`${contact}-kku ${draft}. Send pannalama, cancel aa, illa maathanuma?`, slug);
 }
 
 function runCommand(raw, opts = {}) {
   const source = opts.source || "text";
   const utterance = String(raw || "").trim();
   if (!utterance) {
-    cmdError.textContent = "Type a command first.";
-    cmdError.hidden = false;
-    cmdInput.setAttribute("aria-invalid", "true");
-    cmdInput.focus();
+    if (cmdError) {
+      cmdError.textContent = "Type a command first.";
+      cmdError.hidden = false;
+    }
+    if (cmdInput) {
+      cmdInput.setAttribute("aria-invalid", "true");
+      cmdInput.focus();
+    }
     return;
   }
-  cmdError.textContent = "";
-  cmdError.hidden = true;
-  cmdInput.removeAttribute("aria-invalid");
+  if (cmdError) {
+    cmdError.textContent = "";
+    cmdError.hidden = true;
+  }
+  if (cmdInput) cmdInput.removeAttribute("aria-invalid");
 
   state.epoch += 1;
   const t0 = performance.now();
@@ -822,7 +828,7 @@ function runCommand(raw, opts = {}) {
       deepLink.label === "YouTube" && /system design tamil/i.test(deepLink.query)
         ? "youtube_sd"
         : "";
-    speakReply(`Opened ${deepLink.label} search for ${deepLink.query}.`, slug);
+    speakReply(`${deepLink.label}-la ${deepLink.query} search pannitten.`, slug);
     return;
   }
 
@@ -1033,47 +1039,53 @@ function init() {
     });
   }
 
-  cmdForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const val = cmdInput.value;
-    cmdInput.value = "";
-    runCommand(val, { source: "text" });
-  });
+  if (cmdForm && cmdInput) {
+    cmdForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const val = cmdInput.value;
+      cmdInput.value = "";
+      runCommand(val, { source: "text" });
+    });
 
-  cmdInput.addEventListener("input", () => {
-    if (cmdInput.value.trim()) {
-      cmdError.textContent = "";
-      cmdError.hidden = true;
-      cmdInput.removeAttribute("aria-invalid");
-    }
-  });
+    cmdInput.addEventListener("input", () => {
+      if (cmdInput.value.trim() && cmdError) {
+        cmdError.textContent = "";
+        cmdError.hidden = true;
+        cmdInput.removeAttribute("aria-invalid");
+      }
+    });
 
-  cmdInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.isComposing) e.preventDefault();
-  });
+    cmdInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.isComposing) e.preventDefault();
+    });
+  }
 
-  micBtn.addEventListener("click", handleMicClick);
+  if (micBtn) micBtn.addEventListener("click", handleMicClick);
   stopBtn.addEventListener("click", stopActiveWork);
   playTtsBtn.addEventListener("click", () => playClipUrl(state.currentAudioSrc));
 
-  openBridgeBtn.addEventListener("click", () => openBridgeDialog());
+  if (openBridgeBtn) openBridgeBtn.addEventListener("click", () => openBridgeDialog());
 
-  saveKeyBtn.addEventListener("click", () => {
-    const saved = setApiKey(sarvamKeyInput.value);
-    syncModeUI();
-    dialogStatus.textContent = saved
-      ? "Key saved in sessionStorage for this tab."
-      : "No key entered. Staying in offline mode.";
-    addTrace(`[bridge] key=${saved ? "set" : "cleared"}`);
-  });
+  if (saveKeyBtn && sarvamKeyInput && dialogStatus) {
+    saveKeyBtn.addEventListener("click", () => {
+      const saved = setApiKey(sarvamKeyInput.value);
+      syncModeUI();
+      dialogStatus.textContent = saved
+        ? "Key saved in sessionStorage for this tab."
+        : "No key entered. Staying in offline mode.";
+      addTrace(`[bridge] key=${saved ? "set" : "cleared"}`);
+    });
+  }
 
-  clearKeyBtn.addEventListener("click", () => {
-    clearApiKey();
-    sarvamKeyInput.value = "";
-    syncModeUI();
-    dialogStatus.textContent = "Key cleared. Offline mode active.";
-    addTrace("[bridge] key=cleared");
-  });
+  if (clearKeyBtn && sarvamKeyInput && dialogStatus) {
+    clearKeyBtn.addEventListener("click", () => {
+      clearApiKey();
+      sarvamKeyInput.value = "";
+      syncModeUI();
+      dialogStatus.textContent = "Key cleared. Offline mode active.";
+      addTrace("[bridge] key=cleared");
+    });
+  }
 
   clearTraceBtn.addEventListener("click", () => {
     state.traces = [];
@@ -1128,6 +1140,76 @@ function init() {
       } else {
         tdIframe.src = url;
       }
+    });
+  }
+
+  const copyPromptBtn = document.getElementById("copy-gemini-prompt-btn");
+  const geminiPromptEl = document.getElementById("gemini-setup-prompt");
+  const copyStatusEl = document.getElementById("copy-gemini-status");
+  if (copyPromptBtn && geminiPromptEl) {
+    let resetTimer = null;
+    const setCopied = (ok, msg) => {
+      copyPromptBtn.textContent = ok ? "Copied" : "Copy Gemini prompt";
+      if (copyStatusEl) copyStatusEl.textContent = msg;
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        copyPromptBtn.textContent = "Copy Gemini prompt";
+        if (copyStatusEl) copyStatusEl.textContent = "";
+      }, 2400);
+    };
+    copyPromptBtn.addEventListener("click", async () => {
+      const text = geminiPromptEl.textContent.trim();
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopied(true, "Copied. Paste into Gemini, tap Live, then share your screen.");
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(geminiPromptEl);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        const ok = document.execCommand && document.execCommand("copy");
+        setCopied(
+          Boolean(ok),
+          ok ? "Copied. Paste into Gemini, tap Live, then share your screen." : "Prompt selected. Copy it manually.",
+        );
+      }
+    });
+  }
+
+  const capFilterBtns = document.querySelectorAll("[data-cap-filter]");
+  const capCards = document.querySelectorAll("[data-cap-cat]");
+  if (capFilterBtns.length && capCards.length) {
+    capFilterBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const filter = btn.dataset.capFilter;
+        capFilterBtns.forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle("is-active", active);
+          b.setAttribute("aria-pressed", String(active));
+        });
+        capCards.forEach((card) => {
+          card.hidden = filter !== "all" && card.dataset.capCat !== filter;
+        });
+      });
+    });
+  }
+
+  const setupTabs = document.querySelectorAll("[data-setup-tab]");
+  const setupPanels = document.querySelectorAll("[data-setup-panel]");
+  if (setupTabs.length && setupPanels.length) {
+    setupTabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const target = tab.dataset.setupTab;
+        setupTabs.forEach((t) => {
+          const active = t === tab;
+          t.classList.toggle("is-active", active);
+          t.setAttribute("aria-selected", String(active));
+        });
+        setupPanels.forEach((panel) => {
+          panel.hidden = panel.dataset.setupPanel !== target;
+        });
+      });
     });
   }
 }

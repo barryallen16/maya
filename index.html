@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Maya - Voice control for Android</title>
-  <meta name="description" content="Voice control for Android 11+ across 11 Indian languages. Try the live phone demo, browser mic bridge, and download v0.3.5 APK.">
-  <meta name="theme-color" content="#0e0f12">
+  <meta name="description" content="Voice control for Android 11+ across 11 Indian languages. Try the live phone demo and download v0.3.8 APK.">
+  <meta name="theme-color" content="#0035AD">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Maya - Voice control for Android">
   <meta property="og:description" content="Hands-free timers, app searches, and confirmed WhatsApp drafts on Android 11+.">
@@ -30,8 +30,10 @@
       <nav aria-label="Primary" class="site-nav">
         <ul class="nav-list">
           <li><a href="#demo">Demo</a></li>
+          <li><a href="#capabilities">Apps</a></li>
           <li><a href="#film">Film</a></li>
           <li><a href="#install">Install</a></li>
+          <li><a href="#setup">Setup</a></li>
           <li><a href="#models">Models</a></li>
         </ul>
       </nav>
@@ -43,18 +45,19 @@
     <section id="demo" class="hero-section">
       <div class="wrap hero-grid">
         <div class="hero-copy">
-          <h1 id="main-heading" tabindex="-1">Voice control for Android across 11 Indian languages.</h1>
+          <p class="hero-eyebrow">Android 11+ - open source</p>
+          <h1 id="main-heading" tabindex="-1">Voice control for Android across <span class="hero-accent">11 Indian languages.</span></h1>
           <p class="hero-lede">
             Built for Android 11+ users who want hands-free timers, app searches, and WhatsApp drafts without touching the screen. Payments stay blocked on the device, and no message sends until you approve it.
           </p>
           <div class="hero-ctas">
-            <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.6/maya-v0.3.6-arm64-v8a.apk">Download v0.3.6 APK</a>
+            <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.8/maya-v0.3.8-arm64-v8a.apk">Download v0.3.8 APK</a>
+            <a class="btn btn-tonal" href="#setup">Setup guide</a>
           </div>
 
           <div class="preset-block">
             <div class="preset-head">
-              <span class="preset-label">Try instantly (no API key needed)</span>
-              <button type="button" id="open-bridge-btn" class="btn-inline-link">Sarvam key and mic</button>
+              <span class="preset-label">Try instantly - Tanglish voice replies</span>
             </div>
             <ul class="preset-grid" id="prompt-chips">
               <li><button type="button" class="cmd-btn" data-cmd="Set a timer for 25 minutes">Timer 25m</button></li>
@@ -66,7 +69,7 @@
               <li><button type="button" class="cmd-btn" data-cmd="Open Wi-Fi settings">Wi-Fi settings</button></li>
               <li><button type="button" class="cmd-btn" data-cmd="Open YouTube and search system design tamil">YouTube search</button></li>
             </ul>
-            <p class="preset-hint">Demo contacts: Amma, Appa, Priya, Arjun. When confirming a draft you can type send, cancel, or a new message.</p>
+            <p class="preset-hint">Demo contacts: Amma, Appa, Priya, Arjun.</p>
           </div>
         </div>
 
@@ -95,7 +98,7 @@
                   <div class="label-roller" id="label-roller">
                     <span class="maya-state-label is-current" id="maya-state-label">Ready</span>
                   </div>
-                  <p class="maya-reply" id="maya-reply" aria-live="polite">Tap a command or press the mic.</p>
+                  <p class="maya-reply" id="maya-reply" aria-live="polite">Tap a preset to hear Maya.</p>
                   <p class="maya-alert" id="maya-alert" role="alert" hidden></p>
                 </div>
                 <button type="button" id="play-tts-btn" class="icon-circle-btn" aria-label="Replay voice reply" title="Replay voice reply" hidden>
@@ -123,32 +126,9 @@
                 <div class="screen-card" id="screen-card">
                   <p class="screen-kicker">Android companion preview</p>
                   <p class="screen-title">Waiting for a command</p>
-                  <p class="screen-body">Tap any preset on the left for an instant reply with real bundled audio, or connect your own Sarvam API key for live mic STT.</p>
+                  <p class="screen-body">Tap any preset on the left to hear Maya reply in Tanglish with her custom voice.</p>
                 </div>
               </div>
-
-              <form id="cmd-form" class="cmd-form" action="#" method="get" novalidate>
-                <label for="cmd-input" class="visually-hidden">Command for Maya</label>
-                <input
-                  id="cmd-input"
-                  name="cmd"
-                  type="text"
-                  placeholder="Type a command..."
-                  enterkeyhint="send"
-                  autocapitalize="none"
-                  spellcheck="false"
-                  required
-                >
-                <button type="button" id="mic-btn" class="btn btn-tonal icon-btn" aria-pressed="false" aria-label="Record command with microphone">
-                  <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="9" y="3" width="6" height="12" rx="3"></rect>
-                    <path d="M5 11a7 7 0 0 0 14 0"></path>
-                    <path d="M12 18v3"></path>
-                  </svg>
-                </button>
-                <button type="submit" class="btn btn-primary btn-run">Run</button>
-              </form>
-              <p id="cmd-error" class="field-error" role="alert" hidden></p>
             </div>
           </div>
 
@@ -173,7 +153,147 @@
       </div>
     </section>
 
-    <section id="compat" class="band-surface band-compact">
+    <section id="capabilities" class="band-surface">
+      <div class="wrap">
+        <div class="band-head-row">
+          <div class="band-head">
+            <h2>What Maya can do</h2>
+            <p class="band-lede">Works offline for phone basics, connects to 20 Android apps, and asks before opening Play Store when an app is missing.</p>
+          </div>
+          <button type="button" class="mascot-cameo tilt-r" aria-label="Change Maya expression" data-cameo><img src="img/maya_done_noborder.png" width="76" height="76" alt="Happy Maya" loading="lazy"></button>
+        </div>
+
+        <div class="cap-filters" role="group" aria-label="Filter Maya capabilities">
+          <button type="button" class="cap-filter-btn is-active" data-cap-filter="all" aria-pressed="true">All</button>
+          <button type="button" class="cap-filter-btn" data-cap-filter="builtin" aria-pressed="false">Built-in</button>
+          <button type="button" class="cap-filter-btn" data-cap-filter="messaging" aria-pressed="false">Messages &amp; tasks</button>
+          <button type="button" class="cap-filter-btn" data-cap-filter="media" aria-pressed="false">Media</button>
+          <button type="button" class="cap-filter-btn" data-cap-filter="food" aria-pressed="false">Food &amp; shopping</button>
+          <button type="button" class="cap-filter-btn" data-cap-filter="rides" aria-pressed="false">Rides &amp; metro</button>
+        </div>
+
+        <div class="cap-grid" id="cap-grid">
+          <article class="cap-card" data-cap-cat="builtin">
+            <div class="cap-card-top"><h3>Phone basics</h3><span class="cap-tag">Built-in</span></div>
+            <p>Timers, alarms, reminders, torch, volume, media controls, time, date, quick math, phone calls, and system settings.</p>
+            <p class="cap-note">No extra apps required. Works even on quick local commands.</p>
+          </article>
+          <article class="cap-card" data-cap-cat="messaging">
+            <div class="cap-card-top"><h3>WhatsApp</h3><span class="cap-tag">Messaging</span></div>
+            <p>Send messages, read alerts, reply, place calls, and draft group polls.</p>
+            <div class="cap-card-foot"><span class="cap-note">Confirms before sending or posting.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.whatsapp" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="messaging">
+            <div class="cap-card-top"><h3>Google Tasks</h3><span class="cap-tag">Tasks</span></div>
+            <p>Read checklists, add new tasks, and check off confirmed items.</p>
+            <div class="cap-card-foot"><span class="cap-note">Never deletes tasks automatically.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.google.android.apps.tasks" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="messaging">
+            <div class="cap-card-top"><h3>Gmail</h3><span class="cap-tag">Email</span></div>
+            <p>Open compose drafts directly to an email address.</p>
+            <div class="cap-card-foot"><span class="cap-note">Stops at draft; you send it.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.google.android.gm" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="messaging">
+            <div class="cap-card-top"><h3>Telegram</h3><span class="cap-tag">Messaging</span></div>
+            <p>Open chats directly by username.</p>
+            <div class="cap-card-foot"><span class="cap-note">Handle deep link.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=org.telegram.messenger" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="messaging">
+            <div class="cap-card-top"><h3>Instagram</h3><span class="cap-tag">Social</span></div>
+            <p>Open profiles and jump to DMs.</p>
+            <div class="cap-card-foot"><span class="cap-note">Stops on DM list or profile.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.instagram.android" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="media">
+            <div class="cap-card-top"><h3>YouTube</h3><span class="cap-tag">Video</span></div>
+            <p>Search and play videos or open a channel's latest upload.</p>
+            <div class="cap-card-foot"><span class="cap-note">Deep link search and playback.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.google.android.youtube" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="media">
+            <div class="cap-card-top"><h3>YouTube Music</h3><span class="cap-tag">Music</span></div>
+            <p>Search and play songs, albums, and playlists.</p>
+            <div class="cap-card-foot"><span class="cap-note">Deep link search with playback guard.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.google.android.apps.youtube.music" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="media">
+            <div class="cap-card-top"><h3>Spotify</h3><span class="cap-tag">Music</span></div>
+            <p>Search and play songs and playlists.</p>
+            <div class="cap-card-foot"><span class="cap-note">Deep link search with playback guard.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.spotify.music" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="media">
+            <div class="cap-card-top"><h3>Netflix</h3><span class="cap-tag">Video</span></div>
+            <p>Search movies and shows straight inside the app.</p>
+            <div class="cap-card-foot"><span class="cap-note">Deep link search.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.netflix.mediaclient" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="food">
+            <div class="cap-card-top"><h3>Swiggy</h3><span class="cap-tag">Food &amp; Instamart</span></div>
+            <p>Search food and Instamart groceries up to checkout.</p>
+            <div class="cap-card-foot"><span class="cap-note">Stops before final order.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=in.swiggy.android" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="food">
+            <div class="cap-card-top"><h3>Zomato</h3><span class="cap-tag">Food</span></div>
+            <p>Search restaurants and dishes up to checkout.</p>
+            <div class="cap-card-foot"><span class="cap-note">Stops before final order.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.application.zomato" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="food">
+            <div class="cap-card-top"><h3>Blinkit</h3><span class="cap-tag">Groceries</span></div>
+            <p>Search groceries and daily essentials.</p>
+            <div class="cap-card-foot"><span class="cap-note">Stops before final order.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.grofers.customerapp" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="food">
+            <div class="cap-card-top"><h3>Amazon</h3><span class="cap-tag">Shopping</span></div>
+            <p>Open Amazon and search products.</p>
+            <div class="cap-card-foot"><span class="cap-note">Stops before checkout.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=in.amazon.mShop.android.shopping" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="food">
+            <div class="cap-card-top"><h3>Flipkart</h3><span class="cap-tag">Shopping</span></div>
+            <p>Open Flipkart and search products.</p>
+            <div class="cap-card-foot"><span class="cap-note">Stops before checkout.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.flipkart.android" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="rides">
+            <div class="cap-card-top"><h3>Rapido</h3><span class="cap-tag">Rides</span></div>
+            <p>Check fares and book bike, auto, or cab rides.</p>
+            <div class="cap-card-foot"><span class="cap-note">Confirms before booking.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.rapido.passenger" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="rides">
+            <div class="cap-card-top"><h3>Uber</h3><span class="cap-tag">Rides</span></div>
+            <p>Check fares and book auto or cab rides.</p>
+            <div class="cap-card-foot"><span class="cap-note">Confirms before booking.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.ubercab" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="rides">
+            <div class="cap-card-top"><h3>Ola</h3><span class="cap-tag">Rides</span></div>
+            <p>Check fares and book auto or cab rides.</p>
+            <div class="cap-card-foot"><span class="cap-note">Confirms before booking.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.olacabs.customer" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="rides">
+            <div class="cap-card-top"><h3>Namma Yatri</h3><span class="cap-tag">Rides</span></div>
+            <p>Check fares and book auto or cab rides.</p>
+            <div class="cap-card-foot"><span class="cap-note">Confirms before booking.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=in.juspay.nammayatri" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="rides">
+            <div class="cap-card-top"><h3>Chennai One</h3><span class="cap-tag">Metro</span></div>
+            <p>Look up fares and prepare Chennai metro tickets.</p>
+            <div class="cap-card-foot"><span class="cap-note">Regional; stops before UPI payment.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=in.mobility.cumta" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+          <article class="cap-card" data-cap-cat="rides">
+            <div class="cap-card-top"><h3>Google Maps</h3><span class="cap-tag">Maps</span></div>
+            <p>Start navigation, check routes, and find nearby places.</p>
+            <div class="cap-card-foot"><span class="cap-note">Bike, car, and walking modes.</span><a class="cap-store-link" href="https://play.google.com/store/apps/details?id=com.google.android.apps.maps" target="_blank" rel="noopener">Play Store</a></div>
+          </article>
+        </div>
+
+        <div class="cap-callouts">
+          <div class="cap-callout">
+            <h3>When an app is missing</h3>
+            <p>Ask <em>"what can you do?"</em> anytime for a quick spoken summary, or open Settings for the full Ready now / Unlock by installing list. When a task needs an app you do not have yet, Maya names it and asks before opening Play Store.</p>
+          </div>
+          <div class="cap-callout cap-callout-guard">
+            <h3>Never automated</h3>
+            <p>Payments, UPI transfers, bank balance checks, bills, password managers, authenticators, DigiLocker, crypto wallets, and silent auto-installs stay blocked on the device.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="compat" class="band-base band-compact">
       <div class="wrap">
         <div class="band-head-row">
           <div class="compat-head">
@@ -188,8 +308,7 @@
             <ul>
               <li>Full phone-frame UI and mascot mood states</li>
               <li>Local routing rules, deep links, math, timers, and SafetyGate blocks</li>
-              <li>Bundled Sarvam Bulbul voice reply clips with zero API key</li>
-              <li>Browser mic capture to BYO Sarvam STT and TTS bridge (sessionStorage key only)</li>
+              <li>Bundled Sarvam Bulbul voice reply clips in Tanglish with zero API key</li>
             </ul>
           </article>
           <article class="compat-col">
@@ -208,7 +327,7 @@
       </div>
     </section>
 
-    <section id="film" class="band-base">
+    <section id="film" class="band-surface">
       <div class="wrap">
         <div class="band-head-row">
           <div class="band-head">
@@ -221,9 +340,12 @@
         <div class="media-grid">
           <div class="media-phone">
             <div class="phone-video-frame">
-              <video id="maya-demo-video" autoplay muted loop playsinline preload="metadata" poster="video/maya-demo-poster.png" width="512" height="1138" aria-label="Unedited Maya phone demo">
+              <video id="maya-demo-video" autoplay muted loop playsinline preload="metadata" poster="video/maya-demo-poster.png" width="384" height="850" aria-label="Maya phone demo played at 1.5x speed">
                 <source src="video/maya-demo.mp4" type="video/mp4">
               </video>
+            </div>
+            <div class="media-phone-bar">
+              <p class="demo-speed-note">played at 1.5x speed</p>
               <button type="button" id="hero-sound-btn" class="sound-pill" aria-pressed="false" aria-label="Turn sound on for phone demo">
                 <svg id="hero-sound-icon" aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M11 5 6 9H2v6h4l5 4V5z"></path>
@@ -269,7 +391,7 @@
       </div>
     </section>
 
-    <section id="install" class="band-surface">
+    <section id="install" class="band-base">
       <div class="wrap">
         <div class="band-head-row">
           <div class="band-head">
@@ -282,10 +404,11 @@
         <div class="install-grid">
           <article class="info-card">
             <h3>Download Android APK</h3>
-            <p>v0.3.6 (32.7 MB, debug-signed) installs straight onto an arm64-v8a phone on Android 11 or newer.</p>
-            <p class="card-meta">Includes Sarvam Content Studio custom voice support, 11-language auto replies, native Telugu/Kannada/Malayalam task phrases, WhatsApp poll-only group flow, Rapido Compose coordinate tapping and IME paste, Chennai One discounted fare parsing, Google Tasks read-only list guard, and YouTube Music playable row hints.</p>
+            <p>v0.3.8 (31.0 MB, debug-signed) installs straight onto an arm64-v8a phone on Android 11 or newer.</p>
+            <p class="card-meta">Includes app capabilities registry with missing-app install prompts, alarm and timer snooze/dismiss commands in English and Tanglish, contact aliases, number note dictation, feature requests, quieter media handoff, call wake pause and Bluetooth SCO fixes, plus 11-language auto replies.</p>
             <div class="card-links">
-              <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.6/maya-v0.3.6-arm64-v8a.apk">Download v0.3.6 APK</a>
+              <a class="btn btn-primary" href="https://github.com/barryallen16/maya/releases/download/v0.3.8/maya-v0.3.8-arm64-v8a.apk">Download v0.3.8 APK</a>
+              <a class="btn btn-tonal" href="#setup">Setup guide</a>
               <a class="btn btn-tonal" href="https://github.com/barryallen16/maya/tree/main" target="_blank" rel="noopener">Source on main</a>
             </div>
           </article>
@@ -304,83 +427,141 @@
           </article>
         </div>
 
-        <details class="sideload-details" id="sideload-guide">
-          <summary>Install blocked by Play Protect or Accessibility grayed out?</summary>
-          <div class="sideload-body">
-            <p class="sideload-intro">
-              Maya is installed from GitHub instead of the Play Store and uses Android Accessibility to read screens and tap controls. Play Protect warns about sideloaded apps that request sensitive access, and Android 13+ locks Accessibility until you unlock restricted settings in App info.
-            </p>
+      </div>
+    </section>
 
-            <div class="guide-block">
-              <h3>Pause Play Protect temporarily</h3>
-              <p>Turn off scanning long enough to install the APK. Play Protect turns itself back on automatically the next day.</p>
-              <div class="guide-strip" role="list" aria-label="Pause Play Protect steps">
-                <figure class="guide-step" role="listitem">
-                  <img src="img/setup/play-store-home.jpeg" width="720" height="1600" alt="Google Play Store home screen showing the profile icon" loading="lazy">
-                  <figcaption><strong>1.</strong> Open Play Store and tap your profile icon in the top right.</figcaption>
-                </figure>
-                <figure class="guide-step" role="listitem">
-                  <img src="img/setup/play-protect-menu.jpeg" width="720" height="1440" alt="Play Store profile menu with Play Protect" loading="lazy">
-                  <figcaption><strong>2.</strong> Tap <strong>Play Protect</strong> in the menu.</figcaption>
-                </figure>
-                <figure class="guide-step" role="listitem">
-                  <img src="img/setup/play-protect-gear.jpeg" width="720" height="1600" alt="Play Protect settings gear icon" loading="lazy">
-                  <figcaption><strong>3.</strong> Tap the gear icon in the top right.</figcaption>
-                </figure>
-                <figure class="guide-step" role="listitem">
-                  <img src="img/setup/play-protect-toggle.jpeg" width="720" height="1600" alt="Scan apps with Play Protect switch enabled" loading="lazy">
-                  <figcaption><strong>4.</strong> Toggle off <strong>Scan apps with Play Protect</strong>.</figcaption>
-                </figure>
-                <figure class="guide-step" role="listitem">
-                  <img src="img/setup/play-protect-pause.jpeg" width="720" height="1600" alt="Prompt to pause app scanning" loading="lazy">
-                  <figcaption><strong>5.</strong> Tap <strong>Pause</strong>, then install the Maya APK.</figcaption>
-                </figure>
-              </div>
+    <section id="setup" class="band-surface">
+      <div class="wrap">
+        <div class="band-head-row">
+          <div class="band-head">
+            <h2>How to install and set up</h2>
+            <p class="band-lede">Maya installs from GitHub instead of the Play Store and needs Android Accessibility. Pick Gemini Live to be talked through it, or follow the screenshots step by step.</p>
+          </div>
+          <button type="button" class="mascot-cameo tilt-l" aria-label="Change Maya expression" data-cameo><img src="img/maya_curious_noborder.png" width="76" height="76" alt="Curious Maya" loading="lazy"></button>
+        </div>
+
+        <div class="setup-tabs" role="tablist" aria-label="Setup guide options">
+          <button type="button" class="cap-filter-btn is-active" id="tab-gemini" role="tab" aria-selected="true" aria-controls="panel-gemini" data-setup-tab="gemini">Gemini Live (guided)</button>
+          <button type="button" class="cap-filter-btn" id="tab-screenshots" role="tab" aria-selected="false" aria-controls="panel-screenshots" data-setup-tab="screenshots">Screenshot guide</button>
+        </div>
+
+        <div class="setup-panel" id="panel-gemini" role="tabpanel" aria-labelledby="tab-gemini" data-setup-panel="gemini">
+          <div class="setup-steps" role="list" aria-label="Quick steps">
+            <div class="setup-step-card" role="listitem">
+              <span class="setup-step-num">1</span>
+              <p>Download the Maya APK from <a href="#install">Get the Android app</a>.</p>
             </div>
-
-            <div class="guide-block">
-              <h3>Allow restricted settings (Android 13+)</h3>
-              <p>If Android grays out Maya's Accessibility toggle, unlock it once from App info.</p>
-              <div class="guide-strip guide-strip-3" role="list" aria-label="Allow restricted settings steps">
-                <figure class="guide-step" role="listitem">
-                  <img src="img/setup/restricted-blocked.jpeg" width="576" height="1280" alt="Maya settings toggle grayed out" loading="lazy">
-                  <figcaption><strong>1.</strong> Android locks the toggle until you allow restricted settings.</figcaption>
-                </figure>
-                <figure class="guide-step" role="listitem">
-                  <img src="img/setup/restricted-app-info.jpeg" width="576" height="1280" alt="Maya App info screen with three-dot menu" loading="lazy">
-                  <figcaption><strong>2.</strong> Open <strong>Settings &gt; Apps &gt; Maya</strong>, tap the three dots, tap <strong>Allow restricted settings</strong>, and confirm.</figcaption>
-                </figure>
-                <figure class="guide-step" role="listitem">
-                  <img src="img/setup/restricted-unlocked.jpeg" width="576" height="1280" alt="Maya settings toggle unlocked" loading="lazy">
-                  <figcaption><strong>3.</strong> Return to Maya's Accessibility setting and switch it on.</figcaption>
-                </figure>
-              </div>
+            <div class="setup-step-card" role="listitem">
+              <span class="setup-step-num">2</span>
+              <p>Copy the prompt below and paste it into a new Gemini chat.</p>
             </div>
-
-            <div class="guide-block">
-              <h3>Set Maya as default assistant (optional)</h3>
-              <p>Makes the assist gesture open Maya instead of your current assistant.</p>
-              <div class="guide-strip guide-strip-4" role="list" aria-label="Set Maya as default assistant steps">
-                <figure class="guide-step" role="listitem">
-                  <img src="img/setup/assistant-settings.jpeg" width="576" height="1280" alt="Digital assistant app screen in Android settings" loading="lazy">
-                  <figcaption><strong>1.</strong> Tap <strong>Default digital assistant app</strong>.</figcaption>
-                </figure>
-                <figure class="guide-step" role="listitem">
-                  <img src="img/setup/assistant-picker.jpeg" width="576" height="1280" alt="Assistant picker list showing Maya" loading="lazy">
-                  <figcaption><strong>2.</strong> Choose <strong>Maya</strong> from the list.</figcaption>
-                </figure>
-                <figure class="guide-step" role="listitem">
-                  <img src="img/setup/assistant-confirm.jpeg" width="576" height="1280" alt="Confirmation dialog for default assistant access" loading="lazy">
-                  <figcaption><strong>3.</strong> Tap <strong>OK</strong> to confirm.</figcaption>
-                </figure>
-                <figure class="guide-step" role="listitem">
-                  <img src="img/setup/assistant-done.jpeg" width="576" height="1280" alt="Default digital assistant app list with Maya selected" loading="lazy">
-                  <figcaption><strong>4.</strong> Maya is selected. Return to the app.</figcaption>
-                </figure>
-              </div>
+            <div class="setup-step-card" role="listitem">
+              <span class="setup-step-num">3</span>
+              <p>Tap <strong>Live</strong>, turn on <strong>Share screen</strong>, and follow one tap at a time.</p>
             </div>
           </div>
-        </details>
+
+          <div class="guide-block" id="gemini-setup-guide">
+            <div class="prompt-actions">
+              <button type="button" class="btn btn-primary" id="copy-gemini-prompt-btn">Copy Gemini prompt</button>
+              <span class="copy-status" id="copy-gemini-status" role="status" aria-live="polite"></span>
+            </div>
+            <pre class="gemini-prompt-box" id="gemini-setup-prompt" tabindex="0">You are helping me install and set up an early-access Android app called "Maya" (a personal voice assistant APK shared directly by its builder, not from the Play Store).
+
+I will share my phone screen in Gemini Live. Guide me from start to finish.
+
+Rules:
+- Always reply in the same language and style I speak to you.
+- Read what is actually on my screen first, even if my phone menus are not in English. Menu names differ across Pixel, Samsung, Xiaomi/Redmi/POCO, OnePlus/Realme, and Vivo/iQOO, so adapt to what you see.
+- Give only one tap or action per turn, then wait for me to say done or show the next screen.
+- Keep instructions short and plain.
+- When Android asks for my PIN, pattern, or fingerprint, my screen share may go black or freeze. Tell me that is normal, wait quietly, and continue after I unlock.
+- Never read an API key aloud if you see one. If I need to paste a key, remind me I can pause screen sharing first.
+- If a warning mentions a different app or looks unrelated to Maya, stop and tell me before I tap anything.
+
+Steps in order:
+1. Check the APK: Confirm I already downloaded the Maya APK. If not, help me download it first before opening Play Store.
+2. Pause Play Protect: Open the Play Store, tap my profile icon (top right), open Play Protect, tap the gear icon (top right), turn off app scanning, and confirm Pause. Play Protect turns itself back on the next day.
+3. Install Maya: Open the downloaded Maya APK from Files, Downloads, Chrome, or WhatsApp. If Android asks to allow installing unknown apps for that app, guide me to allow it, go back, and finish installing. Then open Maya.
+4. Unlock restricted settings (Android 13+): On most phones the option stays hidden until I try turning on Accessibility first. Guide me to Settings -&gt; Accessibility -&gt; downloaded/installed apps -&gt; "Maya", tap the switch, and tap OK on the blocked message. Then open Settings -&gt; Apps -&gt; "Maya" (App Info), find the allow restricted settings option (usually the top-right 3-dot menu, or directly on the page on Samsung), tap it, and confirm with my lock screen.
+5. Enable Accessibility: Return to Settings -&gt; Accessibility -&gt; "Maya" and turn it on. Wait out any countdown timer and accept the confirmation prompt if shown.
+6. Finish in-app setup: Inside Maya, confirm Accessibility ("Maya") and Microphone are active. Ask about a Sarvam API key only if Maya marks it as Needed. Then ask if I want optional access: Notification access ("Maya messages"), Contacts and calls, Notifications, Exact alarms, and unrestricted Battery so Maya stays awake.
+7. Default assistant last: Ask before changing my default digital assistant app to Maya, because switching away from Google changes the shortcut that opens Gemini.
+
+Start by asking me to share my screen and confirming whether I have already downloaded the Maya APK.</pre>
+          </div>
+        </div>
+
+        <div class="setup-panel" id="panel-screenshots" role="tabpanel" aria-labelledby="tab-screenshots" data-setup-panel="screenshots" hidden>
+          <div class="guide-block">
+            <h3>Pause Play Protect temporarily</h3>
+            <p>Turn off scanning long enough to install the APK. Play Protect turns itself back on automatically the next day.</p>
+            <div class="guide-strip" role="list" aria-label="Pause Play Protect steps">
+              <figure class="guide-step" role="listitem">
+                <img src="img/setup/play-store-home.jpeg" width="720" height="1600" alt="Google Play Store home screen showing the profile icon" loading="lazy">
+                <figcaption><strong>1.</strong> Open Play Store and tap your profile icon in the top right.</figcaption>
+              </figure>
+              <figure class="guide-step" role="listitem">
+                <img src="img/setup/play-protect-menu.jpeg" width="720" height="1440" alt="Play Store profile menu with Play Protect" loading="lazy">
+                <figcaption><strong>2.</strong> Tap <strong>Play Protect</strong> in the menu.</figcaption>
+              </figure>
+              <figure class="guide-step" role="listitem">
+                <img src="img/setup/play-protect-gear.jpeg" width="720" height="1600" alt="Play Protect settings gear icon" loading="lazy">
+                <figcaption><strong>3.</strong> Tap the gear icon in the top right.</figcaption>
+              </figure>
+              <figure class="guide-step" role="listitem">
+                <img src="img/setup/play-protect-toggle.jpeg" width="720" height="1600" alt="Scan apps with Play Protect switch enabled" loading="lazy">
+                <figcaption><strong>4.</strong> Toggle off <strong>Scan apps with Play Protect</strong>.</figcaption>
+              </figure>
+              <figure class="guide-step" role="listitem">
+                <img src="img/setup/play-protect-pause.jpeg" width="720" height="1600" alt="Prompt to pause app scanning" loading="lazy">
+                <figcaption><strong>5.</strong> Tap <strong>Pause</strong>, then install the Maya APK.</figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="guide-block">
+            <h3>Allow restricted settings (Android 13+)</h3>
+            <p>If Android grays out Maya's Accessibility toggle, unlock it once from App info.</p>
+            <div class="guide-strip guide-strip-3" role="list" aria-label="Allow restricted settings steps">
+              <figure class="guide-step" role="listitem">
+                <img src="img/setup/restricted-blocked.jpeg" width="576" height="1280" alt="Maya settings toggle grayed out" loading="lazy">
+                <figcaption><strong>1.</strong> Android locks the toggle until you allow restricted settings.</figcaption>
+              </figure>
+              <figure class="guide-step" role="listitem">
+                <img src="img/setup/restricted-app-info.jpeg" width="576" height="1280" alt="Maya App info screen with three-dot menu" loading="lazy">
+                <figcaption><strong>2.</strong> Open <strong>Settings &gt; Apps &gt; Maya</strong>, tap the three dots, tap <strong>Allow restricted settings</strong>, and confirm.</figcaption>
+              </figure>
+              <figure class="guide-step" role="listitem">
+                <img src="img/setup/restricted-unlocked.jpeg" width="576" height="1280" alt="Maya settings toggle unlocked" loading="lazy">
+                <figcaption><strong>3.</strong> Return to Maya's Accessibility setting and switch it on.</figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="guide-block">
+            <h3>Set Maya as default assistant (optional)</h3>
+            <p>Makes the assist gesture open Maya instead of your current assistant.</p>
+            <div class="guide-strip guide-strip-4" role="list" aria-label="Set Maya as default assistant steps">
+              <figure class="guide-step" role="listitem">
+                <img src="img/setup/assistant-settings.jpeg" width="576" height="1280" alt="Digital assistant app screen in Android settings" loading="lazy">
+                <figcaption><strong>1.</strong> Tap <strong>Default digital assistant app</strong>.</figcaption>
+              </figure>
+              <figure class="guide-step" role="listitem">
+                <img src="img/setup/assistant-picker.jpeg" width="576" height="1280" alt="Assistant picker list showing Maya" loading="lazy">
+                <figcaption><strong>2.</strong> Choose <strong>Maya</strong> from the list.</figcaption>
+              </figure>
+              <figure class="guide-step" role="listitem">
+                <img src="img/setup/assistant-confirm.jpeg" width="576" height="1280" alt="Confirmation dialog for default assistant access" loading="lazy">
+                <figcaption><strong>3.</strong> Tap <strong>OK</strong> to confirm.</figcaption>
+              </figure>
+              <figure class="guide-step" role="listitem">
+                <img src="img/setup/assistant-done.jpeg" width="576" height="1280" alt="Default digital assistant app list with Maya selected" loading="lazy">
+                <figcaption><strong>4.</strong> Maya is selected. Return to the app.</figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -452,7 +633,7 @@
               <li>Encrypted API key storage using Android Keystore (AES/GCM/NoPadding)</li>
               <li>Timers, alarms, reminders, time, date, torch, volume, media, math, and Maps navigation</li>
               <li>Bluetooth media routing with audio pre-roll so spoken replies do not clip</li>
-              <li>Zero-step YouTube, Swiggy, Zomato, Spotify, and Netflix search deep links, plus Morphe package aliases</li>
+              <li>Zero-step YouTube, Swiggy, Zomato, Spotify, and Netflix search deep links</li>
               <li>WhatsApp send confirmation that preserves dictated messages, supports edits, and blocks payments locally</li>
               <li>Auto reply mode across 11 Indian languages plus native Telugu, Kannada, and Malayalam task phrases</li>
               <li>WhatsApp group polls stop before Send poll until confirmed and never call anyone unless asked separately</li>
@@ -473,40 +654,6 @@
       </div>
     </section>
   </main>
-
-  <dialog id="bridge-dialog" class="bridge-dialog" aria-labelledby="bridge-dialog-title">
-    <form method="dialog" class="dialog-inner" id="bridge-form">
-      <div class="dialog-head">
-        <h2 id="bridge-dialog-title">Browser mic and Sarvam key</h2>
-        <button type="submit" value="cancel" class="icon-circle-btn" aria-label="Close dialog">
-          <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M18 6 6 18M6 6l12 12"></path>
-          </svg>
-        </button>
-      </div>
-      <p class="dialog-copy">
-        Record audio in this tab with <code>getUserMedia</code>, send it to Sarvam speech-to-text, route the transcript through Maya's local rules, and play the reply.
-      </p>
-      <label class="dialog-label" for="sarvam-key-input">Sarvam API subscription key</label>
-      <input
-        id="sarvam-key-input"
-        type="password"
-        autocomplete="off"
-        spellcheck="false"
-        placeholder="Paste key or leave blank for offline mode"
-        class="dialog-input"
-      >
-      <p class="dialog-note">
-        Stored in <code>sessionStorage</code> for this tab only and cleared when the tab closes. No key is bundled in this site.
-      </p>
-      <p class="dialog-status" id="dialog-status" aria-live="polite"></p>
-      <div class="dialog-actions">
-        <button type="button" id="save-key-btn" class="btn btn-primary">Save key</button>
-        <button type="button" id="clear-key-btn" class="btn btn-danger-soft">Clear key</button>
-        <button type="submit" value="cancel" class="btn btn-tonal">Close</button>
-      </div>
-    </form>
-  </dialog>
 
   <footer class="site-footer">
     <div class="wrap footer-inner">
