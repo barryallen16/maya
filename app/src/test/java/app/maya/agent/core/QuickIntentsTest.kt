@@ -199,10 +199,7 @@ class QuickIntentsTest {
             "turn off the alarm at 7 am",
             "message amma that my alarm is at 7 am",
             "tell amma the alarm is at 6 am",
-            "snooze alarm for 10 minutes",
-            "dismiss the alarm for 7 am",
             "change my alarm to 7 am",
-            "cancel timer 5 minutes",
             "play 10 minute timer video on youtube",
             "search for 5 minute timer",
             "set a timer for 5 minutes in the kitchen",
@@ -250,7 +247,7 @@ class QuickIntentsTest {
 
     @Test
     fun deviceRulesDoNotSwallowRealRequests() {
-        listOf("play anirudh songs", "play the next episode on netflix", "stop the alarm", "message amma that the light is off",
+        listOf("play anirudh songs", "play the next episode on netflix", "message amma that the light is off",
             "navigate to the settings and turn on wifi", "next week meeting podu").forEach {
             val m = QuickIntents.match(it)
             assertTrue("$it -> $m", m == null || m is QuickCommand.Navigate && it.startsWith("navigate to the settings").not())
@@ -267,6 +264,9 @@ class QuickIntentsTest {
     @Test
     fun matchesRelativeAlarmWithinBounds() {
         assertEquals(QuickCommand.SetAlarmIn(1800), QuickIntents.match("alarm in 30 minutes"))
+        assertEquals(QuickCommand.SetAlarmIn(300), QuickIntents.match("wake me up in 5 more minutes"))
+        assertEquals(QuickCommand.SetAlarmIn(600), QuickIntents.match("alarm in 10 more mins"))
+        assertEquals(QuickCommand.SetAlarmIn(300), QuickIntents.match("5 nimishathula alarm vai"))
         assertEquals(QuickCommand.SetAlarmIn(1800), QuickIntents.match("wake me up in half an hour"))
         assertEquals(QuickCommand.SetAlarmIn(3600), QuickIntents.match("alarm in an hour"))
         assertEquals(QuickCommand.SetAlarmIn(60), QuickIntents.match("alarm in 1 minute"))
@@ -368,5 +368,25 @@ class QuickIntentsTest {
     fun navigateDoesNotSwallowAlsoOrAfterThatFollowUps() {
         assertNull(QuickIntents.match("navigate to chennai also call amma"))
         assertNull(QuickIntents.match("take me to the airport after that call amma"))
+    }
+
+    @Test
+    fun matchesSnoozeDismissAndShowClockActions() {
+        assertEquals(QuickCommand.SnoozeAlarm(null), QuickIntents.match("snooze"))
+        assertEquals(QuickCommand.SnoozeAlarm(null), QuickIntents.match("snooze alarm"))
+        assertEquals(QuickCommand.SnoozeAlarm(10), QuickIntents.match("snooze alarm for 10 minutes"))
+        assertEquals(QuickCommand.SnoozeAlarm(5), QuickIntents.match("5 more minutes"))
+        assertEquals(QuickCommand.SnoozeAlarm(5), QuickIntents.match("alarm snooze pannu 5 min"))
+        assertEquals(QuickCommand.DismissAlarm, QuickIntents.match("stop the alarm"))
+        assertEquals(QuickCommand.DismissAlarm, QuickIntents.match("dismiss the alarm"))
+        assertNull(QuickIntents.match("dismiss the alarm for 7 am"))
+        assertEquals(QuickCommand.DismissAlarm, QuickIntents.match("alarm off pannu"))
+        assertEquals(QuickCommand.DismissTimer, QuickIntents.match("cancel timer"))
+        assertNull(QuickIntents.match("cancel timer 5 minutes"))
+        assertEquals(QuickCommand.DismissTimer, QuickIntents.match("stop timer"))
+        assertEquals(QuickCommand.ShowAlarms, QuickIntents.match("show alarms"))
+        assertEquals(QuickCommand.ShowTimers, QuickIntents.match("open timers"))
+        assertNull(QuickIntents.match("snooze alarm and open whatsapp"))
+        assertNull(QuickIntents.match("stop the alarm then call amma"))
     }
 }

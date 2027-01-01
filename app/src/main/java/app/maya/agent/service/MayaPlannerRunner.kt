@@ -1273,6 +1273,48 @@ internal fun MayaService.executeQuickIntent(cmd: QuickCommand): LoopResult? {
                 startActivity(intent)
                 LoopResult("done", 0, "Alarm requested for %02d:%02d".format(hour, minute))
             }
+            is QuickCommand.SnoozeAlarm -> {
+                verify("alarm_snooze", "minutes" to (cmd.minutes ?: -1))
+                val intent = Intent(AlarmClock.ACTION_SNOOZE_ALARM)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                cmd.minutes?.let { intent.putExtra(AlarmClock.EXTRA_ALARM_SNOOZE_DURATION, it) }
+                if (intent.resolveActivity(packageManager) == null) return null
+                startActivity(intent)
+                val msg = cmd.minutes?.let { "Snoozed alarm for $it min" } ?: "Snoozed alarm"
+                LoopResult("done", 0, msg)
+            }
+            is QuickCommand.DismissAlarm -> {
+                verify("alarm_dismiss")
+                val intent = Intent(AlarmClock.ACTION_DISMISS_ALARM)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (intent.resolveActivity(packageManager) == null) return null
+                startActivity(intent)
+                LoopResult("done", 0, "Dismissed alarm")
+            }
+            is QuickCommand.DismissTimer -> {
+                verify("timer_dismiss")
+                val intent = Intent(AlarmClock.ACTION_DISMISS_TIMER)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (intent.resolveActivity(packageManager) == null) return null
+                startActivity(intent)
+                LoopResult("done", 0, "Dismissed timer")
+            }
+            is QuickCommand.ShowAlarms -> {
+                verify("alarm_show")
+                val intent = Intent(AlarmClock.ACTION_SHOW_ALARMS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (intent.resolveActivity(packageManager) == null) return null
+                startActivity(intent)
+                LoopResult("done", 0, "Opened alarms")
+            }
+            is QuickCommand.ShowTimers -> {
+                verify("timer_show")
+                val intent = Intent(AlarmClock.ACTION_SHOW_TIMERS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (intent.resolveActivity(packageManager) == null) return null
+                startActivity(intent)
+                LoopResult("done", 0, "Opened timers")
+            }
             is QuickCommand.OpenSettings -> {
                 verify("settings", "panel" to cmd.action.substringAfterLast('.').lowercase())
                 val intent = Intent(cmd.action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)

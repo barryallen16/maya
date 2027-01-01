@@ -4,6 +4,11 @@ sealed class QuickCommand {
     data class SetTimer(val seconds: Int, val label: String = "Maya timer") : QuickCommand()
     data class SetAlarm(val hour: Int, val minute: Int, val label: String = "Maya alarm") : QuickCommand()
     data class SetAlarmIn(val seconds: Int, val label: String = "Maya alarm") : QuickCommand()
+    data class SnoozeAlarm(val minutes: Int? = null) : QuickCommand()
+    data object DismissAlarm : QuickCommand()
+    data object DismissTimer : QuickCommand()
+    data object ShowAlarms : QuickCommand()
+    data object ShowTimers : QuickCommand()
     data class OpenSettings(val action: String, val summary: String) : QuickCommand()
     data class TellTime(val date: Boolean) : QuickCommand()
     data class Media(val action: String) : QuickCommand()
@@ -21,7 +26,28 @@ object QuickIntents {
     private val DURATION_PART_REGEX = Regex("(\\d+(?:\\.\\d+)?)(?:-|\\s*)(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|second|seconds)\\b", RegexOption.IGNORE_CASE)
     private val ALARM_REGEX = Regex("^(?:set|put|add|make|create|wake me up with)?\\s*(?:an?|me an?)?\\s*alarm\\s+(?:for|at)\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$|^alarm\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$", RegexOption.IGNORE_CASE)
     private val WAKE_AT_REGEX = Regex("^wake me(?: up)?\\s+at\\s+(\\d{1,2})(?:[:. ](\\d{2}))?\\s*(am|pm)?$()()()", RegexOption.IGNORE_CASE)
+    private val SNOOZE_REGEX = Regex(
+        "^(?:snooze(?:\\s+(?:the\\s+)?alarm)?(?:\\s+(?:for\\s+)?(.+))?|alarm(?:-?(?:a|ah|ai))?\\s+snooze(?:\\s+(?:pannu|pannunga|karo|kar do))?(?:\\s+(.+))?|(?:(?:give\\s+me|let\\s+me\\s+sleep|sleep)\\s+)?(.+?\\bmore\\s+(?:m|min|mins|minute|minutes)))$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val DISMISS_ALARM_REGEX = Regex(
+        "^(?:(?:dismiss|stop|cancel|turn\\s+off|switch\\s+off|off|silence)\\s+(?:the\\s+|my\\s+)?alarm|alarm(?:-?(?:a|ah|ai))?\\s+(?:dismiss|stop|cancel|off|nippattu|niruthu|band)(?:\\s+(?:pannu|pannunga|karo|kar do))?)$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val DISMISS_TIMER_REGEX = Regex(
+        "^(?:(?:dismiss|stop|cancel|turn\\s+off|switch\\s+off|off|silence)\\s+(?:the\\s+|my\\s+)?timer|timer(?:-?(?:a|ah|ai))?\\s+(?:dismiss|stop|cancel|off|nippattu|niruthu|band)(?:\\s+(?:pannu|pannunga|karo|kar do))?)$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val SHOW_ALARMS_REGEX = Regex(
+        "^(?:show|open|list|check|view)\\s+(?:all\\s+|my\\s+|the\\s+)?(?:clock\\s+)?alarms?$|^my\\s+alarms?$|^alarms?(?:\\s+(?:open|kaattu|kaatu|show)(?:\\s+(?:pannu|pannunga|karo))?)?$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val SHOW_TIMERS_REGEX = Regex(
+        "^(?:show|open|list|check|view)\\s+(?:all\\s+|my\\s+|the\\s+)?(?:clock\\s+)?timers?$|^my\\s+timers?$|^timers?(?:\\s+(?:open|kaattu|kaatu|show)(?:\\s+(?:pannu|pannunga|karo))?)?$",
+        RegexOption.IGNORE_CASE,
+    )
     private val RELATIVE_ALARM_REGEX = Regex("^(?:(?:set|put|add|make|create)\\s+)?(?:an?\\s+|me\\s+an?\\s+)?alarm\\s+(?:in|after|for)\\s+(.+)$|^wake me(?: up)?\\s+(?:in|after)\\s+(.+)$", RegexOption.IGNORE_CASE)
+    private val RELATIVE_ALARM_TA_REGEX = Regex("^(\\d+(?:\\.\\d+)?\\s*(?:h|hr|hrs|hour|hours|m|min|mins|minute|minutes|nimisham|nimishathula|nimidham|mani\\s*nerathula))\\s*(?:la|kku|ku|apram|appuram)?\\s*(?:alarm)(?:\\s+(?:vai|podu|set\\s+pannu|pannu))?$", RegexOption.IGNORE_CASE)
     private val TIME_QUESTION = Regex(
         "^(?:(?:what(?:'s| is) the |what )?time(?: is it| now| please| enna| ennachu| evlo| aachu| kya (?:hai|hua))?" +
             "|(?:can you )?(?:tell me |say )(?:the )?(?:time|current time)(?: now)?|(?:the )?current time" +
@@ -125,6 +151,24 @@ object QuickIntents {
             val place = m.groupValues[1].ifEmpty { m.groupValues[2] }.trim().removePrefix("the ").trim()
             if (place.length in 2..80 && !BLOCK_QUICK_REGEX.containsMatchIn(place)) return QuickCommand.Navigate(place)
         }
+        SNOOZE_REGEX.matchEntire(question)?.let { m ->
+            val rawSpan = m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] }.trim()
+            if (rawSpan.isEmpty()) return QuickCommand.SnoozeAlarm(null)
+            val span = rawSpan.replace(Regex("\\bmore\\s+"), "")
+            val rest = span.replace(DURATION_PART_REGEX, "").replace(Regex("\\b(and|from now|for)\\b"), "").trim()
+            val seconds = durationSeconds(span)
+            if (seconds != null && rest.isEmpty() && seconds in 60..3600) {
+                return QuickCommand.SnoozeAlarm((seconds / 60).coerceIn(1, 60))
+            }
+        }
+        if (DISMISS_ALARM_REGEX.matches(question) && !question.contains(" and ") && !question.contains(" then ")) {
+            return QuickCommand.DismissAlarm
+        }
+        if (DISMISS_TIMER_REGEX.matches(question) && !question.contains(" and ") && !question.contains(" then ")) {
+            return QuickCommand.DismissTimer
+        }
+        if (SHOW_ALARMS_REGEX.matches(question)) return QuickCommand.ShowAlarms
+        if (SHOW_TIMERS_REGEX.matches(question)) return QuickCommand.ShowTimers
         if (BLOCK_QUICK_REGEX.containsMatchIn(text)) return null
 
         if (text.contains("timer") && !text.contains(" in ")) {
@@ -137,10 +181,16 @@ object QuickIntents {
         }
 
         RELATIVE_ALARM_REGEX.find(text)?.let { m ->
-            val span = m.groupValues[1].ifEmpty { m.groupValues[2] }
+            val span = m.groupValues[1].ifEmpty { m.groupValues[2] }.replace(Regex("\\bmore\\s+"), "")
             val rest = span.replace(DURATION_PART_REGEX, "").replace(Regex("\\b(and|from now)\\b"), "").trim()
             val seconds = durationSeconds(span)
             if (seconds != null && rest.isEmpty() && seconds in 60..86400) return QuickCommand.SetAlarmIn(seconds)
+        }
+
+        RELATIVE_ALARM_TA_REGEX.find(text)?.let { m ->
+            val normalized = m.groupValues[1].replace(Regex("nimisham|nimishathula|nimidham"), "min").replace(Regex("mani\\s*nerathula"), "hour")
+            val seconds = durationSeconds(normalized)
+            if (seconds != null && seconds in 60..86400) return QuickCommand.SetAlarmIn(seconds)
         }
 
         (ALARM_REGEX.find(text) ?: WAKE_AT_REGEX.find(text))?.let { m ->
