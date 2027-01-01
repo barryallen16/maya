@@ -17,3 +17,11 @@ Plan: `app-capabilities-plan.md` (conversation `3a520926-636b-4dfb-b69d-46f91699
 - [ ] Add a "What Maya can do" section in `MainActivity.kt` grouped into Works without extra apps, Ready now (installed), and Unlock by installing (with `Get app` buttons).
 - [ ] Run unit tests and `tools/lint/run_lint.py` (zero comments, size guard), and re-check planner evals if `Planner.kt` changed.
 - [ ] Verify end-to-end on a device: ask `"what can you do"`, ask for a task whose app is missing (e.g. Google Tasks or Swiggy), confirm Play Store opens the right listing, and verify Morphe YouTube/YT Music is never flagged as missing.
+
+## Gemini Live setup prompt
+
+- [x] Draft tightened, language-agnostic Gemini Live setup prompt (APK check, Play Protect pause, Android 13+ trigger-first restricted settings, Accessibility, in-app setup, Default Assistant last).
+- [x] Add copy-to-clipboard prompt block inside `#sideload-guide` on `maya-pages` (`243d490`) and fix `box-sizing` inside `<details>` (`ee40e09`), visually verified on desktop and mobile.
+- [ ] Test the Gemini Live prompt end-to-end on a real Android phone, including a Tamil/Tanglish UI and at least one non-Pixel skin (Samsung, Xiaomi, OnePlus, or Vivo).
+- [ ] Push `gh-pages` branch in `maya-pages` when ready to publish.
+- [ ] Optionally mirror a "Copy Gemini setup prompt" button inside Maya's Android setup guide (`SetupGuide.kt` / `MainActivity.kt`).
