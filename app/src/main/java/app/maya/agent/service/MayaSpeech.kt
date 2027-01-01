@@ -837,21 +837,8 @@ internal fun MayaService.speakPhrase(
                     },
                 )
                 if (firstTry.pcm == null && !firstTry.startedAudio && isCustomVoice && !isSpeechAborted(expectedSeq, stopIf)) {
-                    usedFallbackSpeaker = true
-                    RawLog.log("tts_stream", "retry=default_speaker lang=${lang.code}")
-                    tts.speak(
-                        clean,
-                        languageCode = lang.code,
-                        speaker = fallbackSpeaker,
-                        pace = pace,
-                        btPreRollMs = preRollMs,
-                        useCloneEndpoint = false,
-                        isCancelled = { isSpeechAborted(expectedSeq, stopIf) },
-                        beforeFirstAudio = {
-                            audioIO.stopPlayback()
-                            showSpeakingOverlay()
-                        },
-                    )
+                    RawLog.log("tts_stream", "clone_stream_failed fallback=clone_sync lang=${lang.code}")
+                    firstTry
                 } else {
                     firstTry
                 }
