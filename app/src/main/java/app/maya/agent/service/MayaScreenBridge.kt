@@ -385,7 +385,7 @@ internal fun MayaService.runScreenAgent(
         apiKey.isNotEmpty()
     ) {
         val tr = runCatching {
-            client.translate(trimForSpeech(result.summary, MAX_AUTO_SPEECH_CHARS), sourceLanguageCode = "en-IN", targetLanguageCode = turnLanguage.code)
+            client.translate(trimForSpeech(result.summary, MAX_AUTO_SPEECH_CHARS), sourceLanguageCode = "en-IN", targetLanguageCode = turnLanguage.code, mode = PHRASE_TRANSLATE_MODE)
         }.getOrNull()
         trimForSpeech(tr?.takeIf { it.isNotBlank() } ?: result.summary, MAX_AUTO_SPEECH_CHARS)
     } else if (result.status == "done") {
